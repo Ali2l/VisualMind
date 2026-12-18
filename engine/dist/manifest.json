@@ -2,25 +2,25 @@
   "version": "0.1.0",
   "files": {
     "vx.js": {
-      "sha256": "071af554b51a9064f23c3ae73e59eaae305fe6c5dc2ee7a52083ea7d7953f7d9",
-      "bytes": 692772
+      "sha256": "60386bfd631c48f3d8fbab7c020fe850d05f034df9671ae1fbfe9767d4d526fe",
+      "bytes": 785612
     },
     "sandbox.js": {
       "sha256": "69bc91825da743989337985d84bcf60ec19a03b7ca1bce40744dd687ede92d6e",
       "bytes": 37434
     },
     "vx.css": {
-      "sha256": "b2a1a538a73f9cead2d5125d7a2139bf10143586edec20f1a44de49bce443e0c",
-      "bytes": 71987
+      "sha256": "382dfa4726577040bbb1b17531d7e34581c3d3146d2fbc0c3fab55baeecd89d0",
+      "bytes": 83444
     },
     "vendor.js": {
       "sha256": "82335f78710c7f639d755f28be6cf92c043fb6d44fdb31241149f60f7dda37ba",
       "bytes": 99605
     },
     "schemas.node.mjs": {
-      "sha256": "6e1690bef1b46bbbdf3ccd0889f778ec4dcd412679161b19b69c310f31c763a3",
-      "bytes": 524
+      "sha256": "dbfe72fb72fa0c13c0467221929218abca7716d66458ff9d774a078bdf8e2249",
+      "bytes": 920
     }
   },
-  "inputsHash": "b3e88df56b2efe325666fdb32534036ace0d49dfdb89af8957d52d8d3e7edf66"
+  "inputsHash": "09b1b86ee09435c21476f3bd494302668a966ea789f1dd3b667dd0835985ec73"
 }
