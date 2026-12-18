@@ -1,5 +1,5 @@
 // Redaction is a second line of defence behind the file deny-list.
-// Keep the first sensitive key and separator, then mask the rest of the line.
+// Each sensitive value can hide the rest of its line and subsequent lines.
 // Strict mode covers plain values too. Always mask nonempty header values.
 // Hide continuation lines through the last close, on either side of a diff.
 // When uncertain, keep hiding. This masks more than strictly needed by design.
@@ -19,16 +19,18 @@ const codeExtensions = new Set([
 ]);
 const plainType = /^(?:string|number|boolean|str|int|any|object|bytes)$/i;
 const plainLiteral = /^(?:true|false|null|none|undefined|yes|no|on|off)$/i;
-const reference = /^(?:\$\{[A-Z_][A-Z0-9_]*\}|\$[A-Z_][A-Z0-9_]*|%[A-Z_][A-Z0-9_]*%|\{\{[^}]*\}\})$/;
+const reference = /^(?:\$\{[A-Z_][A-Z0-9_]*\}|\$[A-Z_][A-Z0-9_]*|%[A-Z_][A-Z0-9_]*%|\{\{[A-Za-z0-9_. ]+\}\})$/;
 const awsKey = /^aws_(?:secret_access_key|session_token)$/i;
 const headerName = /\b(?:Authorization|Proxy-Authorization|Cookie|Set-Cookie|X-Api-Key|X-Auth-Token)$/i;
-const assignment = /(?<![\w-])([\w-]+)["']?(?:[ \t]*\])?[ \t]*(?::=|=|:)[ \t]*/g;
+const assignment = /(?<![\w-])([\w-]+)["']?(?:[ \t]*\])?[ \t]*(:=|=|:)[ \t]*/g;
 const continuation = /(?:[\\+,.(\[{:=]|&&|\|\|)$/;
+const leadingContinuation = /^[-+.?:,|&)\]}"'`]/;
 const closer = { '(': ')', '[': ']', '{': '}' };
 const heredoc = /^<<[-~]?[ \t]*(?:(["'`])([^"'`]+)\1|([\w.-]+))/;
 const scalar = /^[|>](?:[+-]?\d?|\d[+-])[ \t]*(?:#.*)?$/;
 const nextPair = /[;&][\w.-]+=/;
 const pairStart = /(?<![^\s;&?"'`])[\w.-]+=/;
+const basicAuth = /(?<!\S)-u[ \t]+(?:"[^"\r\n]+:[^"\r\n]+"|'[^'\r\n]+:[^'\r\n]+'|[^\s:]+:\S+)/g;
 
 function strictMode(path, strict) {
   return strict ?? !codeExtensions.has(extname(path ?? '').slice(1).toLowerCase());
@@ -42,17 +44,6 @@ function hasAuthPart(name) {
   }
   for (const { index } of name.matchAll(/auth/gi)) {
     if (boundary(index) && boundary(index + 4)) return true;
-  }
-  return false;
-}
-
-function commandReference(value) {
-  if (!value.startsWith('$(') || !value.endsWith(')')) return false;
-  let depth = 1;
-  for (let i = 2; i < value.length; i++) {
-    if (value[i] === '\\') i++;
-    else if (value[i] === '(') depth++;
-    else if (value[i] === ')' && --depth === 0) return i === value.length - 1;
   }
   return false;
 }
@@ -71,7 +62,7 @@ function exempt(value) {
     if (!/^"(?:[^"\\]|\\.)*"$/.test(value)) return false;
     value = value.slice(1, -1);
   }
-  return plainLiteral.test(value) || reference.test(value) || commandReference(value);
+  return plainLiteral.test(value) || reference.test(value);
 }
 
 function assignmentKind(name) {
@@ -82,7 +73,7 @@ function assignmentKind(name) {
 }
 
 function* assignments(line) {
-  for (const { 0: prefix, 1: name, index } of line.matchAll(assignment)) {
+  for (const { 0: prefix, 1: name, 2: separator, index } of line.matchAll(assignment)) {
     let kind = assignmentKind(name);
     if (!kind) continue;
     const start = index + prefix.length;
@@ -92,19 +83,19 @@ function* assignments(line) {
         kind = 'connection-password';
       }
     }
-    yield { name, kind, start };
+    yield { name, kind, start, separator, index };
   }
 }
 
 function lineState(path) {
-  return { stack: [], go: extname(path ?? '').toLowerCase() === '.go' };
+  return { regions: [], go: extname(path ?? '').toLowerCase() === '.go' };
 }
 
 // The stack holds expected closers. A template interpolation pushes a brace
 // above its backtick so strings inside the expression get their own frames.
-function scanConstructs(line, start, indent, state) {
+function scanConstructs(line, start, indent, state, from = start) {
   const { stack, go } = state;
-  for (let i = 0; i < line.length; i++) {
+  for (let i = from; i < line.length; i++) {
     const ch = line[i];
     const top = stack.at(-1);
     if (top === 'raw') {
@@ -149,38 +140,107 @@ function scanConstructs(line, start, indent, state) {
   state.more = stack.length > 0 || (state.indent === undefined && continuation.test(line.trimEnd()));
 }
 
+function unfinished(region) {
+  return region.more || region.tags?.length || region.indent !== undefined;
+}
+
+function scanValue(line, key, region, regions) {
+  const { index, name, start } = key;
+  scanConstructs(line, start, region.base, region);
+  if (!/["'`]/.test(line.slice(0, start))) return unfinished(region);
+
+  // Keep the enclosing-string interpretation as an additional region. It
+  // must not consume an opening construct in the value (e.g. a triple quote).
+  const outer = { stack: [], go: region.go, base: region.base };
+  scanConstructs(line, start, region.base, outer, 0);
+  if (unfinished(outer)) {
+    regions.push(outer);
+    return true;
+  }
+
+  // In '"Cookie: ..."' and '"Server=db;Password=..."' a lone matching
+  // quote after the value closes the wrapper rather than opening a string.
+  const wrapper = line.slice(0, index).match(/(["'`])(?:[\w.-]+=[^"'`]*[;&])?$/)?.[1];
+  if (wrapper && !/["']/.test(line[index + name.length]) && line[start] !== wrapper &&
+      region.stack.length === 1 && region.stack[0] === wrapper) {
+    region.stack.pop();
+    region.more = false;
+  }
+  return unfinished(region);
+}
+
+function advance(region, line, indent, leading) {
+  if (region.tags?.length) {
+    if (line.trim() === region.tags[0]) region.tags.shift();
+    return true;
+  }
+  if (region.indent !== undefined) {
+    if (indent > region.indent) return true;
+    delete region.indent;
+  }
+  if (!region.more && indent <= region.base && !leading) return false;
+  scanConstructs(line, 0, indent, region);
+  return true;
+}
+
 function maskAssignments(line, strict, state, hit) {
-  const spaces = line.match(/^[ \t]*/)[0];
-  if (spaces.length === line.length) return line;
-  if (state.tags?.length) {
-    if (line.trim() === state.tags[0]) state.tags.shift();
-    return spaces + replacement;
-  }
-  if (state.indent !== undefined) {
-    if (spaces.length > state.indent) return spaces + replacement;
-    delete state.indent;
-  }
-  if (state.more) {
-    scanConstructs(line, 0, spaces.length, state);
-    return spaces + replacement;
+  const indent = line.match(/^[ \t]*/)[0].length;
+  if (indent === line.length) {
+    // A blank ends layout continuation. Keep open constructs and pending values.
+    state.regions = state.regions.filter(unfinished);
+    return line;
   }
 
-  const keys = assignments(line);
-  const first = keys.next().value;
-  if (!first) return line;
-  const { name, kind, start } = first;
-  const tail = line.slice(start);
-  const value = tail.trimEnd().replace(/[,;]$/, '').trimEnd();
-  if (!value || (kind !== 'header' && exempt(value))) return line;
+  // Advance every region on the original line, even when another region
+  // already hides it. All masks run to end of line, so the earliest wins.
+  const leading = leadingContinuation.test(line.slice(indent));
+  state.regions = state.regions.filter(region => {
+    if (!advance(region, line, indent, leading)) return false;
+    if (region.pending) {
+      hit(region.pending);
+      delete region.pending;
+    }
+    return true;
+  });
+  let cut = state.regions.length ? indent : line.length;
+  const keys = [...assignments(line)];
+  for (const key of keys) {
+    const { name, kind, start, separator } = key;
+    const region = { stack: [], go: state.go, base: indent };
+    state.regions.push(region);
+    const tail = line.slice(start);
+    const value = tail.trimEnd().replace(/[,;]$/, '').trimEnd();
+    if (!value || (kind !== 'header' && exempt(value))) {
+      region.more = !tail && separator !== ':';
+      region.pending = kind;
+      continue;
+    }
 
-  scanConstructs(line, start, spaces.length, state);
-  // Only a single ordinary code assignment can use the readability exception.
-  // With multiple keys, never try to separate their individual values.
-  if (!strict && kind === 'assignment' && !awsKey.test(name) && !state.more &&
-      !state.tags?.length && state.indent === undefined && !/["'`]/.test(tail) &&
-      !codeValue(value) && keys.next().done) return line;
-  hit(kind);
-  return line.slice(0, start) + replacement;
+    const open = scanValue(line, key, region, state.regions);
+    // Keep simple code expressions readable. A command substitution can
+    // contain a flag whose value ends at the closing parenthesis.
+    if (!strict && kind === 'assignment' && !awsKey.test(name) && keys.length === 1 &&
+        !open && !/["'`]/.test(tail) && !codeValue(value) && !line.includes('$(')) {
+      region.pending = kind;
+      continue;
+    }
+    hit(kind);
+    cut = Math.min(cut, start);
+  }
+  if (cut === line.length) return line;
+  // A cut inside a -u credential can remove the colon or closing quote
+  // needed by the token rule below. Include the entire overlapping match.
+  if (cut > indent) {
+    for (const match of line.matchAll(basicAuth)) {
+      if (match.index >= cut) break;
+      if (match.index + match[0].length > cut) {
+        hit('basic-auth');
+        cut = match.index;
+        break;
+      }
+    }
+  }
+  return line.slice(0, cut) + replacement;
 }
 
 function luhn(number) {
@@ -202,7 +262,7 @@ const containers = [
     value => value !== 'git']
 ];
 const rules = [
-  ['basic-auth', /(?<!\S)-u[ \t]+(?:"[^"\r\n]+:[^"\r\n]+"|'[^'\r\n]+:[^'\r\n]+'|[^\s:]+:\S+)/g],
+  ['basic-auth', basicAuth],
   ['slack-webhook', /(?:https?:\/\/)?hooks\.slack\.com\/services\/[a-z0-9_/-]+/gi],
   ['aws', /(?:AKIA|ASIA|AIDA|AROA|AIPA|ANPA|ANVA|ASCA)[A-Z0-9]{16,}/g],
   ['github', /(?:github_pat_|gh[opusr]_)[A-Za-z0-9_]+/g],
@@ -261,7 +321,12 @@ function scanner(options, diffLines) {
   }
   function clean(text, mode = strict, state = lineState(options.path), record = hit) {
     text = applyRules(text, containers, record);
-    text = text.replace(/[^\r\n]+/g, line => maskAssignments(line, mode, state, record));
+    text = text.replace(/([^\r\n]*)(\r\n|[\r\n]|$)/g, (part, line, ending, offset) => {
+      // An empty diff row is a blank line. The zero-width match at the end
+      // of a nonempty row (including one ending in CR) is not another row.
+      if (!part && offset) return '';
+      return maskAssignments(line, mode, state, record) + ending;
+    });
     return applyRules(text, patterns, record);
   }
   function walk(value, path, mode = strict, key = '', prepared) {
