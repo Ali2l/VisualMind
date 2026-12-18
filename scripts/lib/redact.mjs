@@ -243,7 +243,10 @@ function maskAssignments(line, strict, state, hit) {
   });
   if (indent === line.length) return line;
   let cut = state.regions.length ? indent : line.length;
-  const keys = [...assignments(line)];
+  // A validated expression can compare a variable named token. Its equality
+  // operator is not an assignment. String literals still pass every token scan.
+  const keys = [...assignments(line)].filter(key =>
+    !(state.expression && key.separator === '=' && line[key.start] === '='));
   for (const key of keys) {
     const { name, kind, start, separator } = key;
     const region = { stack: [], go: state.go, base: indent };
@@ -265,7 +268,7 @@ function maskAssignments(line, strict, state, hit) {
       region.pending = kind;
       continue;
     }
-    hit(kind);
+    hit(kind, tail.length);
     cut = Math.min(cut, start);
   }
   if (cut === line.length) return line;
@@ -359,8 +362,10 @@ function scanner(options, diffLines) {
     const pattern = '(?<![\\w-])' + literal(value) + '(?![\\w-])';
     patterns.push([kind, new RegExp(pattern, 'gi'), null, '«' + kind + '»']);
   }
-  function hit(kind) {
+  let location = '$';
+  function hit(kind, length) {
     counts.set(kind, (counts.get(kind) ?? 0) + 1);
+    options.onHit?.(kind, location, length);
   }
   function applyRules(text, rules, record, phones = []) {
     for (const [kind, regex, test, marker = replacement] of rules) {
@@ -368,7 +373,7 @@ function scanner(options, diffLines) {
       let shift = 0;
       text = text.replace(regex, (value, ...args) => {
         if (test && !test(value, ...args)) return value;
-        record(kind);
+        record(kind, value.length);
         if (next < phones.length) {
           // Translate the ordered start/end offsets through this replacement.
           // A boundary inside the match expands out to include its marker.
@@ -380,6 +385,9 @@ function scanner(options, diffLines) {
           }
           shift += marker.length - value.length;
         }
+        if (kind === 'private-key' && options.preserveLines) {
+          return value.replace(/[^\r\n]+/g, marker);
+        }
         return marker;
       });
       if (shift) {
@@ -390,7 +398,7 @@ function scanner(options, diffLines) {
     let result = '';
     let from = 0;
     for (let i = 0; i < phones.length; i += 2) {
-      record('phone');
+      record('phone', phones[i + 1] - phones[i]);
       if (phones[i] >= from) result += text.slice(from, phones[i]) + replacement;
       from = phones[i + 1];
     }
@@ -404,7 +412,7 @@ function scanner(options, diffLines) {
       if (!part && offset) return '';
       const masked = maskAssignments(line, mode, state, record);
       const body = line.trim();
-      if (!synthetic && encodedLine.test(body) && /[A-Za-z]/.test(body) && /\d/.test(body)) {
+      if (!synthetic && !state.commit && encodedLine.test(body) && /[A-Za-z]/.test(body) && /\d/.test(body)) {
         record('encoded-line');
         return line.match(/^[ \t]*/)[0] + replacement + ending;
       }
@@ -412,10 +420,22 @@ function scanner(options, diffLines) {
     });
     return applyRules(text, patterns, record, synthetic ? [] : phoneBounds(text));
   }
-  function walk(value, path, mode = strict, key = '', prepared) {
+  function walk(value, path, mode = strict, key = '', prepared, table = false, privateName = false) {
+    location = path;
+    const basisHere = options.bases?.get(path);
+    if (basisHere && basisHere !== basis) {
+      const nested = scanner({ ...options, basis: basisHere }, diffLines);
+      const result = nested.walk(value, path, mode, key, prepared, table, privateName);
+      for (const item of nested.masked) masked.add(item);
+      for (const { kind, count } of nested.hits()) counts.set(kind, (counts.get(kind) ?? 0) + count);
+      return result;
+    }
+    table ||= options.exemptPaths?.has(path);
     const sensitiveKey = sensitive.test(key);
-    if (sensitiveKey && !synthetic) {
-      hit('sensitive-key');
+    privateName ||= sensitiveKey || sensitive.test(options.exemptPaths?.get?.(path) ?? '');
+    if ((sensitiveKey && !synthetic && !table) ||
+        (table && privateName && typeof value === 'string' && value.length > 64)) {
+      hit('sensitive-key', typeof value === 'string' ? value.length : undefined);
       masked.add(path);
       return replacement;
     }
@@ -425,15 +445,20 @@ function scanner(options, diffLines) {
       return replacement;
     }
     if (typeof value === 'string') {
-      const text = prepared ?? clean(value, mode);
+      const state = lineState(options.path);
+      state.expression = options.expressions?.has(path);
+      state.commit = options.revisions?.has(path) && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(value);
+      const text = prepared ?? clean(value, mode, state);
       if (text === value) return value;
       masked.add(path);
       return sensitiveKey && text.includes(replacement) ? replacement : text;
     }
-    if (Array.isArray(value)) return value.map((item, index) => walk(item, path + '[' + index + ']', mode));
+    if (Array.isArray(value)) return value.map((item, index) =>
+      walk(item, path + '[' + index + ']', mode, '', undefined, table, privateName));
     if (value === null || typeof value !== 'object') return value;
     const entries = [];
     for (const [name, child] of Object.entries(value)) {
+      location = path;
       const safe = clean(name, mode);
       const segment = /^[a-zA-Z_$][\w$]*$/.test(safe) ? '.' + safe : '[' + JSON.stringify(safe) + ']';
       const childPath = path + segment;
@@ -441,7 +466,7 @@ function scanner(options, diffLines) {
       // Look up pre-scanned text by line identity. Sanitizing a field name
       // can change its reported path, including the name of the s field.
       const text = name === 's' ? diffLines?.get(value) : undefined;
-      entries.push([safe, walk(child, childPath, mode, name, text)]);
+      entries.push([safe, walk(child, childPath, mode, name, text, table, privateName)]);
     }
     return Object.fromEntries(entries);
   }
@@ -463,7 +488,7 @@ export function redactJson(value, options = {}) {
 
 // Read each side in source order, retaining the original indices for writeback.
 // Context is shared. If the sides mask different spans, withhold the whole line.
-function scanHunk(lines, path, mode, scan, diffLines, insideKey) {
+function scanHunk(lines, path, mode, scan, diffLines, insideKey, full) {
   const rows = lines.map(line => ({ ...line }));
   for (const side of ['-', '+']) {
     const source = rows.filter(line => line.t === side || line.t === ' ');
@@ -472,14 +497,21 @@ function scanHunk(lines, path, mode, scan, diffLines, insideKey) {
       const { s } = row;
       const hits = [];
       let text;
-      if (beginKey.test(s)) {
+      const complete = full.get(side);
+      const index = (side === '-' ? row.old : row.new) - 1;
+      if (complete && Number.isInteger(index)) {
+        // A working file can change between diff and read. Never substitute
+        // the contents of a different line in the patch.
+        text = complete.raw[index] === s ? complete.clean[index] : replacement;
+        if (text === undefined) text = replacement;
+      } else if (beginKey.test(s)) {
         insideKey.add(side);
         hits.push('private-key');
       }
-      if (insideKey.has(side)) {
+      if (text === undefined && insideKey.has(side)) {
         text = replacement;
         if (endKey.test(s)) insideKey.delete(side);
-      } else {
+      } else if (text === undefined) {
         text = scan.clean(s, mode, state, kind => hits.push(kind));
       }
       const previous = diffLines.get(row);
@@ -491,24 +523,36 @@ function scanHunk(lines, path, mode, scan, diffLines, insideKey) {
   return rows;
 }
 
-export function redactDiff(fileDiffs, options = {}) {
+/** @param {object[]} fileDiffs @param {object} [options]
+ * @param {Map<string,{old?:string,new?:string}>} [fullTexts] */
+export function redactDiff(fileDiffs, options = {}, fullTexts) {
   const diffLines = new WeakMap();
-  const scan = scanner(options, diffLines);
+  const scan = scanner(fullTexts ? { ...options, preserveLines: true } : options, diffLines);
   const value = fileDiffs.map(({ path, oldPath, status, stats, ...rest }, i) => {
     const root = '$[' + i + ']';
     const mode = strictMode(path, options.strict);
     if (isDenied(path) || (oldPath && isDenied(oldPath))) {
       scan.hit('denied-file');
       scan.masked.add(root);
-      return scan.walk({ path, status, stats, withheld: true }, root, mode);
+      return scan.walk({ path, status, ...(stats ? { stats } : {}), withheld: true }, root, mode);
     }
     const file = { path, status, ...rest };
     if (oldPath !== undefined) file.oldPath = oldPath;
     if (stats !== undefined) file.stats = stats;
+    const full = new Map();
+    const texts = fullTexts?.get(path);
+    for (const [side, text, name] of [['-', texts?.old, oldPath ?? path], ['+', texts?.new, path]]) {
+      if (typeof text !== 'string') continue;
+      const clean = scan.clean(text, strictMode(name, options.strict), lineState(name));
+      full.set(side, { raw: text.split(/\r?\n/), clean: clean.split(/\r?\n/) });
+    }
     // Private keys can continue across hunk boundaries.
     const insideKey = new Set();
     if (file.hunks) file.hunks = file.hunks.map(hunk => ({
-      ...hunk, lines: scanHunk(hunk.lines, path, mode, scan, diffLines, insideKey)
+      ...hunk,
+      // Git's optional function context can itself be a line inside a secret.
+      ...(full.size && hunk.header ? { header: hunk.header.replace(/(@@ .+? @@).*/, '$1') } : {}),
+      lines: scanHunk(hunk.lines, path, mode, scan, diffLines, insideKey, full)
     }));
     return scan.walk(file, root, mode);
   });
