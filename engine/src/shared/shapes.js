@@ -171,7 +171,7 @@ export const SHAPES = {
     startLine: count, endLine: count, totalLines: count, truncated: 'Boolean',
     excerptSha256: 'String', checked: 'Boolean'
   }, 'origin lines startLine endLine totalLines truncated excerptSha256 checked')),
-  RenderedDiff: object({ mode: enumeration('working staged range commit'), base: 'String', head: 'String',
+  RenderedDiff: object({ mode: enumeration('working unstaged staged range commit'), base: 'String', head: 'String',
     scope: object({ changed: count, shown: count }, 'changed shown'), files: array('FileDiff') }, 'mode scope files'),
   FileDiff: object({ path: 'Path', oldPath: 'Path', status: enumeration('added modified deleted renamed'),
     lang: 'Lang', binary: 'Boolean', truncated: 'Boolean', stats: object({ added: count, removed: count }, 'added removed'),

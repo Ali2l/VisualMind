@@ -33,12 +33,13 @@ export function createInspector(aside, peek, ui) {
     const current = state.inspector.tab;
     const tab = !player && current === 'step' ? 'doc' : current;
     const paneIndex = state.paneKeys.length ? state.focusPane[state.viewId] ?? 0 : 0;
-    const pane = stage.panes()[paneIndex];
+    const pane = stage.panes()[state.split ? paneIndex : 0];
     const cursor = cursorAt(state, state.paneKeys[paneIndex]);
     const view = state.doc.views.find(v => v.id === state.viewId);
     const scenario = cursor?.flow?.scenarios.find(s => s.id === cursor.scenarioId);
     const basis = effectiveBasis(state.doc, { view, flow: cursor?.flow, scenario });
     const changed = previousView !== view || previousTab !== tab || previousPane !== pane ||
+      old?.focusPane[state.viewId] !== state.focusPane[state.viewId] ||
       previousSelection !== state.selection || previousPlayer !== Boolean(player);
     const refresh = changed || old?.lang !== state.lang || old?.theme !== state.theme || previousBasis !== basis;
     const showPeek = !state.docked && !open && state.selection;

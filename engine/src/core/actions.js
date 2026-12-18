@@ -196,6 +196,14 @@ export function pause(state) {
   return { ...state, playing: null, paused: false };
 }
 
+// A static projection must also stop keyboard and API playback. Keep the
+// shared position intact for the return to the side-by-side panes.
+function setPaneMode(state, paneMode) {
+  const cursor = cursorAt(state);
+  if (cursor?.kind !== 'compare' || state.split) return state;
+  return put(pause(state), { ...cursor, paneMode });
+}
+
 /** @param {object} state */
 export function next(state) {
   if (!playerFor(state) || state.pending) return state;
@@ -264,6 +272,7 @@ export function select(state, { sel, origin = 'reader' }) {
   if (sel === null) return clearSelection(state);
   const selection = selectionFor(state.doc, current(state), sel);
   if (!selection) return state;
+  if (selection.type === 'file' && current(state).type === 'changes') state = setPaneMode(state, 'files');
   return { ...(origin === 'auto' ? state : interrupt(state)), selection, focusCleared: false, reach: null,
     inspector: { tab: 'item', open: state.docked } };
 }
@@ -513,7 +522,7 @@ export function initialState(doc, prefs = {}, hash = {}, options = {}) {
 export const transitions = {
   go, level, setLang, setTheme, pickScenario, followInputs, input, applyInputs, applyPreset, setAlgorithmValues,
   seek, next, prev, play, advance, pause, restart, setSpeed, select, clearSelection, seekStep,
-  compareWith, closeSplit, clearFocus, toggleGroup, setViewport, setFocusPane, setTab,
+  compareWith, closeSplit, clearFocus, toggleGroup, setViewport, setFocusPane, setPaneMode, setTab,
   toggleInspector, setOverlay, setFilter, setPending, answerPrediction, configure, tourStart, tourGo, tourAnswer,
   tourExit, tourNext, applyHash, interrupt, setDocked, setInputsOpen, showEntity, showReach, startPlayback, resetInputs,
   setPredict: (state, predict) => ({ ...state, predict, pending: predict || state.tour ? state.pending : false }),
