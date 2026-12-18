@@ -1,0 +1,71 @@
+{
+  "vx": 1,
+  "meta": {
+    "title": { "ar": "تعبئة الخزّان", "en": "Filling a tank" },
+    "basis": "illustrative"
+  },
+  "views": [
+    {
+      "id": "guide",
+      "type": "notes",
+      "title": { "ar": "متى يمتلئ الخزّان؟", "en": "When will the tank fill?" },
+      "intro": { "ar": "نفترض إن الماء يدخل بمعدل ثابت وما فيه تسريب. إذا دخل لتران في الثانية، يمتلئ خزّان سعته عشرة لترات في خمس ثوانٍ.", "en": "Assume a constant inflow and no leaks. At two litres per second, a ten-litre tank fills in five seconds." },
+      "blocks": [
+        {
+          "t": "json",
+          "title": "simulation.vx.json",
+          "value": {
+            "vx": 1,
+            "meta": {
+              "title": { "ar": "تعبئة الخزّان", "en": "Filling a tank" },
+              "basis": "illustrative"
+            },
+            "views": [
+              {
+                "id": "simulationDemo",
+                "type": "simulation",
+                "title": { "ar": "متى يمتلئ الخزّان؟", "en": "When will the tank fill?" },
+                "model": {
+                  "file": "tank.js"
+                },
+                "params": [
+                  {
+                    "id": "rate",
+                    "type": "range",
+                    "label": { "ar": "معدل التعبئة", "en": "Inflow" },
+                    "unit": "L/s",
+                    "min": 1,
+                    "max": 5,
+                    "step": 1,
+                    "value": 2
+                  }
+                ],
+                "dt": 0.01,
+                "world": {
+                  "width": 120,
+                  "height": 160
+                },
+                "readouts": [
+                  {
+                    "id": "litres",
+                    "label": { "ar": "كمية الماء", "en": "Volume" },
+                    "unit": "L"
+                  }
+                ],
+                "assumptions": [
+                  { "ar": "ما فيه تسريب.", "en": "No leaks." }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "t": "code",
+          "title": "tank.js",
+          "lang": "javascript",
+          "code": "vx.simulation({\n  init() { return 0; },\n  step(litres, { rate }, dt) {\n    return Math.min(10, litres + rate * dt);\n  },\n  readouts(litres) { return { litres }; },\n  draw(g, litres, params, view) {\n    const h = view.height * litres / 10;\n    g.fill('blue');\n    g.stroke(null);\n    g.rect(0, view.height - h, view.width, h);\n    g.fill(null);\n    g.stroke('text', 2);\n    g.rect(0, 0, view.width, view.height);\n  }\n});\n"
+        }
+      ]
+    }
+  ]
+}

@@ -81,6 +81,8 @@ length, so the page layout stays stable when the reader switches language.
 
 ## 7. A step, written well
 
+This fragment supplies the `label` and `text` of a flow step.
+
 ```json
 {
   "label": "`POST /orders`",

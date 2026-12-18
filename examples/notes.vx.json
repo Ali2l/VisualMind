@@ -1,0 +1,26 @@
+{
+  "vx": 1,
+  "meta": {
+    "title": { "ar": "ليش نعيد المحاولة؟", "en": "Why retry?" },
+    "basis": "conceptual"
+  },
+  "views": [{
+    "id": "retry", "type": "notes",
+    "title": { "ar": "إذا تأخر الرد", "en": "When the reply is late" },
+    "blocks": [
+      {
+        "ar": "لو تأخر تأكيد الحجز، يمكن الحجز تم والرد ما وصل. تحقّق من حالة الحجز قبل ما تعيد الطلب.",
+        "en": "A booking may succeed even if its confirmation never arrives. Check its status before trying again."
+      },
+      {
+        "t": "quiz",
+        "q": { "ar": "وش نعرف إذا انتهت مهلة الانتظار؟", "en": "What does a timeout tell us?" },
+        "options": [
+          { "ar": "الحجز فشل", "en": "The booking failed" },
+          { "ar": "ما وصلنا رد في الوقت المحدد", "en": "No reply arrived in time" }
+        ],
+        "answer": 1
+      }
+    ]
+  }]
+}
