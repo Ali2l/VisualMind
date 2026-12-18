@@ -10,8 +10,8 @@
       "bytes": 37434
     },
     "vx.css": {
-      "sha256": "4aaef32925fcd98c4ba5923eef3daabbe257742db85bdfd0e048a81691da67d7",
-      "bytes": 63101
+      "sha256": "40e1f640bdcc34db61ccc2e8fab31be815a15ff37c16572a3ad081a551d3c68e",
+      "bytes": 63365
     },
     "vendor.js": {
       "sha256": "82335f78710c7f639d755f28be6cf92c043fb6d44fdb31241149f60f7dda37ba",
@@ -22,5 +22,5 @@
       "bytes": 524
     }
   },
-  "inputsHash": "73d616af68807fdd867f029069455d567594211a94fcc7ebbc02c40fc1f8515d"
+  "inputsHash": "dcabfb6469124e511cd86344de4fd438bef6c95eea47773ff5f93b95fc3d8dd5"
 }
