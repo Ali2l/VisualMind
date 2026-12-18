@@ -1,0 +1,138 @@
+import { h } from '../core/dom.js';
+import { colors } from '../core/theme.js';
+import { renderRich } from '../core/rich.js';
+import { cursorAt, cursorHandle, playerFor } from '../core/cursors.js';
+import { focusOwner } from '../core/actions.js';
+import { viewError } from './errors.js';
+
+function checkDom(el, view) {
+  const findings = new Map();
+  const issue = type => findings.set(type, { type, view, ids: [], note: type });
+  const bounds = el.getBoundingClientRect();
+  if (!bounds.width || !bounds.height || !el.childElementCount && !el.textContent.trim()) issue('empty');
+  const scrolling = el.closest('.vx-scroll-stage');
+  for (const node of el.querySelectorAll('*')) {
+    if (!node.getClientRects().length || node.closest('[aria-hidden="true"]')) continue;
+    const text = [...node.childNodes].filter(n => n.nodeType === Node.TEXT_NODE).map(n => n.data).join('').trim();
+    if (!text) continue;
+    const style = getComputedStyle(node);
+    if (parseFloat(style.fontSize) < (/\p{Script=Arabic}/u.test(text) ? 13 : 11)) issue('tiny');
+    if (node.matches('pre, code, math, [dir=ltr]') && style.direction !== 'ltr' ||
+        node.dir === 'rtl' && style.direction !== 'rtl') issue('direction');
+    if (style.textOverflow !== 'ellipsis' && style.webkitLineClamp === 'none' &&
+        (node.clientWidth && node.scrollWidth > node.clientWidth + 1 && style.overflowX === 'hidden' ||
+         node.clientHeight && node.scrollHeight > node.clientHeight + 1 && style.overflowY === 'hidden')) issue('clipped');
+    if (!scrolling) {
+      const box = node.getBoundingClientRect();
+      if (box.top < bounds.top - 1 || box.bottom > bounds.bottom + 1 ||
+          box.left < bounds.left - 1 || box.right > bounds.right + 1) issue('offstage');
+    }
+  }
+  return [...findings.values()];
+}
+
+/** Keep full views, panes and figures in independent motion scopes.
+ * @param {HTMLElement} el @param {object} store @param {object} runtime */
+export function createStage(el, store, runtime) {
+  const { doc } = store.get();
+  const { views, errors, ctx, actions, motion, sandbox } = runtime;
+  const layoutCache = new Map();
+  let mounted = [];
+  const figures = new Set();
+
+  function mount(target, viewDef, mode, key) {
+    const host = {
+      doc, viewDef, mode, ctx, motion, sandbox, colors, layoutCache, measure: runtime.measure,
+      actions: { ...actions, select: (sel, origin = 'reader') => actions.select({ sel, origin }),
+        pickScenario: (key, scenario) => actions.pickScenario({ key, scenario }),
+        input: (key, id, raw) => actions.input({ key, id, raw }) },
+      cursor: id => cursorHandle(store, mode === 'pane' ? key : id ?? key),
+      renderRich: (text, scope) => renderRich(text, ctx, scope),
+      t: ctx.t, tx: ctx.tx, checkDom: node => checkDom(node, viewDef.id)
+    };
+    let instance;
+    function invoke(name, ...args) {
+      try {
+        if (name === 'mount') instance = views[viewDef.type].view.create(host);
+        return instance?.[name]?.(...args);
+      } catch (error) {
+        errors.push({ source: 'view', message: String(error.message ?? error), path: viewDef.id });
+        target.replaceChildren(viewError(viewDef.id, error, ctx.t));
+        motion.cancel(host);
+        instance = null;
+      }
+    }
+    target.dataset.vxView = viewDef.id;
+    target.classList.toggle('vx-scroll-stage', viewDef.type === 'notes');
+    invoke('mount', target);
+    return { invoke, key, target, supports: method => typeof instance?.[method] === 'function',
+      cancel() { motion.cancel(host); }, dispose() { invoke('unmount'); motion.cancel(host); } };
+  }
+
+  function mountFigure(target, id) {
+    const view = doc.views.find(v => v.id === id);
+    if (view && views[view.type]?.schema.figure) figures.add(mount(target, view, 'figure'));
+  }
+
+  function update(state, old, name) {
+    const view = doc.views.find(v => v.id === state.viewId);
+    const changed = new Set();
+    const cursor = cursorAt(state);
+    const before = old && cursorAt(old);
+    if (!old || old.viewId !== state.viewId || old.split !== state.split) {
+      for (const handle of [...mounted, ...figures]) handle.dispose();
+      figures.clear();
+      el.replaceChildren();
+      el.classList.toggle('vx-split', Boolean(state.split));
+      const keys = state.split ? state.paneKeys : [state.cursorKey];
+      mounted = keys.map((key, i) => {
+        const body = h('div', { class: 'vx-view', tabindex: 0, 'aria-label': ctx.tx(view.title).s });
+        const caption = h('div', { class: 'vx-pane-caption' });
+        if (state.split) {
+          el.append(h('section', { class: 'vx-pane', onpointerdown: () => actions.setFocusPane(i) }, body, caption));
+        } else el.append(body);
+        return { ...mount(body, view, state.split ? 'pane' : 'full', key), caption };
+      });
+    } else {
+      for (const field of ['lang', 'theme', 'selection']) if (state[field] !== old[field]) changed.add(field);
+      if (cursor?.pos !== before?.pos) changed.add('pos');
+      if (cursor?.resolution !== before?.resolution || state.paneKeys.some(key =>
+        state.cursors.get(key)?.resolution !== old.cursors.get(key)?.resolution)) changed.add('cursor');
+      if (cursor?.inputs !== before?.inputs || cursor?.generation !== before?.generation) changed.add('inputs');
+      if (state.viewport !== old.viewport || state.collapsed !== old.collapsed) changed.add('local');
+      if (state.filter !== old.filter || focusOwner(state) !== focusOwner(old) || state.tour !== old.tour) changed.add('focus');
+      if (changed.size) for (const handle of mounted) {
+        handle.target.setAttribute('aria-label', ctx.tx(view.title).s);
+        if (changed.has('pos') || changed.has('cursor') || changed.has('inputs')) handle.cancel();
+        handle.invoke('update', changed);
+      }
+      for (const handle of figures) {
+        if (!handle.target.isConnected) { handle.dispose(); figures.delete(handle); }
+        else if (changed.size) handle.invoke('update', changed);
+      }
+    }
+    const spotlight = focusOwner(state) === 'tour' ? state.stops[state.tour.stop - 1].focus : [];
+    for (const handle of mounted) {
+      handle.invoke('focus', spotlight);
+      if (state.selection && (name === 'select' || old?.viewId !== state.viewId)) {
+        handle.invoke('reveal', state.selection.id);
+      }
+      if (!old || old.filter !== state.filter || changed.has('focus') || changed.has('lang')) {
+        const filtering = focusOwner(state) === 'filter';
+        for (const item of handle.target.querySelectorAll('[data-vx-status]')) {
+          item.classList.toggle('vx-dim', filtering && !state.filter.includes(item.dataset.vxStatus));
+        }
+      }
+    }
+  }
+
+  return {
+    el, update, mountFigure, panes: () => mounted,
+    resize() { for (const item of mounted) item.invoke('update', new Set(['size'])); },
+    supports: method => mounted[0]?.supports(method),
+    invoke: method => mounted[0]?.invoke(method),
+    describe: selection => mounted[0]?.invoke('describe', selection),
+    player: () => !store.get().split && mounted[0]?.invoke('player') || playerFor(store.get(), actions.seek),
+    selfCheck: () => mounted.flatMap(item => item.invoke('selfCheck') ?? [])
+  };
+}
