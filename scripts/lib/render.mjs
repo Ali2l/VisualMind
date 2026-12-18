@@ -108,6 +108,12 @@ function references(doc) {
   return { requests, hosts: [...hosts] };
 }
 
+function refuseChange(path) {
+  throw new VxError('E068', 'Redaction would change the value at ' + pathOf(path) + '.', {
+    path: pathOf(path), hint: 'Replace the value with a synthetic one.'
+  });
+}
+
 function protect(doc, rendered, report) {
   const exemptPaths = new Map();
   const expressions = new Set();
@@ -120,14 +126,20 @@ function protect(doc, rendered, report) {
       // The free-text assignment heuristic also catches token == "expired".
       // Recognize a comparison only when its literal is itself an input
       // value scanned below. Other expression strings retain the usual masks.
-      for (const [i, rule] of (value.select ?? []).entries()) {
+      function comparison(rule, field) {
         const match = rule.when?.match(/^\s*(\w+)\s*==\s*(["'])([^"'\\]*)\2\s*$/);
-        if (!match) continue;
+        if (!match) return;
         const [, name, , literal] = match;
         const input = value.inputs?.find(item => item.id === name);
         if (input && (input.value === literal || input.options?.some(option => option.value === literal) ||
             value.scenarios.some(item => item.given?.[name] === literal))) {
-          expressions.add(path + '.select[' + i + '].when');
+          expressions.add(field + '.when');
+        }
+      }
+      for (const [i, rule] of (value.select ?? []).entries()) comparison(rule, path + '.select[' + i + ']');
+      for (const [i, scenario] of value.scenarios.entries()) {
+        for (const [j, step] of scenario.steps.entries()) {
+          comparison(step, path + '.scenarios[' + i + '].steps[' + j + ']');
         }
       }
     }
@@ -167,7 +179,8 @@ function protect(doc, rendered, report) {
     }
   });
   const result = redactJson(doc, {
-    basis: doc.meta.basis, bases, expressions, revisions, exemptPaths, onHit: report.hit('$')
+    basis: doc.meta.basis, bases, expressions, revisions, exemptPaths,
+    onHit: report.hit('$'), onTemplateHit: refuseChange
   });
   for (const path of result.masked) {
     report.masked.add(path);
@@ -175,11 +188,7 @@ function protect(doc, rendered, report) {
     // an ordinary payload cannot opt out of the structural key rule.
     let prefix = path;
     while (prefix) {
-      if (exemptPaths.has(prefix)) {
-        throw new VxError('E068', 'Redaction would change the value at ' + pathOf(path) + '.', {
-          path: pathOf(path), hint: 'Replace the value with a synthetic one.'
-        });
-      }
+      if (exemptPaths.has(prefix)) refuseChange(path);
       const owner = payloads.get(prefix);
       if (owner) {
         const item = getPath(result.value, pathOf(owner));
