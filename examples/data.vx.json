@@ -1,0 +1,21 @@
+{
+  "vx": 1,
+  "meta": {
+    "title": { "ar": "كيف نحسب قيمة الحجز؟", "en": "How much is the booking?" },
+    "basis": "illustrative", "modes": ["data"]
+  },
+  "views": [{
+    "id": "quote", "type": "data",
+    "title": { "ar": "من سعر المقعد للمجموع", "en": "From seat price to total" },
+    "stages": [
+      { "id": "cart", "label": { "ar": "مقعدان", "en": "Two seats" },
+        "value": { "seats": 2, "unitSAR": 45 } },
+      { "id": "bill", "label": { "ar": "قيمة الحجز", "en": "Booking total" },
+        "value": { "seats": 2, "totalSAR": 90 }, "marks": { "totalSAR": "transformed" } }
+    ],
+    "lineage": [
+      { "from": "cart:unitSAR", "to": "bill:totalSAR",
+        "op": { "ar": "نضرب السعر في عدد المقاعد", "en": "Multiply by the seat count" } }
+    ]
+  }]
+}

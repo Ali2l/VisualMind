@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -89,4 +89,18 @@ test('examples lists shipped documents and prints a selected example', t => {
   const { cli } = fixture(t);
   assert.ok(cli(0, 'examples').examples.includes('flow-notes'));
   assert.deepEqual(cli(0, 'examples', 'flow-notes').doc, read(example('flow-notes')));
+});
+
+test('shipped examples validate and skill commands exist in the CLI', t => {
+  const { cli } = fixture(t);
+  const dir = join(root, 'examples');
+  for (const name of readdirSync(dir).filter(name => name.endsWith('.vx.json'))) {
+    const { findings } = cli(0, 'validate', join(dir, name));
+    assert.deepEqual(findings.filter(f => f.code.startsWith('E')), [], name);
+  }
+  const commands = new Set(cli(0, 'help').commands.map(command => command.name));
+  const skill = readFileSync(join(root, 'SKILL.md'), 'utf8');
+  const calls = [...skill.matchAll(/\bvx\.mjs["']?\s+([\w-]+)/g)];
+  assert.ok(calls.length, 'Expected vx.mjs commands in SKILL.md');
+  for (const [, name] of calls) assert.ok(commands.has(name), 'Unknown skill command: ' + name);
 });

@@ -1,0 +1,50 @@
+{
+  "vx": 1,
+  "meta": {
+    "title": { "ar": "هل فيه مقاعد؟", "en": "Any seats left?" },
+    "basis": "illustrative", "modes": ["flow", "interactive"]
+  },
+  "flows": {
+    "lookup": {
+      "inputs": [
+        { "id": "left", "type": "number", "label": { "ar": "المقاعد المتاحة", "en": "Free seats" },
+          "min": 0, "max": 8, "value": 2 }
+      ],
+      "select": [{ "when": "left == 0", "use": "full" }, { "use": "open" }],
+      "scenarios": [
+        {
+          "id": "open", "title": { "ar": "فيه مقاعد", "en": "Seats available" },
+          "outcome": "success", "given": { "left": 2 },
+          "steps": [
+            {
+              "id": "ask", "from": "app", "to": "api",
+              "label": { "ar": "استعلام عن المقاعد", "en": "Check availability" },
+              "text": { "ar": "التطبيق يسأل عن المقاعد قبل الحجز.", "en": "The app checks for seats before booking." }
+            },
+            {
+              "id": "count", "from": "api", "to": "app",
+              "label": { "ar": "المتاح الآن {{left}}", "en": "{{left}} available" },
+              "text": { "ar": "الحين تقدر تختار مقعد.", "en": "You can now pick a seat." },
+              "data": { "available": "{{left}}" }
+            }
+          ]
+        },
+        {
+          "id": "full", "title": { "ar": "اكتمل العدد", "en": "Sold out" },
+          "outcome": "failure", "given": { "left": 0 }, "extends": "open", "upto": "ask",
+          "steps": [{
+            "id": "closed", "from": "api", "to": "app", "outcome": "warn",
+            "label": { "ar": "ما بقي مقاعد", "en": "No seats left" },
+            "text": { "ar": "التطبيق يوقف الحجز لهالموعد.", "en": "The app disables booking for this slot." },
+            "data": { "available": "{{left}}" }
+          }]
+        }
+      ]
+    }
+  },
+  "views": [{
+    "id": "exchange", "type": "sequence", "flow": "lookup",
+    "title": { "ar": "جرّب تغيّر عدد المقاعد", "en": "Try changing the seat count" },
+    "participants": [{ "id": "app", "name": { "ar": "التطبيق", "en": "App" } }, { "id": "api", "name": "Booking API" }]
+  }]
+}
