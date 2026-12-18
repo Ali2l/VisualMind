@@ -386,10 +386,12 @@ test('URL redaction keeps scheme and host, exempts git and masks query e-mail ad
 });
 
 test('international phone numbers are masked in text and diffs outside illustrative material', () => {
+  const compact = ['+966', '50', '123', '4567'].join('');
   const phones = [
     ['+966', '50', '123', '4567'].join(' '),
     ['+1', '(415)', '555-0100'].join(' '),
-    ['+44', '7911', '123456'].join('')
+    ['+44', '7911', '123456'].join(''),
+    compact + '20261219', compact + '1797638400000', compact + '9876543210'
   ];
   const number = ['+', '1234', '5678'].join('');
   const kept = ['x + ' + number.slice(1), 'a' + number, number.slice(0, -1)].join(', ');

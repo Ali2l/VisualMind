@@ -1,11 +1,12 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { lstatSync, realpathSync } from 'node:fs';
-import { devNull } from 'node:os';
+import { devNull, homedir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { VxError } from './errors.mjs';
 import { inWorkTree, isDenied, validateRoot } from './paths.mjs';
+import { redactText } from './redact.mjs';
 
 const run = promisify(execFile);
 const prefix = [
@@ -36,8 +37,23 @@ export function validatePathspec(p) {
   return p;
 }
 
-// execFile bounds both streams as they arrive. Never propagate stderr, config values,
-// or the child error (which contains argv and potentially the whole patch).
+function gitHint(cwd, args, stderr = '') {
+  const command = args.find(arg => !arg.startsWith('-'));
+  // Apple's launcher can print a sandbox warning before Git's own diagnostic.
+  const first = stderr.replace(/^(?:git: warning: confstr\(\) failed [^\n]*\n)+/, '')
+    .split(/[\r\n\u2028\u2029]/, 1)[0];
+  const line = first.replaceAll(cwd, '<root>').replaceAll(homedir(), '~')
+    .replace(/[\x00-\x1f\x7f]/g, ' ')
+    // Git sometimes quotes a bad config value or revision directly in stderr.
+    .replace(/(\b(?:config value|invalid value|unknown value|bad revision|invalid object name)) .*/i, '$1 «redacted»')
+    .replace(/(\b(?:bad|invalid|unknown|unsupported)\b[^'"]*)['"].*/i, '$1«redacted»');
+  // Scrub credentials before truncating. A user named "root" must not change <root>.
+  const detail = redactText(line.slice(0, 400), { username: null, hostname: null, homedir: null }).text.slice(0, 200);
+  return 'Check the repository and narrow the requested paths or revision range. git ' +
+    command + (detail ? ': ' + detail : '');
+}
+
+// Never forward the child error, argv or stdout. They can contain revisions and patches.
 async function git(root, args, allowedExit = [], input) {
   const cwd = realpathSync(root);
   const env = {
@@ -58,7 +74,7 @@ async function git(root, args, allowedExit = [], input) {
   } catch (error) {
     if (allowedExit.includes(error.code)) return null;
     throw new VxError('E_GIT', 'Git could not complete the read.', {
-      hint: 'Check the repository and narrow the requested paths or revision range.'
+      hint: gitHint(cwd, args, error.stderr)
     });
   }
 }
@@ -76,13 +92,25 @@ const riskyConfig = [
 ];
 
 export async function localConfigRisks(root) {
-  const list = ['--list', '--null', '--name-only'];
-  const keys = splitZero(await git(root, ['config', '--local', ...list]));
-  // Without the extension --worktree repeats --local. With it, an absent
-  // config.worktree exits 128 and the extension itself still triggers refusal.
-  const unavailable = keys.some(key => /^extensions\.worktreeconfig$/i.test(key)) ? [128, 129] : [129];
-  const worktree = await git(root, ['config', '--worktree', ...list], unavailable);
-  return [...new Set([...keys, ...splitZero(worktree)].filter(key => riskyConfig.some(re => re.test(key))))];
+  const keys = [];
+  let worktreeConfig = false;
+  // --null separates records with NUL and a key from its value with the first LF.
+  // Keep only names and the effective extension switch, never arbitrary values.
+  for (const entry of splitZero(await git(root, ['config', '--local', '--list', '--null']))) {
+    const newline = entry.indexOf('\n');
+    const key = newline < 0 ? entry : entry.slice(0, newline);
+    keys.push(key);
+    if (/^extensions\.worktreeconfig$/i.test(key)) {
+      worktreeConfig = newline < 0 || /^(?:true|yes|on|1)$/i.test(entry.slice(newline + 1));
+    }
+  }
+  // Without this extension Git refuses --worktree in a multi-worktree repo.
+  // A missing config.worktree still leaves the extension itself on the risk list.
+  if (worktreeConfig) {
+    const worktree = await git(root, ['config', '--worktree', '--list', '--null', '--name-only'], [128, 129]);
+    for (const key of splitZero(worktree)) keys.push(key);
+  }
+  return [...new Set(keys.filter(key => riskyConfig.some(re => re.test(key))))];
 }
 
 async function requireSafeConfig(root, trustRepoConfig) {
