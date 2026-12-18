@@ -22,10 +22,12 @@ panel of `viewer.md` section 6 and stops.
    `normalize` is idempotent on a resolved document. Any finding with severity `error` stops
    the boot and the panel lists every finding with its path. Warnings are kept in
    `state.findings`.
-6. Read preferences (`core/prefs.js`) and the URL hash (`core/hash.js`). Every value read
-   from either is checked against the document before use (section 12).
+6. Read the stored preferences (`core/prefs.js`, section 2.2) and the URL hash
+   (`core/hash.js`). For `lang`, `theme` and `motion` the order of precedence is: URL hash,
+   then stored preference, then the document's own default (`viewer.md` section 2.9.4).
+   Every value read from either is validated before use (section 12).
 7. `store = createStore(initialState(doc, prefs, hash))`. The hash keys are applied in the
-   order of row 17 of section 3.3.
+   order of row 17 of section 3.3, which applies `g` last.
 8. Wait for `document.fonts.ready` for at most 2000 ms.
 9. `mountShell(root, store)` mounts the current view, which measures and lays out
    (section 10.3). The first frame is complete and is drawn without animation.
@@ -71,16 +73,16 @@ under `engine/src/views/` and the files under `engine/src/tracers/`:
 |---|---|
 | `dom.js` | `h(tag, props, ...children)`, `svg(tag, props, ...children)`, `mml(tree)` (builds a formula from its JSON MathML tree with `createElementNS`), `clear(el)`, `on(el, type, fn, opts)` returning an unsubscribe function, `icon(name)` (inline SVG built from path data) |
 | `store.js` | `createStore(state)` returns `{ get(), set(patchOrFn), subscribe(selector, fn) }`; notifications are batched per microtask; selectors compare by identity |
-| `actions.js` | every state transition of section 3.3 as a named function; the only module that calls `store.set`. Controls, keyboard, deep links, the tour and `window.VX` all call actions |
+| `actions.js` | every state transition of section 3.3 as a named function, with the effect on playback that its row states; the only module that calls `store.set`. Controls, keyboard, deep links, the tour and `window.VX` all call actions |
 | `cursors.js` | creates cursors on first use, holds one `Resolution` per flow cursor, re-resolves on a change of inputs or scenario, applies the pick rule and the landing rule, and builds the `Player` of section 4 |
-| `playback.js` | the single playback timer: beat duration (the formula of `viewer.md` section 2.4.2), auto-advance, pause conditions, speed changes |
+| `playback.js` | the single playback timer: beat duration (the formula of `viewer.md` section 2.4.2), auto-advance, the pauses that the playback column of section 3.3 states (the list of what pauses is owned by `viewer.md` section 2.4.4), speed changes |
 | `i18n.js` | `t(key, params)` for chrome strings; `tx(text)` returns `{ s, lang, dir }` for document text; `fmt(number, opts)` (Latin digits in both languages) |
 | `rich.js` | `renderRich(text, ctx)` returns a `DocumentFragment` built from `parseRich` tokens with text nodes; markdown is parsed first and template values are inserted afterwards as text nodes that are never parsed again; internal links become buttons that dispatch actions; external links follow `format.md` section 1.4 and are rendered as plain text when `rendered.externalLinks` is `false` |
 | `theme.js` | applies `data-theme`; `colors()` returns resolved token values for canvas drawing |
 | `motion.js` | one clock: `tween({ ms, ease, update, done, scope })`, `after(ms, fn, scope)`, `cancel(scope)`, `settled()` (promise), `setInstant(bool)`; in instant mode every tween jumps to its end and every delay is zero |
 | `keys.js` | keyboard dispatcher for `viewer.md` section 2.8; it matches the physical key (`event.code`) |
-| `hash.js` | the URL hash and the browser history for the linkable part of the state (section 11) |
-| `prefs.js` | `localStorage` wrapper; the key is `vx:` followed by the first 16 hexadecimal characters of the page's `vx-doc-hash` meta value (`overview.md` section 6); every failure is swallowed |
+| `hash.js` | the URL hash and the browser history for the linkable part of the state (section 11); the hash keys are defined in `viewer.md` section 2.9.3 and applied in the order of row 17 of section 3.3 |
+| `prefs.js` | `localStorage` wrapper with two keys and no other: `vx:prefs` is global, and `vx:doc:<docId>` is per document, where `docId` is `rendered.docId` (`format.md` section 13), which is stable across re-renders of the same document; the fields of each key and their validation on read are listed in `viewer.md` section 2.9.4; every failure of `localStorage`, on read and on write, is swallowed |
 | `panzoom.js` | pan and zoom controller for a stage element (pointer, wheel, pinch, keyboard), `fit(bounds, padding)`, `transform` getter |
 | `measure.js` | the single read pass of section 10.3 and its cache |
 | `a11y.js` | polite live region, focus restore, roving tabindex helper |
@@ -191,7 +193,9 @@ Rules:
 `landing(prev, next, oldPos)`: `k` is the number of leading beats that are the same in
 `prev` and `next`. When two beats are the same, and when two steps are the same step, is
 defined in `format.md` section 5.6. The result is `pos = min(oldPos, k - 1)`, so -1 stays
--1, and `moved = pos < oldPos`.
+-1, and `moved = pos < oldPos`. The cursor therefore never stands past beat `k - 1`, the
+last beat that the two lists share. The fork mark sits on beat `k` (`cursor.fork.pos`,
+section 3.3).
 
 `beatOfStep(resolution, expanded, stepId)` gives the position for a step named by a link, a
 tour stop or `Scenario.failure`: the beat of that step, or, when the step is not in
@@ -214,14 +218,15 @@ state = {
   playing,                   // null | cursorKey; at most one cursor plays
   speed,                     // global, kept for the session only; allowed values in viewer.md section 2.4
   focusPane,                 // { [viewId]: number }; the pane the inspector follows, default 0
-  split,                     // null | { viewId, scenarios: [Id, Id] }   (the "Compare with" split)
+  split,                     // null | { viewId, scenarios: [Id, Id] }   (the "Compare with" split); session only, never in the hash
   inspector: { tab, open },  // tab: "step" | "item" | "doc"
   viewport:  { [viewId]: { x, y, k } },   // pan and zoom; session only
   collapsed: { [viewId]: [groupId] },     // sorted; session only
   lastView:  { [level]: viewId },
   tour,                      // null | { stop, answers }
   overlay,                   // null | "search" | "help" | "export" | "steps"
-  motion }                   // "full" | "instant"
+  motion,                    // "full" | "instant"
+  keys, predict }            // booleans: the single-key shortcuts switch; the predict toggle
 
 Sel = { type: "entity" | "edge" | "group" | "span" | "stage" | "cell" | "file" | "point",
         id, viewId? }
@@ -231,12 +236,16 @@ Cursor = { scenarioId,       // null for a cursor without scenarios
            pos,              // integer, minPos to count - 1
            inputs,           // { [id]: value }: the applied, valid values
            drafts,           // { [id]: { raw, error } }: values not applied
-           fork }            // null | { pos, prev }: first differing beat and the scenario compared with
+           fork }            // null | { pos, prev }: pos is beat k of section 2.5, where the fork mark sits; prev is the scenario compared with
 ```
 
 A selection of type `entity` is global: it has no `viewId` and survives a view change. Every
 other type is local to `viewId`. There is no selection of a step: activating any
 representation of a step (a sequence row, a row of the step list, a scrubber tick) seeks.
+
+Of these fields only `lang`, `theme`, `motion`, `keys` and `predict` are stored preferences
+(`core/prefs.js` in section 2.2; the field list is in `viewer.md` section 2.9.4). No other
+field of the state is written to storage.
 
 ### 3.2 Cursor keys
 
@@ -260,13 +269,16 @@ and 0 for frames, timeline moments and stages. A cursor is created on first use 
 
 `actions.js` implements exactly this table. Columns give the effect on the selection, on
 the scenario and mode, on `pos`, on the inputs and on playback. "Same" means unchanged.
-`speed` is changed only by row 13.
+`speed` is changed only by row 13. `viewer.md` section 2.4.4 owns the list of reader
+actions that pause automatic playback and says what automatic playback covers. The
+playback column of this table lists the same actions. The run of a simulation has no
+positions and is not automatic playback; its loop pauses as section 7.9 states.
 
 | # | event | selection | scenario and mode | pos | inputs | playback |
 |---|---|---|---|---|---|---|
 | 1 | `go(viewId)` or `level(n)`, new view uses the same cursor | an entity selection is kept; a local selection is cleared | same | same | same | paused |
 | 2 | `go` or `level`, new view uses another cursor | as row 1 | the old cursor is kept as it is; the new cursor is restored, or created by section 3.2 | restored, or `minPos` | restored, or initial | paused |
-| 3 | `setLang`, `setTheme` | same | same | same | same | same; no relayout |
+| 3 | `setLang`, `setTheme` | same | same | same | same | paused; no relayout |
 | 4 | `pickScenario(key, S)` with `S` not on screen: scenario chip or menu, a `#scenario:` link, a `#step:` link into another scenario, a tour stop, the start-card button, `VX.scenario`, a decision option with `to` | same | pick rule (section 3.4) | landing rule (section 2.5) | pick rule | paused |
 | 5 | a valid input value on a flow cursor | same | `auto`: scenario becomes `select(inputs).scenarioId`; `manual` and `fixed`: same | landing rule | the value is stored and its draft removed | paused |
 | 6 | a valid input value on an algorithm cursor | same | none | same until `applyInputs(key)`; Apply recomputes the frames and sets `minPos` | a draft until Apply | Apply pauses |
@@ -277,14 +289,14 @@ the scenario and mode, on `pos`, on the inputs and on playback. "Same" means unc
 | 11 | `play()` | same | same | from the last position it first returns to `minPos`; then one beat per beat duration | same | playing; paused on the last beat |
 | 12 | `restart()` | same | same | `minPos` | same | paused |
 | 13 | `setSpeed(x)` | same | same | same | same | same; the rest of the running beat and all later beats are rescaled |
-| 14 | `select(sel)` | becomes `sel`; `inspector.tab` becomes `item` | same | same | same | same |
+| 14 | `select(sel, origin)` | becomes `sel`; `inspector.tab` becomes `item` | same | same | same | paused when the reader made the selection; otherwise same (note below) |
 | 15 | any change of `pos` | same; `inspector.tab` never changes | same | the new value | same | same |
-| 16 | a group toggle; `overlay` becoming non-null (search, help, export, the steps list); the inspector opening as a drawer or a sheet; a prediction becoming pending; the document becoming hidden | same | same | same | same | paused |
-| 17 | page load and `hashchange`: the hash keys are applied in the order `lang`, `theme`, `v`, `in`, `pk`, `sc`, `i`, `sel`, `g` | from `sel` | from `pk` and `sc` (note below) | from `i`, clamped | from `in` | paused |
+| 16 | a group toggle; a pan, a zoom or a fit made by the reader; a change of a legend filter; `overlay` becoming non-null (search, help, export, the steps list); the inspector opening as a drawer or a sheet; a prediction becoming pending; the document becoming hidden | same | same | same | same | paused |
+| 17 | page load and `hashchange`: the hash keys are applied in the order `lang`, `theme`, `motion`, `v`, `in`, `pk`, `sc`, `i`, `sel`, `g` | from `sel` | from `pk` and `sc` (note below) | from `i`, clamped | from `in` | paused |
 | 18 | any of rows 9 to 12 on a compare view | same | same | acts on the global position `g` of cursor `<compareId>` | same | as the row |
 | 19 | `followInputs(key)` on a `manual` cursor | same | mode `auto`; scenario becomes `select(inputs).scenarioId` | landing rule | same | paused |
 | 20 | `applyPreset(key, n)` on a simulation cursor; `n` is the 0-based index in `presets` | same | none | none | defaults overlaid by the preset's values | same; `init` runs again |
-| 21 | `clearSelection()` | `null` | same | same | same | same |
+| 21 | `clearSelection()` | `null` | same | same | same | paused |
 
 Notes to the table:
 
@@ -292,16 +304,28 @@ Notes to the table:
   applies at once.
 - Rows 4, 5, 17 and 19 replace the cursor's `Resolution`. After the landing rule,
   `cursor.fork` is `{ pos: k, prev }` when the two step lists differ and `null` when they are
-  equal. When `moved` is true the caption states that the path changes after step `k`.
+  equal, so the fork mark sits on beat `k`. When `moved` is true the cursor stands on beat
+  `k - 1`, which the counter shows as `k`, and the caption states that the path changes
+  after step `k` (the wording is in `viewer.md` section 7).
 - Row 4: `pickScenario(key, S)` with `S` already on screen changes neither the scenario, the
   mode, the inputs nor the position; playback pauses. After either case a `#step:` link and
   a tour stop continue with row 9, and the start-card button with rows 12 and 11.
 - Row 9: a position given as a step is `beatOfStep` of section 2.5.
-- Row 17: inputs become the defaults overlaid by `in` (each value coerced; an invalid one is
-  dropped). With `sc` present, the cursor is `manual` on `sc` when `pk` is `m` or when the
-  rules do not choose `sc` with those inputs, and `auto` otherwise. `pos` becomes `i`,
-  clamped. `g`, applied last, starts guided mode at that stop. The key names, encodings and
-  validation are defined in `viewer.md` section 2.9.3.
+- Row 14: a selection is made by the reader when it comes from a pointer or key gesture on
+  an item, a search result, a chip of the inspector or `VX.select`. A selection made by
+  playback itself, by a tour stop or by a link is not a reader action and leaves playback
+  as it is. `select` takes the origin as its second argument, `"reader"` or `"auto"`.
+- Row 16: a pan, a zoom or a fit that the engine makes (following playback, `reveal`, a
+  relayout) is not a reader action and leaves playback as it is.
+- Row 17: this row fixes the order of application; no other order exists. `lang`, `theme`
+  and `motion` come first, then the view (`v`), then the cursor of that view (`in`, `pk`,
+  `sc`, `i`), then `sel`, and `g` last. Inputs become the defaults overlaid by `in` (each
+  value coerced; an invalid one is dropped). With `sc` present, the cursor is `manual` on
+  `sc` when `pk` is `m` or when the rules do not choose `sc` with those inputs, and `auto`
+  otherwise. `pos` becomes `i`, clamped. `g` starts guided mode at that stop. A key that
+  `viewer.md` section 2.9.3 limits to the page load is skipped on `hashchange`. The
+  "Compare with" split (`state.split`) is session state and has no hash key. The key
+  names, encodings and validation are defined in `viewer.md` section 2.9.3.
 - Row 18: `count` of the compare player is the largest beat count among the panes. Each pane
   shows `min(g, its last beat)`; a pane position is never stored. An input edit in a compare
   view reaches every pane cursor whose flow declares that input id, except a pane that fixes
@@ -316,8 +340,19 @@ Notes to the table:
   `viewId`, with the cursors `<viewId>#0` and `<viewId>#1`, both `fixed`. `closeSplit()` and
   every `go` clear `split` and delete the two cursors.
 - `setTab`, `toggleInspector`, `setFocusPane`, `toggleGroup`, `tourStart`, `tourGo(n)`,
-  `tourAnswer(n, option)` and `tourExit` change only the state field they name, plus row 16
-  where it applies.
+  `tourAnswer(n, option)` and `tourExit` change only the state field they name. Each also
+  applies row 16, except `setTab` and `toggleInspector` on a docked inspector. Hovering and
+  opening the scenario menu dispatch no action. `viewer.md` section 2.4.4 owns the list of
+  what pauses.
+- Row 16 is applied before the rest of an action. The play that a tour stop or an answered
+  or revealed prediction then starts (`viewer.md` sections 2.6.2 to 2.6.4) is row 11. The
+  replay button at the end of a path (`viewer.md` section 2.11.5) is rows 12 and 11.
+- Every other action that a reader gesture outside the transport dispatches and that has
+  no row of its own, `compareWith` and `closeSplit` among them, applies row 16 as well.
+  Switching the predict toggle is a transport control, as `setSpeed` is, and leaves
+  playback as it is. So does opening the options panel of the phone layout (`viewer.md`
+  section 2.12.1). An input edit that is not applied (rows 6 and 8) has its own row and
+  leaves playback as it is.
 
 ### 3.4 Pick rule
 
@@ -366,7 +401,8 @@ Player = { kind: "beats",
 `ms(b)` is the formula of `viewer.md` section 2.4.2. The positions of each player are
 defined in `viewer.md` section 2.4.1. Views bound to the same shared cursor return the same
 player, so a graph, a sequence diagram and a data view bound to one flow always show the
-same beat.
+same beat. A timeline follows no flow cursor: it is never bound to a flow, and its player
+counts the moments of its own cursor (last row of the table in section 3.2).
 
 ## 5. View contract
 
@@ -598,7 +634,7 @@ message with an unknown `t`, an unknown `s` or a stale `n`.
 | view | host to worker | `view.render` | `{ s, n, file, env: { data, inputs, lang, dark, width, height } }`; the first one of a session runs `init` before `render` |
 | view | host to worker | `view.event` | `{ s, n, event }`; `event` is the `ViewEvent` of `format.md` section 6.11; runs the handler, then `render` |
 | view | worker to host | `view.tree` | `{ s, n, tree }`; the reply to `view.render` and to `view.event` |
-| view | worker to host | `select` | `{ s, id }`; the host dispatches `select` only when `id` is an entity id of the document |
+| view | worker to host | `select` | `{ s, id }`; the host dispatches `select` only when `id` is an entity id of the document, with the origin `"reader"` (row 14 of section 3.3) |
 
 The Worker receives only its own view's `data`, its inputs and the pointer events of its own
 stage. It never receives the document. While a tracer reply is pending the view keeps
@@ -660,9 +696,8 @@ Validation, with `Map` lookups by command name:
   of that interface;
 - every number is finite;
 - a colour is `null`, a name of the `Color` type, `#rgb` or `#rrggbb`;
-- the command count, the `poly` point counts and the text length are inside the limits of
-  `format.md` section 6.11;
-- `save` nests at most 64 deep, and a `restore` without a `save` is ignored.
+- the command count, the `poly` point counts, the text length and the nesting of `save` are
+  inside the limits of `format.md` section 6.11. That section lists every limit; this file adds none.
 
 Drawing:
 
@@ -673,8 +708,10 @@ Drawing:
 - The engine composes the font from its own stacks: the UI stack, or the code stack with
   `mono`; weight 400, or 600 with `bold`.
 - The canvas `direction` of a `text` command comes from `dirOf` of its string.
-- There are no images, gradients, patterns, shadows, filters, compositing modes, clipping,
-  text measurement or pixel reads.
+- A `restore` without a `save` before it is ignored, so a list never undoes the engine's
+  own `save`.
+- There are no curves other than arcs, no images, gradients, patterns, shadows, filters,
+  compositing modes, clipping, text measurement or pixel reads.
 
 ### 7.7 Element tree
 
@@ -692,7 +729,8 @@ are stated in that section; `shared/protocol.js` holds them as `Map`s.
 - A tag that is not allowed is dropped with its subtree. An attribute, a style property or
   an event type that is not allowed, and a value that breaks its rule, is dropped alone.
   Each drop is recorded once per render in `VX.errors`.
-- No attribute value contains `url(` or `javascript:`.
+- No allowed attribute takes a URL (`format.md` section 6.11). As defence in depth the
+  host also drops an attribute value that contains `url(` or `javascript:`.
 - `key` and `data` are never written to the DOM. The host keeps `data` in a `WeakMap` from
   the element to its value.
 - A `button` gets `type="button"`.
@@ -744,28 +782,30 @@ on sim.frame: replay the display list, update the readouts and the plots
 ## 8. Public API and test hooks
 
 `window.VX` is built by `core/api.js` from actions. It is a test and automation interface;
-author code cannot reach it. Its reader-facing description is in `viewer.md` section 2.9.
+author code cannot reach it. This section is the only definition of `window.VX` and of
+`VX.state()`; `viewer.md` sections 2.9.5 and 2.9.6 point here. Positions are counted as
+`viewer.md` section 2.4.1 defines them: beats for a flow.
 
 | member | contract |
 |---|---|
 | `version`, `ready` | engine version; promise resolved after the first settled render |
-| `go(viewId)`, `level(n)`, `select(ref)`, `seek(b)`, `next()`, `prev()`, `play()`, `pause()`, `restart()`, `scenario(id)`, `input(id, value)`, `lang(l)`, `theme(t)`, `tour(on)` | the actions of section 3.3; `select("api")` means the entity `api`, other types use the typed form of `ids.js`, and `select(null)` clears the selection; `input` applies at once; `tour(true)` starts guided mode and `tour(false)` ends it; an unknown id changes nothing; each returns the new `state()` |
+| `go(viewId)`, `level(n)`, `select(ref)`, `seek(b)`, `next()`, `prev()`, `play()`, `pause()`, `restart()`, `scenario(id)`, `input(id, value)`, `lang(l)`, `theme(t)`, `tour(on)` | the actions of section 3.3, each with the effect on playback that its row states; `level(n)` takes 1 to 5; `select("api")` means the entity `api`, other types use the typed form of `ids.js` (`"edge:a>b"`), and `select(null)` clears the selection; `select` passes the origin `"reader"`, so `select`, `lang` and `theme` pause playback (rows 14, 21 and 3); `seek(b)` clamps `b`; `scenario(id)` is a pick by hand (row 4); `input` applies at once, without the 150 ms wait of row 5 and without Apply (row 6), and an invalid value is kept as a draft with its error (row 8); `lang` takes `"ar"` or `"en"`; `theme` takes `"auto"`, `"light"` or `"dark"`; `tour(true)` starts guided mode and `tour(false)` ends it; an unknown id changes nothing; each returns the new `state()` |
 | `state()` | plain data, shape below |
 | `views()`, `flows()` | ids and titles |
 | `settled()` | resolves when the motion clock has nothing pending, no Worker reply is pending and two animation frames have passed |
-| `configure({ motion: "instant" \| "full" })` | sets the motion mode; a page opened with `motion=instant` in the hash starts in instant mode |
+| `configure({ motion: "instant" \| "full" })` | sets the motion mode; at load the mode comes from the hash key `motion`, then from the stored preference, then from the document's own default (boot step 6 in section 1), so a page opened with `motion=instant` in the hash starts in instant mode |
 | `describe()` | the current `Description` as plain data |
 | `selfCheck()`, `selfCheckAll()` | findings of the current view; findings per view after visiting every view |
 | `errors` | array of `{ source, message, code?, path? }` since load; `source` is `page` (an uncaught error or a rejected promise), `view` (an exception in a view), `template` (a failed template or expression), `worker` (a rejected message, a failure or a passed time limit of author code) or `layout` (the fallback layout was used); `code` is set for a finding of the `run` phase such as `W302` |
 
 ```
 state() = { view, lang, theme, selection, tab, playing, speed,
-            position, count,                   // the player of the current view (the global position of a compare or changes view); null without a player
+            position, count,                   // the player of the current view; in a compare view, a changes view and a split, the global position g of row 18; null without a player
             flow: FlowState | null,            // the cursor of the current view; null when the view has no flow cursor
-            panes: [FlowState] | undefined,    // compare, changes and split only
-            tour: null | { stop, count },      // guided mode: the 1-based stop and the number of stops
-            predict: { on, pending },          // the predict toggle, and whether a prediction waits for an answer
-            focus }                            // the focus owner of viewer.md section 5.7: "tour" | "selection" | "step" | "filter" | null
+            panes: [FlowState] | undefined,    // compare, changes and split only; each pane has its own position, min(g, its last beat)
+            tour: null | { stop, count },      // guided mode: the guided stop, counted from 1, and the number of stops; null outside guided mode
+            predict: { on, pending },          // on: the predict toggle; pending: true while a prediction, in the tour or outside it, waits for an answer or a reveal
+            focus }                            // the owner of the dimming focus (viewer.md section 5.7): "tour" | "selection" | "step" | "filter" | null
 
 FlowState = { key, id, scenario, pick: "auto" | "manual" | "fixed", rule,
               position, count, fork,
@@ -801,7 +841,7 @@ direction) into positions. It is the only module that calls `dagre`.
 5. An edge end that is an expanded group is retargeted to the group's first leaf descendant
    (depth-first, document order), and the drawn path is clipped at the group rectangle.
 6. Every group has at least one member (`format.md` section 6.1); the adapter relies on it.
-7. `collapsed` is honoured unconditionally.
+7. `collapsed: true` is honoured unconditionally.
 8. A toggle is one full relayout, cached in `host.layoutCache` per view id and collapse set.
    Nodes tween for 400 ms, edges fade out and in, and the viewport shifts so that the
    top-left corner of the toggled group stays at the same screen position.
@@ -819,7 +859,9 @@ dagre calls `structuredClone`, which sets the browser floor of `overview.md` sec
 ### 10.2 Zoom and the self-check
 
 The first view of a graph and the semantic zoom tiers are defined in `viewer.md` sections
-3.1.5 and 3.1.6. The findings of `selfCheck`, with `fit-scale` and `tiny` among them, and
+3.1.5 and 3.1.6. When the fit scale of the first view is below 0.5, every top-level group
+starts collapsed and the scale is the larger of the new fit and 0.5 (`viewer.md` section
+3.1.5). The findings of `selfCheck`, with `fit-scale` and `tiny` among them, and
 the states in which they are measured are defined in `viewer.md` section 4. The CLI command
 `check` runs `selfCheck` in the initial state and with every group expanded
 (`overview.md` section 7.5).
@@ -855,8 +897,10 @@ the states in which they are measured are defined in `viewer.md` section 4. The 
    with `Object.create(null)`. This covers entities, views, flows, scenarios, steps, inputs,
    `watch`, `badges`, `visited`, cursors, selections, the registry lookups and layout
    results.
-2. A value from the URL hash or from storage is accepted only through an enum check or a
-   `Map.get` on the document's own ids. Edge keys are URI-encoded in the hash.
+2. A value from the URL hash or from either storage key (`vx:prefs`, `vx:doc:<docId>`) is
+   accepted only through the check that `viewer.md` sections 2.9.3 and 2.9.4 state for it:
+   an enum check, a type and range check, or a `Map.get` on the document's own ids. A value
+   that fails is dropped. Edge keys are URI-encoded in the hash.
 3. A `Json` payload from the document or from the Worker is never merged into an engine
    object: no `Object.assign` and no spread from it into state, options or DOM properties.
 4. The expression language reads own properties and `length` only.
@@ -880,7 +924,8 @@ the states in which they are measured are defined in `viewer.md` section 4. The 
 - Independent or phase-based positions per compare pane; a compare view has one global
   position.
 - Selection of a step.
-- Images, gradients, patterns, clipping, text measurement and pixel reads in a display list.
+- Curves other than arcs, clipping, text measurement, images, gradients, patterns and pixel
+  reads in a display list.
 - Links, images, form fields, the `class` attribute, `use` and `foreignObject` in an element
   tree.
 - A what-if dock. Inputs and presets live in the scenario strip; readouts and plots live in

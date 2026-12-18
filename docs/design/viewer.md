@@ -34,9 +34,10 @@ Terms used in this file:
 5. **Meaning never relies on colour alone.** Every colour-coded state also has an icon, a
    shape, a line style or a word.
 6. **Motion explains causality or it is removed.** The packet is the only moving element of a
-   step. Things that change are the things that move. When motion is instant (the operating
-   system asks for reduced motion, or the page was opened with `motion=instant`) the same
-   state changes happen at once with no travel and no pulse.
+   step. Things that change are the things that move. When motion is instant the same state
+   changes happen at once with no travel and no pulse. The motion mode comes from the URL
+   hash, then from the stored preference, then from the reduced-motion setting of the
+   operating system (section 2.9.4).
 7. **One narration slot.** The text that explains the current position appears in the caption
    strip (section 2.11) and nowhere else. The inspector holds depth: data, code, the selected
    item, the document.
@@ -360,12 +361,16 @@ it sets `Prism.manual = true`.
    `sql`, `go`, `rust`, `java`, `c`, `cpp`, `yaml`, `markdown`, `diff`. No other grammar is
    loaded from the bundle.
 3. A `lang` whose row in that table says its colouring is approximate is coloured with the
-   grammar the row names, and the header shows the words of `origin.approx`.
+   grammar the row names, and the header shows the words of `origin.approx`, so the viewer
+   says that the colouring is approximate. These languages are `dart`, `kotlin`, `swift`,
+   `csharp`, `php` and `ruby`, and all six are coloured with the `clike` grammar. The table
+   of `format.md` section 3.3 owns this list.
 4. A `lang` that is `text`, that is absent, or that is not in the table renders as plain
    text with no colouring.
 5. An excerpt that has a line longer than 1000 characters renders as plain text.
 6. `pseudo` uses a grammar that the engine defines and passes to the same `Prism.tokenize`
-   call. It is this object; key order is matching order:
+   call. This item is the definition of the `pseudo` grammar; no other document repeats it.
+   It is this object; key order is matching order:
 
 ```js
 {
@@ -473,27 +478,58 @@ readMs     = clamp(60 × C, 1200, 12000)      // when the table says "reading ti
   selection. Scrubber drags are coalesced to one render per animation frame.
 - An animation in flight is cancelled, never queued, when the position, the scenario or the
   inputs change.
+- The playback bar and its keyboard shortcuts are the transport. Section 2.4.4 says what a
+  reader action outside the transport does to playback.
 
 #### 2.4.4 Reader actions during playback
 
+Any reader action outside the transport pauses automatic playback. The transport is the
+playback bar of section 2.4 and its keyboard shortcuts (section 2.8). Automatic playback is
+the automatic advance of a player that has positions: flow beats, frames, moments, stages
+and the global position of a compare or changes view. A simulation has no positions: its
+run follows section 3.6.2 (inputs are live, pointer actions on its stage reach the model,
+the run continues). A chart has no player.
+
 | reader action | playback |
 |---|---|
+| select an item, or clear the selection | pauses |
 | change view or level | pauses |
+| change language or theme | pauses |
 | pick a scenario (chip, menu row, decision option, link, start-card button) | pauses, except the start-card button, which then plays |
 | a valid edit of a flow input, or Apply on algorithm inputs | pauses |
 | seek, Next, Previous, Restart | pauses |
+| pan, zoom or fit by hand | pauses |
 | collapse or expand a group | pauses |
+| use the legend | pauses |
 | open the search palette, help, the export menu, the steps list, the inspector drawer or the sheet | pauses |
 | a pending prediction (section 2.6.4) | pauses until answered or revealed |
 | the browser tab becomes hidden; the URL hash is edited outside the page | pauses |
-| select an element, hover, pan, zoom, fit | continues |
-| change language, theme or speed; switch inspector tab; use the legend | continues |
-| edit a simulation or chart input | continues |
+| change speed; switch the predict toggle | continues (transport controls) |
+| hover, or move keyboard focus without activating anything | continues |
+| use the docked inspector on wide screens (switch its tab, open a section, scroll) | continues |
+| open the scenario menu without choosing | continues |
+
+- Every other reader action outside the transport pauses as well. The one exception is an
+  input edit that is not applied: an invalid value, and an edit of an algorithm input before
+  Apply (section 2.5.4), leave playback as it is.
+- A selection is a reader action only when the reader makes it: a pointer or key action on
+  an item, a search result, a chip of the inspector, or `VX.select`. A selection made by
+  playback itself, by a tour stop or by a link is not a reader action and does not pause by
+  itself.
+- A pan or a zoom that the engine makes (to follow playback, through `reveal` of `engine.md`
+  section 5.2, or after a relayout) is not a reader action.
+- An action whose own effect is to start playback pauses first and then plays: the
+  start-card button, a tour stop with `play: true` (section 2.6.2), the answer or the reveal
+  of a prediction (sections 2.6.3 and 2.6.4) and «أعد» at the end of a path (section 2.11.5).
+- The inspector is docked at 1100 px and wider. Below that width it is the drawer or the
+  sheet (the breakpoints of section 2). Collapsing or expanding the docked inspector is a
+  use of the docked inspector and does not pause. Changing the focused pane, by a click on
+  a pane or by the pane switcher of section 2.1, pauses.
 
 When playback is paused by any row above other than Next, Previous, Restart or the pause
 button itself, the caption shows «متوقف · Space يكمل» until playback resumes or the position
 changes. The effect of each action on scenario, position and inputs is the state table of
-`engine.md` section 3.3.
+`engine.md` section 3.3, which lists the same actions.
 
 #### 2.4.5 Scrubber
 
@@ -516,10 +552,12 @@ changes. The effect of each action on scenario, position and inputs is the state
 - **Failure pin.** A cross on the tick of the failure point of the scenario
   (`Scenario.failure`), at every position.
 - **Fork mark.** After a scenario pick or an input edit changes the path, a fork glyph sits
-  on the first position that differs from the earlier path. The ticks before it are neutral
-  and the ticks from it onward take the hue of the scenario outcome (`success` green,
-  `failure` red, `partial` orange, `neutral` gray). The mark stays until the next scenario or
-  input change.
+  on beat `k`, the first position that differs from the earlier path. `k` is the number of
+  leading beats that the two paths share (`format.md` section 5.6). The landing rule leaves
+  the cursor before that beat (section 2.5.3). The ticks before the mark are neutral and the
+  ticks from it onward take the hue of the scenario outcome (`success` green, `failure`
+  red, `partial` orange, `neutral` gray). The mark stays until the next scenario or input
+  change.
 - While a prediction is pending, the ticks after the current position are neutral bars.
 
 #### 2.4.6 Simulation bar
@@ -571,17 +609,21 @@ These reader actions are the same event, "pick by hand": a scenario chip, a menu
 decision option that has `to` (section 2.11.3), a `#scenario:` or `#step:` link, a tour stop
 with `at.scenario`, the start-card button, and `VX.scenario(id)`. The hash key `sc` is not a
 pick by hand; it follows section 2.9.3. Picking the scenario that is already on screen
-changes nothing (`format.md` section 5.5).
+changes neither the scenario, the mode, the inputs nor the position (`format.md` section
+5.5). It still pauses automatic playback (section 2.4.4).
 
 After a pick, and after an input edit that changes the path, the cursor lands by the landing
-rule of `format.md` section 5.6 and playback pauses. What the reader sees:
+rule of `format.md` section 5.6: the position becomes `min(oldPos, k - 1)`, where `k` is the
+number of leading beats that the earlier path and the new path share. Playback pauses
+(section 2.4.4). The cursor is therefore on a beat that both paths share, or at -1. What the
+reader sees:
 
+- When the two paths differ, the scrubber shows the fork mark on beat `k` (section 2.4.5).
 - When the position did not move, nothing else changes.
-- When the position moved back to the last common position, the caption shows «المسار يتغيّر
-  بعد الخطوة K», where K is the counter value of that last common position, and the scrubber
-  shows the fork mark on the next position (section 2.4.5). Pressing Next plays the first
-  position that differs. When the two paths share no position, the cursor is at -1 and the
-  note is «المسار يختلف من أول خطوة».
+- When the position moved back, the cursor is on beat `k - 1`, the last beat that both paths
+  share. The caption shows «المسار يتغيّر بعد الخطوة K», where K is the counter value of that
+  beat, which equals `k`. Pressing Next plays beat `k`. When the two paths share no beat,
+  `k` is 0, the cursor is at -1 and the note is «المسار يختلف من أول خطوة».
 
 Action buttons:
 
@@ -592,7 +634,8 @@ Action buttons:
   current view, the first fixed to the scenario on screen and the second fixed to the chosen
   one, both starting from the current input values. The split follows every rule of section
   3.8, its fork mark carries the label «هنا يفترق المساران», and a close button returns to the
-  single view. The split is session state and is not written to the URL hash.
+  single view. The split is session state and is not written to the URL hash. Opening the
+  split and closing it pause automatic playback (section 2.4.4).
 
 #### 2.5.4 Inputs
 
@@ -623,8 +666,8 @@ When edits take effect:
 | simulation, chart | live: every valid edit applies at once and the run continues. An input with `apply: "restart"` re-runs `init`, so the run restarts at time 0. |
 
 - **Invalid input.** The control keeps the typed value and shows the error text under it
-  (`Input.error`, or `input.invalid` of section 7). Nothing else changes: the last valid
-  state stays on screen.
+  (`Input.error`, or `input.invalid` of section 7). Nothing else changes, playback included:
+  the last valid state stays on screen.
 - **Presets** (simulation views). One button per preset above the inputs, with the preset
   `label` and its `text` as the tooltip. A preset sets the params it lists, resets every
   other param to its default, and `init` runs again (`format.md` section 6.6).
@@ -643,6 +686,11 @@ Guided mode starts from the TopBar button, the start-card link, the key `KeyG`,
 `tour.autostart: true`, the hash key `g`, or `VX.tour(true)`. It ends with the «خروج» button,
 `KeyG`, Escape when nothing else is open (section 2.8), or `VX.tour(false)`. Leaving keeps
 the view, selection and cursors as they are.
+
+Starting guided mode, going to another stop and leaving guided mode are reader actions
+outside the transport. Each pauses automatic playback first (section 2.4.4). A stop with
+`play: true`, and the answer or the reveal of a stop's prediction, then play as sections
+2.6.2 and 2.6.3 say.
 
 Starting again in the same session after leaving at stop N greater than 1 offers two buttons:
 «كمّل من الوقفة N» and «من البداية».
@@ -687,8 +735,10 @@ option, and shows `why`.
 
 #### 2.6.4 Predictions outside the tour
 
-The toggle «خمّن قبل» in the PlaybackBar is off by default and remembered (section 2.9.4).
-While it is on, Play and Next stop before entering:
+The toggle «خمّن قبل» in the PlaybackBar is off by default. Its state is remembered for
+every document (the field `predict` of section 2.9.4). Switching it is a transport control
+and does not pause playback (section 2.4.4). While it is on, Play and Next stop before
+entering:
 
 | the next beat has | question | options | correct answer |
 |---|---|---|---|
@@ -748,6 +798,9 @@ When the document has no `tour`, the viewer builds one. Stops, in order:
 | Copy link | the clipboard is available | the page URL with the current hash |
 | Download document | always | the embedded document, byte for byte as embedded, named `SUBJECT.vx.json` |
 
+Opening the palette, Help or the export menu pauses automatic playback, and choosing an
+entity in the palette is a selection made by the reader (section 2.4.4).
+
 ### 2.8 Keyboard
 
 Shortcuts are matched on the physical key, `KeyboardEvent.code`, so they work with an Arabic
@@ -778,7 +831,10 @@ keyboard layout. The only match on `KeyboardEvent.key` is help (`?` or `؟`).
 
 Rules:
 
-1. The arrow keys step the player in every mode, including guided mode.
+1. The arrow keys step the player in every mode, including guided mode. `Space`,
+   `ArrowRight`, `ArrowLeft` and `KeyR` are the keyboard shortcuts of the transport. Every
+   other shortcut of the table is a reader action outside the transport, and section 2.4.4
+   says what it does to playback.
 2. `BracketLeft` and `BracketRight` walk all non-hidden views in document order, across
    levels, and do not wrap.
 3. A shortcut is ignored when the event target is an `input`, `textarea`, `select` or
@@ -787,9 +843,9 @@ Rules:
 4. `Space`, `Enter` and the arrow keys are also ignored when the event target is a button, a
    link, a `summary`, or an element with the role `tab`, `slider`, `menuitem`, `option` or
    `switch`, so that the focused control receives the key.
-5. Help has the switch «اختصارات بمفتاح واحد», on by default and remembered (section 2.9.4).
-   When it is off only `Space`, the arrow keys, `Escape` and the Ctrl or Cmd with `KeyK`
-   chord remain.
+5. Help has the switch «اختصارات بمفتاح واحد», on by default. Its state is remembered for
+   every document (the field `keys` of section 2.9.4). When it is off only `Space`, the
+   arrow keys, `Escape` and the Ctrl or Cmd with `KeyK` chord remain.
 6. `Escape` closes exactly one thing per press, the first that applies: an open popover,
    menu, palette or help panel; the drawer or the open sheet; the split opened by «قارن مع…»;
    the selection; guided mode.
@@ -806,13 +862,15 @@ Kept in memory for the session, never stored and never written to the URL:
 groups of each graph view), `lastView[level]` (the view a level pill opens), the inspector
 tab, the inspector's collapsed state, the legend state, the inputs disclosure state, the
 speed, the focused pane, the last guided stop, and any split opened by «قارن مع…». Cursors
-are kept for the session as `engine.md` section 3.2 specifies.
+are kept for the session as `engine.md` section 3.2 specifies. The only values that outlive
+the session are the stored preferences of section 2.9.4.
 
 Moving between views:
 
 - The entity selection is kept (principle 4). When the selected entity has no node in the
-  new view, nothing is ringed on the stage except its nearest collapsed ancestor group or
-  covering node when one exists, and the `item` tab shows the chip of section 2.1.2 item 2.
+  new view, nothing is ringed on the stage except its outermost collapsed ancestor group
+  (the one that is on screen) or its covering node, when one exists, and the `item` tab
+  shows the chip of section 2.1.2 item 2.
   Selections of every other type belong to one view and are cleared on leaving it.
 - After every view change the stage pans the selected node, or else the active node of the
   current position, into view and rings it once (no ring animation when motion is instant).
@@ -847,82 +905,99 @@ pair  = key "=" value          ; value encoded with encodeURIComponent
 | `i` | integer, -1 or greater | position, counted in positions (beats for a flow; the global position in a compare or changes view) | parsed as a base-10 integer, clamped to the player's range |
 | `sel` | `TYPE:ID` | selection; TYPE is `entity`, `edge`, `group`, `span`, `stage`, `cell`, `file` or `point`; a value without `TYPE:` means an entity | TYPE from the enum; ID looked up in the map of that type (edge ids are edge keys such as `a>b` or `a>b#2`) |
 | `g` | integer, 1 or greater | guided mode is on at that stop | clamped to the number of stops |
-| `motion` | `instant` or `full` | read on load only (`engine.md` section 8) | enum |
+| `motion` | `instant` or `full` | the motion mode (section 5.4); read on load only (`engine.md` section 8) | enum |
+
+These ten keys are the whole hash. No other state has a key: the split opened by «قارن مع…»
+is session state (section 2.9.1), is never written to the hash and cannot be read from it.
 
 Example: `#v=flow&sc=db-down&pk=m&i=3&in=%7B%22attempts%22%3A5%7D&sel=entity%3Aapi&lang=en`.
 
 Reading (on load and on every `hashchange`):
 
-1. Keys are applied in this order: `lang`, `theme`, `v`, `in`, `pk`, `sc`, `i`, `sel`, `g`.
+1. The order in which the keys are applied is fixed by `engine.md` section 3.3. This file
+   states no order of application.
 2. `in`: inputs become the defaults overlaid by the valid entries of `in`.
 3. `sc`: the cursor is `manual` on that scenario when `pk` is `m` or when the `select` rules
    do not choose it for those inputs, and `auto` otherwise. Without `sc` the cursor follows
    the pick rule.
-4. `i` is clamped; `sel` and `g` are applied last.
+4. `i` is clamped to the range of the player.
 5. Every value is checked against an enum or looked up with `Map.get`. A value that fails is
    ignored without an error. A value from the hash is never placed in a selector, a URL or an
-   attribute. When a key appears twice the first one counts. Unknown keys are ignored.
+   attribute. When a key appears twice the first one counts. Unknown keys are ignored. At
+   load, when `lang`, `theme` or `motion` is absent or ignored, the stored preference and
+   then the default decide (section 2.9.4).
 
 Writing: keys are written in the order `v`, `sc`, `pk`, `i`, `in`, `sel`, `g`, `lang`,
-`theme`. A key is omitted when it carries no information: `sc` with a `fixed` cursor or a
-single scenario, `pk` unless the mode is `manual`, `i` without a player, `in` when no input
-differs from its default, `sel` without a selection, `g` outside guided mode, `lang` when it
-equals `meta.lang`, `theme` when it is `auto`.
+`theme`. This is the order of the text of the hash, not an order of application. `motion`
+is never written. A key is omitted when it carries no information: `sc` with a `fixed`
+cursor or a single scenario, `pk` unless the mode is `manual`, `i` without a player, `in`
+when no input differs from its default, `sel` without a selection, `g` outside guided mode,
+`lang` when it equals `meta.lang`, `theme` when it is `auto`.
 
 #### 2.9.4 Stored preferences
 
-`localStorage` holds one key per document and nothing else: `vx:` followed by the first 16
-hexadecimal characters of the document hash that the page carries (`engine.md` section 2.2,
-`prefs.js`). The key never contains the title or the subject. Reads and writes are inside
-`try`/`catch`; failures are ignored silently.
+`localStorage` holds two kinds of key and nothing else: one global key, and one key per
+document. This section owns the list of fields. The module that reads and writes them is
+`prefs.js` (`engine.md` section 2.2).
 
-| field | meaning | validation on read |
+| key | scope | value |
 |---|---|---|
-| `lang` | interface language | a language of the document |
-| `theme` | theme | `auto`, `light` or `dark` |
-| `predict` | the «خمّن قبل» toggle | boolean |
-| `keys` | the single-key shortcuts switch | boolean |
-| `checks` | `{ BLOCKPATH: number[] }`: the ticked item indexes of each `steps` block, keyed by the JSON path of the block in the document | each path names a `steps` block; each index is an integer below the item count |
+| `vx:prefs` | global: one key for every document | `{ lang, theme, keys, predict, motion }` |
+| `vx:doc:<docId>` | one key per document | `{ checks }` |
 
-A field that fails validation is dropped. Position, scenario, inputs and selection are never
-stored. At load the order of precedence is: URL hash, stored value, document default
-(`meta.lang`; theme `auto`).
+`docId` is `rendered.docId` (`format.md` section 13). It is stable across re-renders of the
+same document, so the ticks of a document survive a new render. A key never contains the
+title or the subject.
+
+| field | key | meaning | validation on read |
+|---|---|---|---|
+| `lang` | `vx:prefs` | the interface and content language that the reader chose (the language button of the TopBar, `KeyL`) | `ar` or `en`; used only when it is a language of the document |
+| `theme` | `vx:prefs` | the theme that the reader chose (the overflow menu of the TopBar, `KeyT`) | `auto`, `light` or `dark` |
+| `keys` | `vx:prefs` | the single-key shortcuts switch of Help (section 2.8, rule 5); on when the field is absent | boolean |
+| `predict` | `vx:prefs` | the «خمّن قبل» toggle of the PlaybackBar (section 2.6.4); off when the field is absent | boolean |
+| `motion` | `vx:prefs` | the motion mode (principle 6 and section 5.4) | `instant` or `full` |
+| `checks` | `vx:doc:<docId>` | `{ BLOCKPATH: number[] }`: the ticked item indexes of each `steps` block (section 2.10.1), keyed by the JSON path of the block in the document | each path names a `steps` block; each index is an integer below the item count |
+
+- A field that fails validation is not used.
+- Position, scenario, inputs and selection are never stored.
+- At load the order of precedence for `lang`, `theme` and `motion` is: the URL hash (section
+  2.9.3), then the stored preference, then the document's own default. The default is
+  `meta.lang` for the language and `auto` for the theme. A document has no field for the
+  motion mode: its default is `instant` when the operating system asks for reduced motion
+  and `full` otherwise.
+- The page has no control for the motion mode in this version, and nothing in this version
+  writes the field `motion` of `vx:prefs`. The field is read when it is present, by the
+  precedence above.
+- Every failure of `localStorage`, on a read and on a write, is swallowed. Reads and writes
+  are inside `try`/`catch`, the page works without stored preferences and it shows no error.
 
 #### 2.9.5 `window.VX`
 
 `window.VX` is a stable API for tests and for the CLI `check` and `shot` commands. Author
-code cannot reach it (section 3.11). Positions are counted as in section 2.4.1: beats for a
-flow.
+code cannot reach it (section 3.11). Its only definition is `engine.md` section 8: every
+member (`tour(on)` among them), its argument, its return value, the test helpers and the
+timing of changes that need the Worker. This file carries no second list of members.
 
-| member | argument | effect |
-|---|---|---|
-| `ready` | | Promise that resolves when the first view has rendered and fonts have settled |
-| `version` | | engine version string |
-| `errors` | | array of the runtime errors since load: uncaught errors, rejected promises, failed templates and Worker failures; the entry shape is in `engine.md` section 8 |
-| `state()` | | the snapshot of section 2.9.6 |
-| `go(viewId)` | view id | opens the view |
-| `level(n)` | 1 to 5 | opens that level's last visited view |
-| `select(ref)` | `"api"` (an entity id), a typed id such as `"edge:a>b"`, or `null` | selects or clears |
-| `play()`, `pause()` | | starts or pauses playback |
-| `next()`, `prev()` | | one position forward or back, paused |
-| `restart()` | | minimum position, paused |
-| `seek(i)` | integer | position `i`, clamped, paused |
-| `scenario(id)` | scenario id | pick by hand (section 2.5.3) |
-| `input(id, value)` | input id, JSON value | applies at once, without the 150 ms wait and without Apply; an invalid value is kept as a draft with its error |
-| `lang(l)` | `"ar"` or `"en"` | switches language |
-| `theme(t)` | `"auto"`, `"light"` or `"dark"` | switches theme |
-| `tour(on)` | boolean | guided mode on or off |
-| `selfCheck()` | | the findings of section 4 for the current view |
+What this file fixes for that API:
 
-Return values, the timing of changes that need the Worker (`settled()`), and the test
-helpers `views()`, `flows()`, `settled()`, `configure()`, `describe()` and `selfCheckAll()`
-are defined in `engine.md` section 8. An unknown id changes nothing.
+- A member that changes the state calls the same action as the matching control, so it has
+  the effect on playback that section 2.4.4 gives to that reader action. `VX.select` counts
+  as a selection made by the reader. `VX.select`, `VX.lang` and `VX.theme` therefore pause
+  automatic playback.
+- Positions are counted as in section 2.4.1: beats for a flow.
+- `VX.scenario(id)` is a pick by hand (section 2.5.3). `VX.tour(on)` starts and ends guided
+  mode (section 2.6.1). `VX.selfCheck()` returns the findings of section 4 for the current
+  view.
 
 #### 2.9.6 `VX.state()`
 
-`VX.state()` returns plain JSON data. Its shape is defined in `engine.md` section 8. Every
-position in it (`position`, `count`, and the argument of `seek`) counts positions as section
-2.4.1 defines them: beats for a flow, the global position for a compare or changes view.
+`VX.state()` returns plain JSON data. Its shape is defined once, in `engine.md` section 8,
+and this file carries no copy of it. Every position in it (`position`, `count`, and the
+argument of `seek`) counts positions as section 2.4.1 defines them: beats for a flow, the
+global position for a compare or changes view. The tests of this file read from it the
+guided stop (section 2.6), the predict toggle and a pending prediction (section 2.6.4), the
+owner of the dimming focus (section 5.7) and the global position of a compare view
+(section 3.8).
 
 ### 2.10 Blocks
 
@@ -945,7 +1020,7 @@ most 72 characters wide. Text direction inside every block follows section 5.5.
 | `diff` | two JSON viewers with marks, headed by `labels` or, without them, by `diff.before` and `diff.after` of section 7. Side by side; stacked when the viewport is under 700 px or the block is narrower than 560 px. |
 | `log` | monospace, left to right, one row per line with a level glyph (`info` dot, `warn` triangle, `error` cross, `debug` hollow square), a band on lines with `highlight`, horizontal scroll. The header holds the `title` and the basis badge; when the basis is `illustrative` it also holds the words of `log.illustrative`. |
 | `trace` | header: the `error` text, monospace and left to right, and the basis badge, with the same wording rule as `log`. Then one row per frame: `fn`, then `at`. A frame with `ours: true` has a filled dot and the word of `trace.ours`; other frames use `--text-2`. A frame with `ref` is a button that expands the code excerpt under the row. |
-| `steps` | a checklist: one checkbox per item. Ticks are saved per document (section 2.9.4). The action «مسح العلامات» clears them. |
+| `steps` | a checklist: one checkbox per item. Ticks are saved per document (the field `checks` of section 2.9.4). The action «مسح العلامات» clears them. |
 | `proscons` | two columns, pros with a plus glyph and cons with a minus glyph; stacked when the block is narrower than 480 px |
 | `cards` | a grid with columns of at least 220 px. Each card: kind icon in its hue, `title`, `text`, the status badge when `status` is present, and the whole card as a link when `link` is valid (section 2.10.2). |
 | `hypotheses` | one card per item: the `claim`; a state chip with icon and word (`confirmed` check, `suspected` question mark in a triangle, `ruled-out` struck circle, `untested` empty circle); the `for` and `against` lists under the headings of section 7; `refs` as buttons that expand the code excerpt in place |
@@ -959,7 +1034,9 @@ most 72 characters wide. Text direction inside every block follows section 5.5.
   view that contains it when the current view does not. `#src:` opens the code excerpt in a
   popover. `#scenario:` picks the scenario by hand, opening the first view bound to its flow
   when the current view is not bound to it. `#step:` does the same and then seeks to the
-  step's beat with that step focused. `#term:` opens the term popover.
+  step's beat with that step focused. `#term:` opens the term popover. A selection made by
+  a link does not pause automatic playback by itself; the change of view, the scenario pick
+  and the seek that a link makes do (section 2.4.4).
 - The term popover shows the term, its `aka` names and its definition. It never navigates
   away. A code span whose text equals a glossary `term` or one of its `aka` names is a term
   link.
@@ -982,8 +1059,9 @@ where it holds the assumptions line (section 3.6.4).
   2.1.4 calls for it; the counter in words, «الخطوة 3 من 12» (`counter.stage` for a data
   stage, `counter.moment` for a timeline moment); the label. On viewports of 700 px and
   wider line 1 ends with the endpoint chips: `from` chip, the direction icon of section
-  5.5.3, `to` chip, or one `at` chip. A chip selects its entity. An endpoint that the
-  current view cannot show carries the chip «خارج هذا العرض».
+  5.5.3, `to` chip, or one `at` chip. A chip selects its entity; pressing it is a reader
+  action and pauses automatic playback (section 2.4.4). An endpoint that the current view
+  cannot show carries the chip «خارج هذا العرض».
 - **Lines 2 and 3.** The text (`Step.text`, `Frame.text`, the span or stage text), clamped to
   three lines. When it is clamped the button «المزيد» expands the strip upward to at most 45%
   of the stage height with scrolling inside; «أقل» collapses it; a change of position
@@ -1003,9 +1081,9 @@ The strip shows the invitation «اضغط تشغيل وتابع: TITLE» with th
 A step with `decision` shows, under its text, the question `decision.q` and one chip per
 entry of `options`. The chip equal to `decision.a` is marked with a check as the branch
 taken. An option that has `to` is a button: pressing it picks that scenario by hand, and by
-the landing rule the cursor stays on the last common position, so the next press of Next
-shows the other branch. An option without `to` is a plain label. With a `fixed` cursor
-every option is a plain label.
+the landing rule (section 2.5.3) the cursor stays on a position that both paths share, so
+pressing Next continues along the other branch. An option without `to` is a plain label.
+With a `fixed` cursor every option is a plain label.
 
 #### 2.11.4 Notes
 
@@ -1052,7 +1130,10 @@ only when it applies:
   - Row A, always visible, 56 px tall: an options button at the inline start; previous, play
     or pause and next in the centre, each 48 by 48 px; the counter at the inline end. The
     options button opens a panel with restart, speed, «خمّن قبل» and the whole scenario strip
-    of section 2.5 including inputs.
+    of section 2.5 including inputs. The options button and the restart, speed and «خمّن قبل»
+    controls of its panel belong to the transport: opening the panel does not pause
+    playback. The scenario strip inside the panel follows section 2.4.4 like the strip on
+    the stage.
   - Row B: the caption, two lines (line 1 and one line of text). Tapping it opens the sheet.
 - **Sheet.** The inspector is a bottom sheet with two states and no dragging:
   - `peek`: the dock alone, plus the peek row of section 2.12.3 when something is selected.
@@ -1065,7 +1146,9 @@ only when it applies:
 - **Tap.** The first tap on an element gives its hover state: tooltip, edge emphasis,
   lineage highlight, chart crosshair, vector value. The tooltip contains the button
   «تفاصيل». A second tap on the same element, or «تفاصيل», selects it, shows the peek row
-  and pans the element clear of the dock.
+  and pans the element clear of the dock. For section 2.4.4 the first tap is a hover, and
+  the second tap or «تفاصيل» is a selection made by the reader, which pauses automatic
+  playback. The pan that follows is made by the engine.
 - **Compare.** Two panes stack vertically. Three or four panes become tabs.
 
 #### 2.12.2 Touch targets
@@ -1165,11 +1248,13 @@ The default kind of an edge depends on the variant (`format.md` section 6.1).
 - Dragging the background pans. The wheel and a two-finger scroll pan. Ctrl or Cmd with the
   wheel, and a pinch, zoom around the pointer. The scale range is 0.25 to 2.5.
 - Fit sets the scale that shows all content with 32 px of padding, never above 1.
+- A pan, a zoom or a fit that the reader makes pauses automatic playback. A pan or a zoom
+  that the engine makes does not (section 2.4.4).
 - The stage shows a faint dot grid that moves with the pan.
 - First view of a graph: compute the fit scale with the groups as the document states. When
-  it is 0.5 or more, use it. When it is below 0.5, collapse every top-level group, compute
-  the fit again, use the larger of that value and 0.5, and centre on the first node when the
-  content still does not fit.
+  it is 0.5 or more, use it. When it is below 0.5, every top-level group starts collapsed,
+  the fit is computed again, and the scale is the larger of the new fit and 0.5. The stage
+  centres on the first node when the content still does not fit.
 - A node with `drill` shows an "open" affordance; activating it, or double-clicking the node,
   opens the drill view.
 
@@ -1195,11 +1280,14 @@ What a node shows depends on the current scale `s`. Positions never change betwe
 - Click selects a node, an edge or a group, rings it, and opens the `item` tab. The
   selection becomes the focus owner with the element and its direct neighbours in focus
   (section 5.7). A click on the background clears the selection.
+- Selecting an element and clearing the selection pause automatic playback. Hovering does
+  not (section 2.4.4).
 
 #### 3.1.8 Flow overlay
 
-How a step's endpoints and its edge are resolved is `format.md` section 5.11. What the
-reader sees:
+How a step's endpoints and its edge are resolved is `format.md` section 5.11. An endpoint
+whose node lies inside collapsed groups resolves to the outermost collapsed ancestor group,
+which is the one on screen. What the reader sees:
 
 | endpoints resolve to | drawing |
 |---|---|
@@ -1247,6 +1335,8 @@ reader sees:
 The legend lists the node kinds, the statuses and the tags present in the view. Each entry
 is a toggle button. While at least one entry is on, the focus owner `filter` keeps in focus
 the nodes that match any active entry (section 5.7). There is no separate row of filter chips.
+Opening the legend and switching an entry are reader actions that pause automatic playback
+(section 2.4.4).
 
 ### 3.2 Sequence
 
@@ -1360,6 +1450,12 @@ What the reader sees:
 - Speed multiplies simulated time, not frames, so the run has the same pace on every screen.
 - When the device cannot keep up, the mark «أبطأ من الوقت الحقيقي» appears beside the time.
 - The run pauses when the browser tab is hidden and when the view is not the current view.
+- A simulation has no positions, so its run is not the automatic playback of section 2.4.4.
+  The reader actions listed there leave the run as it is, except that leaving the view or
+  hiding the browser tab pauses it by the rule above.
+- Inputs are live (section 2.5.4): a valid edit applies at once and the run continues.
+- A pointer action on the stage reaches the model (its `pointer` function, `format.md`
+  section 6.11) and the run continues.
 - Single step advances one `dt`. Reset restores the initial state for the current inputs.
 
 #### 3.6.3 Failures
@@ -1533,8 +1629,10 @@ Sizes: 12, 13, 14, 16, 20, 28 px.
 - Durations: 120 ms (hover, press, zoom-tier cross-fade), 200 ms (panel, tab), 400 ms
   (layout change). The duration of a playback position is the formula of section 2.4.2.
 - Easing: ease-out for entrances, ease-in-out for travel.
-- Nothing loops. The packet (or the playhead of a timeline) is the only element that moves
-  for a step.
+- Nothing loops. The packet is the only element that moves for a step of a flow. The
+  playhead is the only element that moves for a moment of a timeline.
+- The motion mode is `instant` or `full`. Where it comes from at load (the URL hash, the
+  stored preference, the reduced-motion setting of the operating system) is section 2.9.4.
 - With instant motion every duration above is 0 and the same end state is shown.
 
 ### 5.5 Direction and mixed Arabic and English text
@@ -1736,7 +1834,9 @@ Exactly one owner decides what is in focus, the first of this list that is activ
   it, for example «التركيز: الخطوة 4» (owner words in section 7), and has a clear button.
   Clearing the `tour` owner removes the spotlight until the next stop; clearing `selection`
   clears the selection; clearing `step` shows every element at full strength until the
-  position changes; clearing `filter` turns every legend entry off.
+  position changes; clearing `filter` turns every legend entry off. Pressing the clear
+  button is a reader action outside the transport and pauses automatic playback
+  (section 2.4.4).
 - `emphasis: "muted"` is not dimming (section 3.1.1).
 
 Each visual channel carries one kind of information:

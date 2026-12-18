@@ -395,10 +395,12 @@ document.
 | `php` | | `.php` | clike grammar, approximate |
 | `ruby` | `rb` | `.rb` | clike grammar, approximate |
 | `clike` | | | clike grammar |
-| `pseudo` | | | the engine's pseudocode grammar |
+| `pseudo` | | | the pseudocode grammar of `viewer.md` section 2.3 |
 | `text` | `plain`, `txt` | `.txt` and every other extension | none |
 
-The grammars are the vendored ones named in `overview.md` section 3. The viewer says
+The grammars are the vendored ones named in `overview.md` section 3, except `pseudo`, which
+the engine defines (`viewer.md` section 2.3). `dart`, `kotlin`, `swift`, `csharp`, `php` and
+`ruby` have no grammar of their own in the bundle and use `clike`. The viewer says
 "approximate colouring" where the table does.
 
 ## 4. Rich blocks
@@ -755,8 +757,10 @@ A cursor picks its scenario in one of three modes.
 ### 5.6 Landing
 
 When the beats of a cursor change (an input edit, or another scenario), the position becomes
-`min(old pos, k - 1)`, where `k` is the number of leading beats that are the same in the old
-and the new list.
+`pos = min(oldPos, k - 1)`: `oldPos` is the position before the change and `k` is the number
+of leading beats that are the same in the old and the new list. The position never moves
+forward and never passes beat `k - 1`, the last common beat. The fork mark
+(`viewer.md` section 2.4.5) sits on beat `k`, the first beat that differs.
 
 - Two beats are the same when they have the same number of steps and each pair of steps is
   the same step.
@@ -895,8 +899,8 @@ Each graph view (and each side of a `changes` view) resolves an endpoint in this
 
 1. the node of the view with that id;
 2. otherwise the first node of the view whose `covers` lists that id;
-3. when the node found lies inside a collapsed group, the collapsed group that is on screen
-   (with nested collapsed groups, the outermost one);
+3. when the node found lies inside a collapsed group, the outermost collapsed ancestor group
+   of that node, which is the one on screen;
 4. otherwise the endpoint is off-view.
 
 - When both endpoints resolve to the same element, the step is shown on that element as if
@@ -933,8 +937,9 @@ view that has no edge with that id ignores `via`.
   `Label` option means `{ label }`.
 - An option with `to` can be taken by the reader. `to` names a scenario of the same flow
   (`E043`), and the option whose label equals `a` has no `to` (`E041`). Choosing an option
-  is the same event as picking that scenario by hand (section 5.5). By the landing rule the
-  position stays on the last common beat, so the next beat shows the other branch.
+  is the same event as picking that scenario by hand (section 5.5). By the landing rule
+  (section 5.6) the position does not pass the last common beat, so the beat after it shows
+  the other branch.
 - The branch that another scenario takes is a step of that scenario with its own `a`. A
   decision step copied by `use` or `extends` keeps its `a` and its options.
 - A `decision` belongs to a step with `at` or to a step with `from` and `to`. `a` is
@@ -1007,7 +1012,7 @@ interface Group {
   kind?: "boundary" | "layer" | "lane" | "zone";          // default "boundary"
   parent?: Id;                   // nesting
   nodes?: Id[];                  // members, as an alternative to `GraphNode.group`
-  collapsed?: boolean;           // start collapsed; default false; always honoured
+  collapsed?: boolean;           // start collapsed; default false; `true` is always honoured (first view: viewer.md section 3.1.5)
   summary?: Text;
 }
 
@@ -1373,8 +1378,8 @@ interface CompareView extends ViewBase {
 interface ChangesView extends ViewBase {
   type: "changes";
   summary?: Text; why?: Text;
-  git?: { root?: string; mode?: "working" | "staged" | "range" | "commit";
-          base?: string; head?: string; paths?: string[];
+  git?: { root?: string; mode?: "working" | "unstaged" | "staged" | "commit" | "range";
+          base?: string; head?: string; mergeBase?: boolean; paths?: string[];
           pr?: { number?: number; title?: string; url?: string } };   // the renderer embeds the real diff
   files?: FileDiff[];                  // a diff written by the author
   labels?: { before: Label; after: Label };   // default Before and After
@@ -1405,15 +1410,22 @@ interface FileDiff {
 
 | `git.mode` | what is compared | fields used |
 |---|---|---|
-| `working` (default) | the working tree against the index, plus every untracked file that git does not ignore, shown as added | `paths` |
+| `working` (default) | everything uncommitted: `HEAD` against the working tree, plus every untracked file that git does not ignore, shown as added | `paths` |
+| `unstaged` | the working tree against the index | `paths` |
 | `staged` | the index against `HEAD` | `paths` |
-| `range` | `base` against `head`; without `head`, `base` against the working tree (tracked files only) | `base` (required), `head`, `paths` |
 | `commit` | one commit against its first parent; the commit is `head`, else `base`, else `HEAD` | `head`, `paths` |
+| `range` | `base` against `head`; without `head`, `base` against the working tree (tracked files only); with `mergeBase: true`, the merge base of `base` and `head` against `head` | `base` (required), `head`, `mergeBase`, `paths` |
 
-- For the changes of a pull request, use `range` with `base` set to the merge base of the
-  two branches. `pr` is shown as a label and its `url` follows section 1.4.
+- `mergeBase` is a boolean, default `false`. It is allowed only with `range` and needs
+  `head`. With `mergeBase: true` the left side is the merge base of `base` and `head`, which
+  is the comparison a pull request shows.
+- For the changes of a pull request, use `range` with `mergeBase: true`. `pr` is shown as a
+  label and its `url` follows section 1.4.
+- Every mode only reads the repository. The git invocation of each mode is fixed in
+  `overview.md` section 8.
 - `git.root` is a path under the read root in the grammar of section 3.2; the default is the
-  read root. The safety rules for `root`, `base`, `head` and `paths` are in section 10.8.
+  read root. The safety rules for `root`, `base`, `head`, `mergeBase` and `paths` are in
+  section 10.8.
 - Element status in the graphs is computed: a node or edge only in `after` is added, only in
   `before` is removed, a node listed in `modified` is modified, everything else is
   unchanged. One layout is computed for the union of both sides, so a node sits at the same
@@ -1532,8 +1544,10 @@ interface G {
 - Colour names are resolved by the viewer for the current theme. A `Color` that is neither
   a listed name nor `#rgb` or `#rrggbb` fails validation.
 - One `draw` call records at most 5000 commands and at most 20000 `poly` points in all.
-  Every number is finite. `g` has no other method, measures nothing and gives no access to
-  the canvas.
+  `save` nests at most 64 deep, and a `restore` without a `save` is ignored. Every number
+  is finite.
+- `g` has no other method. It draws no curve other than an arc, clips nothing, measures no
+  text and gives no access to the canvas.
 
 **Custom view** (`CustomView.code`):
 
@@ -1596,8 +1610,9 @@ type ViewEvent = { name: string; type: string; x?: number; y?: number; key?: str
   returns to the element that has the `key` of the element that held it, or to the element
   at the same position in the tree when it had no `key`.
 - `select(id)` selects the entity with that id. Any other id is ignored.
-- Any other tag, attribute, value, style property or event type is dropped and recorded in
-  `VX.errors`. No attribute takes a URL.
+- Any other tag is dropped with its subtree. Any other attribute, value, style property or
+  event type is dropped alone. Each drop is recorded in `VX.errors`. No attribute takes a
+  URL: a value that contains `url(` or `javascript:` is dropped.
 - Limits: a tree has at most 5000 elements, a depth of at most 40 and at most 5000 characters
   per text child.
 
@@ -1609,7 +1624,7 @@ request takes too long.
 | start | every code file of the document is loaded and registers | 3000 ms |
 | tracer run | one `run` | 500 ms |
 | model start | `init`, then `readouts` and `draw` | 500 ms |
-| model tick | at most 8 `step` calls, the `pointer` calls that are waiting, then `readouts` and `draw` | 500 ms |
+| model tick | the `pointer` calls that are waiting, at most 8 `step` calls, then `readouts` and `draw` | 500 ms |
 | view render | `init` on the first request, one handler when an event caused the request, then `render` | 500 ms |
 
 A file larger than the limit, a failed validation or a passed time limit puts the view into
@@ -1727,7 +1742,7 @@ and its canonical key on the same object is `E002`.
 | `Step.kind` | section 5.10 |
 | `Span.kind` | `"compute"` |
 | `Step.dur` | 1 |
-| `Step.async`, `Edge.bidir`, `Group.collapsed`, `Source.optional`, `TimelineView.measured`, `Tour.autostart`, stop `play` | `false` |
+| `Step.async`, `Edge.bidir`, `Group.collapsed`, `Source.optional`, `TimelineView.measured`, `Tour.autostart`, `git.mergeBase`, stop `play` | `false` |
 | `Input.itemType` | `"number"` |
 | `Input.apply` | `"live"` |
 | `SequenceView.reveal` | `"progressive"` |
@@ -1868,11 +1883,14 @@ A file of a diff that is on the deny-list is embedded as `{ path, status, stats,
 without hunks.
 
 **Redaction scan.** The scan covers every string leaf and every object key of the document,
-every embedded excerpt line, every added and removed diff line, the text of every code file
-and `rendered.repo.branch`. A match is replaced by `«redacted»`.
+the text of every source file and of every diff that the renderer reads, the text of every
+code file and `rendered.repo.branch`. A match is replaced by `«redacted»`. The text of a
+file is redacted as a whole before it is cut to the embedded lines. The order, for a source
+and for a diff, is stated in `overview.md` section 7.3.
 
 "Synthetic" below means an effective basis of `illustrative`, `conceptual` or
-`hypothetical`. Every other basis, and no basis, is not synthetic.
+`hypothetical`. Every other basis, and no basis, is not synthetic. `proposed` is not a
+synthetic basis.
 
 | rule id | what is replaced | applies to |
 |---|---|---|
@@ -1898,11 +1916,32 @@ and `rendered.repo.branch`. A match is replaced by `«redacted»`.
 | `card` | payment-card numbers of 13 to 19 digits that pass the Luhn check | every basis |
 | `iban` | IBANs with a valid check | every basis |
 | `email` | e-mail addresses outside `example.com`, `example.org` and `example.net` | not synthetic |
-| `phone` | phone numbers in international form: `+` and 8 to 15 digits, with optional spaces or hyphens between groups | not synthetic |
+| `phone` | phone numbers written with a leading `+`: the `+` and 8 to 15 digits, with optional spaces or hyphens between groups | not synthetic |
 | `home`, `user`, `host` | the home folder becomes `~`, the OS user name `«user»`, the host name `«host»` | every basis |
 
 Key pattern, without regard to case:
 `(pass(word|wd|phrase)?|pwd|secret|token|api[-_]?key|access[-_]?key|private[-_]?key|client[-_]?secret|authorization|cookie|session|credential|dsn|signature)`.
+
+**Personal data.** `card` and `iban` apply in every basis, synthetic content included: a
+card number that passes the Luhn check and an IBAN are always masked. An author who needs a
+card number in an example writes it already masked, for example `**** **** **** 4242`.
+`phone` masks a number written with a leading `+` only in content whose basis is not
+`illustrative`, `conceptual` or `hypothetical`.
+
+**Id-keyed tables.** The fields below are tables of a flow or of view inputs. Their keys
+are variable names that the author chose, such as `token` or `session`, and their values
+decide which scenario the rules choose.
+
+- `Scenario.given`, tour `at.values`, `Step.set`, `Scenario.init.set`, `Step.unset` and
+  the `values` of a preset;
+- of an `Input`: the default `value`, the values of `options`, `min` and `max`.
+
+In these fields the rule `key` does not apply: a value is not hidden because its key looks
+sensitive, since hiding it would silently change which scenario the rules choose. Every
+other rule of the table still applies there, and a string longer than 64 characters under a
+variable name that matches the key pattern is still hidden. When redaction changes any
+value inside one of these fields, the render fails with `E068`. The message names the path
+and says to replace the value with a synthetic one.
 
 - A value replaced inside a `Json` payload also gets the mark `masked` at its path.
 - `W270` reports each secret rule that fired with the rule id, the JSON path and the length
@@ -1932,6 +1971,8 @@ section 12.
 
 - `git.base` and `git.head` match `^[A-Za-z0-9][A-Za-z0-9._/@^~-]{0,199}$` and contain no
   `..` (`E064`).
+- `git.mergeBase` is written only with `mode: "range"` and only together with `head`
+  (`E064`).
 - `git.paths` has at most 50 entries. An entry is a relative path of at most 400 characters
   that does not start with `-` or `:` and has no `..` segment (`E064`).
 - The real path of `git.root` lies inside the read root, is the top level of a git work tree
@@ -1939,6 +1980,8 @@ section 12.
 - A repository whose local git configuration holds a setting that can run a program or
   rewrite content is refused (`E062`). The list of settings, the CLI flag that accepts them
   and the fixed set of git commands the renderer may run are in `overview.md` section 8.
+- Every mode of section 6.9 only reads the repository. The invocation of each mode is fixed
+  in `overview.md` section 8 and is not restated here.
 
 ### 10.9 Keys and payloads
 
@@ -1985,7 +2028,7 @@ as plain text.
 |---|---|---|
 | `schema` | the shape of the document as written | `validate`, `render`, and the engine at boot |
 | `semantic` | references and rules on the normalised document | `validate`, `render`, and the engine at boot |
-| `render` | rules that need the disk, git or a code file | `render` |
+| `render` | rules that need the disk, git or a code file, and the findings of the redaction scan (section 10.5) | `render` |
 | `run` | findings that exist only while the page runs | `check`, and `VX.errors` in the viewer |
 
 - An error stops `render`. A warning does not.
@@ -2042,10 +2085,11 @@ as plain text.
 | E061 | semantic | a changes view has `git`, or `files`, or both `before` and `after` |
 | E062 | render | the repository has risky local git configuration |
 | E063 | semantic | `figure.view` names an existing view that is not a `notes`, `compare` or `custom` view |
-| E064 | schema, render | `git.base` or `git.head` is not a valid revision or does not resolve; a `git.paths` entry is not a valid path |
+| E064 | schema, render | `git.base` or `git.head` is not a valid revision or does not resolve; a `git.paths` entry is not a valid path; `git.mergeBase` is written without mode `range` or without `head` |
 | E065 | semantic | inputs with the same id in the flows of two panes of one compare view have the same `type` and `options` |
 | E066 | semantic | a `matches` pattern is not a literal, is too long, or has a back-reference, look-around or nested quantifier |
 | E067 | semantic | `measured: true` without an effective basis of `runtime` or `recorded`, a `unit` and an `origin` |
+| E068 | render | redaction changed a value inside an id-keyed table of a flow or of view inputs (section 10.5): `given`, `at.values`, `set`, `init.set`, `unset`, the default `value`, `options`, `min` or `max` of an input, or the `values` of a preset; replace the value with a synthetic one |
 | E070 | semantic | an algorithm view has exactly one of `algo`, `tracer`, `frames`; `frames` has `structures` and no `inputs`; `values` fit the inputs; basis `code-derived` has a `Ref` as `code` and no `algo` |
 | E071 | semantic | frames name only declared structures and use the state shape of the structure's type |
 | E072 | semantic | `lineMap` exists when `algo` and `code` are both given, exists only with `algo`, and its keys are anchors of that algorithm |
@@ -2218,7 +2262,7 @@ There are two schemas.
 
 ```ts
 interface Rendered {
-  docId: string;                 // identity of the output file (overview.md section 8)
+  docId: string;                 // identity of the document, stable across re-renders of the same document (overview.md section 7.3, step 10)
   created: string;               // time of the render, ISO 8601 in UTC
   generator: string;             // "visual-explain <version>"
   repo?: { branch: string | null; commit: string | null; dirty: boolean };   // when the read root is a git work tree
@@ -2240,7 +2284,7 @@ type RenderedSource =
   | { origin: "missing" };                      // source with `optional: true` whose file does not exist
 
 interface RenderedDiff {
-  mode: "working" | "staged" | "range" | "commit";
+  mode: "working" | "unstaged" | "staged" | "commit" | "range";
   base?: string; head?: string;                 // the full commit ids the revisions resolved to
   scope: { changed: number; shown: number };    // files changed in total; files embedded
   files: RenderedFileDiff[];
@@ -2297,10 +2341,12 @@ Fields written by the renderer, and nothing else:
 - Decision options that change inputs. An option can only name a scenario with `to`.
 - In a custom view: form fields (`input`, `label`), the `class` attribute, links, images
   and event types other than those of section 6.11.
-- In a simulation model: text measurement, images, gradients and pixel reads on `g`.
+- In the display list of a simulation model (the `G` interface of section 6.11): curves
+  other than arcs, clipping, text measurement, images, gradients and pixel reads.
 - Presets on flows, algorithm views and chart views.
-- `git.mode` values `unstaged` and `uncommitted`, `git.untracked`, `git.commit`, a saved
-  patch file (`ChangesView.patch`) and reading a source at a git revision (`Source.rev`).
+- The `git.mode` value `uncommitted` (`working` shows everything uncommitted),
+  `git.untracked`, `git.commit`, a saved patch file (`ChangesView.patch`) and reading a
+  source at a git revision (`Source.rev`).
 - `meta.root`, and whole-file hashes of files that were read.
 
 ## 15. Example
@@ -2467,8 +2513,9 @@ What this document resolves to:
   steps in 7 beats. With `amount` above 1000 it has 9 steps in 8 beats.
 - `declined` copies the steps `submit` to `charge` from `paid`. With the default `amount` it
   has 6 beats.
-- Switching `cardValid` off while `paid` is at position 5 lands on position 2, the beat of
-  `charge`: the first three beats are the same in both scenarios.
+- Switching `cardValid` off while `paid` is at position 5 gives position 2, the beat of
+  `charge`: the first three beats are the same in both scenarios, so `k` is 3 and the
+  position is `min(5, 2)`. The fork mark sits on beat 3, the beat of `decide-no`.
 - Choosing the option "no" at `decide` picks `declined` by hand. The overlay of its `given`
   makes the rules choose it, so the mode stays `auto`.
 - The steps `approved`, `refuse`, `done` and `fail` get the default kind `response` and
