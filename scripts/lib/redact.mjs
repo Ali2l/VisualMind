@@ -14,9 +14,11 @@ const codeExtensions = new Set([
   'php', 'c', 'h', 'cc', 'cpp', 'hpp', 'cs', 'rs', 'scala', 'lua', 'pl', 'r', 'm', 'mm', 'sql', 'vue', 'svelte'
 ]);
 const plainType = /^(?:string|number|boolean|str|int|any|object|bytes)$/i;
-const literalOrReference = /^(?:true|false|null|none|undefined|yes|no|on|off|\$\{[a-z_]\w*\}|\$[a-z_]\w*|%[a-z_]\w*%|\{\{[^}]*\}\})$/i;
+const plainLiteral = /^(?:true|false|null|none|undefined|yes|no|on|off)$/i;
+const reference = /^(?:\$\{[A-Z_][A-Z0-9_]*\}|\$[A-Z_][A-Z0-9_]*|%[A-Z_][A-Z0-9_]*%|\{\{[^}]*\}\})$/;
 const awsKey = /^aws_(?:secret_access_key|session_token)$/i;
-const assignment = /(?<![\w-])([\w-]+)(["']?[ \t]*(?:=|:(?!\/\/))[ \t]*)/g;
+const headerName = /\b(?:Authorization|Proxy-Authorization|Cookie|Set-Cookie|X-Api-Key|X-Auth-Token)$/i;
+const assignment = /(?<![\w-])([\w-]+)((?:["'](?:[ \t]*\])?)?[ \t]*(?:=|:(?!\/\/))[ \t]*)/g;
 const nextPair = /[;&][\w.-]+=/;
 const pairStart = /(?<![^\s;&?"'`])[\w.-]+=/;
 
@@ -56,12 +58,15 @@ function commandReference(value) {
 }
 
 function codeValue(value) {
+  // Reference-like values must pass the whole-value check even in code.
+  if (/^(?:[$%]|\{\{)/.test(value)) return true;
   return /^[^\s(){}<>;,]{8,}$/.test(value) && !plainType.test(value) &&
     (/\d/.test(value) || value.length >= 20);
 }
 
-function assignmentKind(name, separator) {
-  if (separator.includes(':') && /\b(?:Authorization|Cookie|Set-Cookie|X-Api-Key)$/i.test(name)) return 'header';
+function assignmentKind(name, separator, quoted) {
+  if (headerName.test(name) && (separator.includes(':') || quoted)) return 'header';
+  if (separator.includes(']')) return;
   if (separator === '=') {
     if (/\bAccountKey$/i.test(name)) return 'account-key';
     if (/\b(?:sig|X-Amz-Signature)$/i.test(name)) return 'signature';
@@ -81,25 +86,26 @@ function maskAssignments(line, strict, state, hit) {
   let result = '';
   let end = 0;
   let cursor = 0;
-  if (state.triple) {
-    end = closingQuote(line, 0, state.triple);
+  if (state.quote) {
+    end = closingQuote(line, 0, state.quote);
     if (end === line.length) return replacement;
     result = replacement;
-    cursor = end + state.triple.length;
-    delete state.triple;
+    cursor = end + state.quote.length;
+    delete state.quote;
   }
 
-  // Track enclosing string literals for connection strings and quoted headers.
+  // Track enclosing string literals for connection strings.
   let enclosing = '';
   const firstPair = line.search(pairStart);
   let boundary = -1;
   for (const { 0: prefix, 1: name, 2: separator, index } of line.matchAll(assignment)) {
     if (index < end) continue;
-    let kind = assignmentKind(name, separator);
-    if (!kind) continue;
     let start = index + prefix.length;
     const tail = line.slice(start);
     if (!tail) continue;
+    const quoted = /^["'`]/.test(tail);
+    let kind = assignmentKind(name, separator, quoted);
+    if (!kind) continue;
     if (strict && /^[|>](?:[+-]?\d?|\d[+-])[ \t]*$/.test(tail)) {
       state.indent = line.match(/^[ \t]*/)[0].length;
       hit(kind);
@@ -107,13 +113,26 @@ function maskAssignments(line, strict, state, hit) {
     }
 
     const triple = tail.startsWith('"""') || tail.startsWith("'''");
-    let stop;
-    if (/^["'`]/.test(tail)) {
-      const quote = tail.slice(0, triple ? 3 : 1);
+    const multiline = triple || tail.startsWith('`');
+    let quote = quoted ? tail.slice(0, triple ? 3 : 1) : '';
+    const headerLine = kind === 'header' && separator.trimStart().startsWith(':');
+    const outer = headerLine && line[index - 1];
+    let stop = line.length;
+    if (outer && /["'`]/.test(outer) && !multiline) {
+      // Preserve a quote wrapping the header, never one inside a field.
+      const trimmed = line.trimEnd();
+      if (trimmed.endsWith(outer)) stop = trimmed.length - 1;
+    } else if (quote) {
       start += quote.length;
       stop = closingQuote(line, start, quote);
-      if (triple && stop === line.length) state.triple = quote;
-    } else {
+      if (multiline && stop === line.length) state.quote = quote;
+      // A quote around the first field doesn't delimit the rest of a header.
+      // Keep the suffix of an inline object property like { Cookie: "...", ... }.
+      if (headerLine && line.slice(stop + quote.length).trim() && !/[{,]$/.test(line.slice(0, index).trimEnd())) {
+        start -= quote.length;
+        stop = line.length;
+      }
+    } else if (kind !== 'header') {
       if (boundary < start) {
         const offset = tail.search(nextPair);
         boundary = offset < 0 ? line.length : start + offset;
@@ -124,7 +143,7 @@ function maskAssignments(line, strict, state, hit) {
         (boundary < line.length || followsPair);
       if (pair && kind === 'assignment') kind = 'connection-password';
       stop = boundary;
-      if (pair || kind === 'header') {
+      if (pair) {
         for (; cursor < index; cursor++) {
           const char = line[cursor];
           if (char === '\\') cursor++;
@@ -132,15 +151,19 @@ function maskAssignments(line, strict, state, hit) {
           else if (!enclosing && /["'`]/.test(char) &&
               (cursor <= firstPair || !/\w/.test(line[cursor - 1] ?? ''))) enclosing = char;
         }
-        if (enclosing) stop = closingQuote(line, start, enclosing, stop);
+        quote = enclosing;
+        if (quote) stop = closingQuote(line, start, quote, stop);
       }
       const value = line.slice(start, stop).trimEnd();
       if (!strict && kind === 'assignment' && !awsKey.test(name) && !codeValue(tail.trimEnd())) continue;
       stop = start + value.length;
     }
-    if (stop === start && !state.triple) continue;
+    if (stop === start && !state.quote) continue;
     const value = line.slice(start, stop);
-    if (!triple && (literalOrReference.test(value) || commandReference(value))) continue;
+    if (kind !== 'header' && !multiline) {
+      if (plainLiteral.test(value)) continue;
+      if ((!quote || quote === '"') && (reference.test(value) || commandReference(value))) continue;
+    }
     hit(kind);
     result += line.slice(end, start) + replacement;
     end = stop;

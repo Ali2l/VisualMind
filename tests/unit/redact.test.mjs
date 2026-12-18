@@ -7,6 +7,13 @@ const code = { ...identity, path: 'src/db.py' };
 const fake = 'NotReal'.repeat(6);
 const short = ['a', 'bc'].join('');
 const marker = '«redacted»';
+const headerNames = ['Authorization', 'Proxy-Authorization', 'Cookie', 'Set-Cookie', 'X-Api-Key', 'X-Auth-Token'];
+
+function addedDiffText(input, options) {
+  const lines = input.split('\n').map(s => ({ t: '+', s }));
+  const file = { path: options.path ?? 'config', status: 'added', hunks: [{ lines }] };
+  return redactDiff([file], identity).value[0].hunks[0].lines.map(line => line.s).join('\n');
+}
 
 test('fake credentials, payment numbers and key blocks are removed without disclosing matches', () => {
   const samples = [
@@ -73,16 +80,58 @@ test('only whole literals and complete references are exempt from masking', () =
   }
 });
 
+test('reference exemptions respect environment name case and quoting', () => {
+  const masked = [
+    ["password: '", ['$', 'ecret', 'Pass'].join(''), "'"],
+    ['token = "', '$(' + 'not-a-command', '"'],
+    ['secret: ', '$' + 'lowercase', ''],
+    ["password: '", '${DB_PASSWORD}', "'"]
+  ];
+  const kept = ['password: ${DB_PASSWORD}', 'password: "$DB_PASSWORD"', 'token: {{ vault.token }}'];
+  for (const options of [identity, code]) {
+    for (const [prefix, value, suffix] of masked) {
+      assert.equal(redactText(prefix + value + suffix, options).text, prefix + marker + suffix);
+    }
+    for (const line of kept) assert.equal(redactText(line, options).text, line);
+  }
+});
+
+test('headers mask the entire value, including all cookie pairs', () => {
+  const pairs = 'lang=en;sid=' + fake;
+  const cases = [
+    ['Cookie: ', pairs, ''],
+    ['Set-Cookie: ', 'a=1; sid=' + fake + '; Path=/', ''],
+    ['Cookie: ', '"lang=en", sid=' + fake, ''],
+    ['+  cOoKiE: ', pairs, ''],
+    ['-H "Cookie: ', pairs, '"'],
+    ['"Cookie: ', 'lang="en";sid=' + fake, '"'],
+    ['"Cookie": "', pairs, '",'],
+    ['headers["Authorization"] = "', 'Bearer ' + fake, '";']
+  ];
+  for (const [prefix, value, suffix] of cases) {
+    const result = redactText(prefix + value + suffix, code);
+    assert.equal(result.text, prefix + marker + suffix);
+    assert.deepEqual(result.hits, [{ kind: 'header', count: 1 }]);
+  }
+});
+
+test('template literals mask through the closing backtick in code and added diff lines', () => {
+  const options = { ...identity, path: 'src/a.js' };
+  const input = ['password = `' + fake, fake + '\\`' + fake, fake + '`;', 'keep()'].join('\n');
+  const expected = ['password = `' + marker, marker, marker + '`;', 'keep()'].join('\n');
+  assert.equal(redactText(input, options).text, expected);
+  assert.equal(addedDiffText(input, options), expected);
+});
+
 test('generated assignment matrix masks every secret fragment in text and added diff lines', t => {
   const keys = ['password', 'DB_PASSWORD', 'dbPassword', 'client_secret', 'api_key', 'apiToken'];
   const separators = ['=', ' = ', ': '];
+  const modes = [identity, { ...identity, path: 'src/a.py' }];
   const skipped = { multiline: 0, codeToken: 0, codeBlock: 0 };
   let tested = 0;
 
   function check(input, options, secret, key, label) {
-    const lines = input.split('\n').map(s => ({ t: '+', s }));
-    const file = { path: options.path ?? 'config', status: 'added', hunks: [{ lines }] };
-    const diff = redactDiff([file], identity).value[0].hunks[0].lines.map(line => line.s).join('\n');
+    const diff = addedDiffText(input, options);
     for (const [carrier, output] of [['text', redactText(input, options).text], ['diff', diff]]) {
       const description = label + ' ' + carrier;
       assert.ok(output.includes(key), description);
@@ -102,18 +151,34 @@ test('generated assignment matrix masks every secret fragment in text and added 
       plain: secret,
       double: '"' + double + '"',
       single: "'" + secret + "'",
+      header: '"Cookie: lang=en;sid=' + double + ';Path=/"',
       open: '"' + double,
       triple: '"""' + secret + '"""',
       multiline: '"""' + threeLines + '"""',
+      template: '`' + threeLines + '`',
+      openTemplate: '`' + threeLines,
       yaml: '|\n  ' + secret.replaceAll('\n', '\n  ')
     };
-    for (const [style, value] of Object.entries(styles)) {
-      for (const options of [identity, { ...identity, path: 'src/a.py' }]) {
+    for (const options of modes) {
+      if (joiner !== '\n') {
+        const pairs = 'lang=en;sid=' + double + ';Path=/';
+        for (const key of headerNames) {
+          const inputs = [
+            key + ': ' + pairs,
+            '"' + key + '": "' + pairs + '"',
+            'headers["' + key + '"] = "' + pairs + '"'
+          ];
+          for (const input of inputs) {
+            check(input, options, secret, key, JSON.stringify([input, options.path ?? 'strict']));
+          }
+        }
+      }
+      for (const [style, value] of Object.entries(styles)) {
         for (const key of keys) {
           for (const separator of separators) {
             // Each skip accounts for both carriers. A literal newline only
             // fits a multiline style. In code the bare | is a one-byte token.
-            if (joiner === '\n' && !['multiline', 'yaml'].includes(style)) skipped.multiline += 2;
+            if (joiner === '\n' && !['multiline', 'template', 'openTemplate', 'yaml'].includes(style)) skipped.multiline += 2;
             else if (options.path && style === 'plain' && /[ ,]/.test(secret)) skipped.codeToken += 2;
             else if (options.path && style === 'yaml') skipped.codeBlock += 2;
             else {
@@ -200,11 +265,10 @@ test('basis controls structural masking, with sanitized paths for keys and leave
 });
 
 test('headers and all diff line types are scanned, denied files have no hunks', () => {
-  const names = ['Authorization', 'Cookie', 'Set-Cookie', 'X-Api-Key'];
-  const headers = names.map(name => name + ': ' + fake).join('\n');
+  const headers = headerNames.map(name => name + ': ' + fake).join('\n');
   const report = redactText(headers, identity);
-  assert.equal(report.text, names.map(name => name + ': ' + marker).join('\n'));
-  assert.deepEqual(report.hits, [{ kind: 'header', count: 4 }]);
+  assert.equal(report.text, headerNames.map(name => name + ': ' + marker).join('\n'));
+  assert.deepEqual(report.hits, [{ kind: 'header', count: headerNames.length }]);
   const lines = ['-', '+', ' '].map(t => ({ t, s: ['gl', 'pat-', fake].join('') }));
   const file = { path: 'lib.js', status: 'modified', stats: { added: 1, removed: 1 }, hunks: [{ lines }] };
   const result = redactDiff([file, { ...file, path: '.env' }], identity);
