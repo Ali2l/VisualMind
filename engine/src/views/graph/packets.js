@@ -2,7 +2,7 @@ import { h, icon } from '../../core/dom.js';
 import { renderLabel } from '../../core/rich.js';
 import { parseRich } from '../../shared/text.js';
 import { connection, resolveEndpoint } from './model.js';
-import { pointAt, route } from './route.js';
+import { obstaclesFor, pointAt, route } from './route.js';
 
 function count(text) {
   let n = 0;
@@ -122,7 +122,7 @@ export function marksAt(model, cursor, flow) {
 export function travelPath(link, geometry) {
   if (link.edge) return geometry.paths.get(link.edge);
   const boxes = geometry.boxes;
-  return route(boxes.get(link.from), boxes.get(link.to), [...boxes.values()].filter(b => !b.expanded));
+  return route(boxes.get(link.from), boxes.get(link.to), obstaclesFor(boxes));
 }
 
 function short(text) {

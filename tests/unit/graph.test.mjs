@@ -7,7 +7,7 @@ import { validate } from '../../engine/src/shared/validate.js';
 import { pickText } from '../../engine/src/shared/text.js';
 import { schema } from '../../engine/src/views/graph/schema.js';
 import { visibleModel } from '../../engine/src/views/graph/model.js';
-import { layout } from '../../engine/src/views/graph/layout.js';
+import { fitArea, fitBounds, layout } from '../../engine/src/views/graph/layout.js';
 
 const registry = { graph: schema };
 const fixture = () => JSON.parse(readFileSync(new URL('../fixtures/graph.doc.json', import.meta.url)));
@@ -84,6 +84,33 @@ function sample(n, count, nested) {
 function separate(a, b) {
   return a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
 }
+
+test('graph fit enlarges small drawings and shrinks large ones inside the padded space between controls', () => {
+  const desktop = fitArea({ width: 1440, height: 900 }, { top: 56, bottom: 56 });
+  assert.equal(fitBounds({ width: 180, height: 240 }, desktop).k, 2.5);
+  assert.equal(fitBounds({ width: 180, height: 400 }, desktop).k, 724 / 400);
+
+  const phone = fitArea({ width: 390, height: 610 }, { top: 72, bottom: 56 });
+  assert.deepEqual(phone, { x: 32, y: 104, width: 326, height: 418 });
+  const epsilon = 1e-9;
+  for (const [width, height] of [[652, 500], [400, 836], [2000, 900]]) {
+    const { x, y, k } = fitBounds({ x: -54, y: 80, width, height }, phone);
+    assert.equal(k, Math.min(326 / width, 418 / height));
+    const left = x - 54 * k, top = y + 80 * k;
+    assert.ok(left >= 32 - epsilon && left + width * k <= 390 - 32 + epsilon);
+    assert.ok(top >= 72 + 32 - epsilon && top + height * k <= 610 - 56 - 32 + epsilon);
+  }
+});
+
+test('a wider measured label expands its card and containing group', () => {
+  const model = visibleModel({ nodes: [{ id: 'web', name: 'تطبيق المتجر', sub: 'Web' }],
+    groups: [{ id: 'apps', nodes: ['web'] }] });
+  const draw = width => layout(model, { nodes: new Map([['web', { width, height: 66 }]]) }, dagre);
+  const narrow = draw(138.2), wide = draw(214.6);
+  assert.equal(wide.boxes.get('web').width, 215);
+  assert.equal(wide.boxes.get('apps').width - narrow.boxes.get('apps').width, 76);
+  assert.equal(wide.bounds.width, wide.boxes.get('apps').width);
+});
 
 for (const [n, count, nested] of [[10, 10, false], [40, 47, true], [300, 500, false]]) {
   test(`deterministic layout of ${n} nodes and ${count} edges without overlap`, t => {
