@@ -1,0 +1,27 @@
+{
+  "vx": 1,
+  "meta": {
+    "title": { "ar": "البحث الثنائي", "en": "Binary search" },
+    "lang": "ar",
+    "langs": ["ar", "en"],
+    "modes": ["algorithm"],
+    "basis": "conceptual",
+    "summary": {
+      "ar": "هل يمكن إيجاد 23 بثلاث مقارنات؟ تتبّع حدود البحث بعد كل مقارنة.",
+      "en": "Can you find 23 in three comparisons? Watch how the search bounds move."
+    }
+  },
+  "views": [
+    {
+      "type": "algorithm",
+      "id": "search",
+      "title": { "ar": "ابحث في مصفوفة مرتبة", "en": "Search a sorted array" },
+      "algo": "binary-search",
+      "values": { "array": [2, 5, 8, 12, 16, 23, 38, 56], "target": 23 },
+      "intro": {
+        "ar": "غيّر الهدف إلى 17 لترى كيف ينتهي البحث إذا غابت القيمة.",
+        "en": "Change the target to 17 to see how the search ends when a value is missing."
+      }
+    }
+  ]
+}

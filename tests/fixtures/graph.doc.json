@@ -12,7 +12,11 @@
       "summary": { "ar": "تبحث في الفهرس عن المنتج.", "en": "Looks up a product in the index." }
     },
     "cache": { "name": { "ar": "الفهرس", "en": "Index" }, "kind": "cache", "tags": ["hot"] },
-    "db": { "name": { "ar": "المنتجات", "en": "Products" }, "kind": "store" }
+    "db": { "name": { "ar": "المنتجات", "en": "Products" }, "kind": "store" },
+    "gateway": { "name": "API Gateway", "kind": "service" },
+    "auth": { "name": "Auth service", "kind": "auth" },
+    "orders": { "name": "Order service", "kind": "service" },
+    "queue": { "name": "Event queue", "kind": "queue" }
   },
   "flows": {
     "lookup": {
@@ -46,6 +50,29 @@
             "text": { "ar": "يرى الزائر رسالة الخطأ.", "en": "The visitor sees an error message." } }
         ]
       }]
+    },
+    "place-order": {
+      "inputs": [{ "id": "token", "type": "select", "value": "valid", "label": "Token", "target": "client",
+        "options": [{ "value": "valid", "label": { "ar": "سليم", "en": "valid" } },
+          { "value": "expired", "label": "expired" }] }],
+      "scenarios": [{
+        "id": "ok", "title": "Order placed", "outcome": "success",
+        "steps": [
+          { "id": "submit", "from": "client", "to": "gateway", "label": "POST /orders", "text": "Send the cart." },
+          { "id": "check-token", "from": "gateway", "to": "auth", "label": "verify token", "text": "Check the session." },
+          { "id": "decide-token", "at": "auth", "kind": "decision", "label": "Valid?",
+            "text": "The token is still valid.",
+            "decision": { "q": "Valid?", "a": "yes", "options": [{ "label": "yes" }, { "label": "no" }] } },
+          { "id": "token-ok", "from": "auth", "to": "gateway", "label": "200 OK" },
+          { "id": "forward", "from": "gateway", "to": "orders", "label": "createOrder()" },
+          { "id": "validate", "at": "orders", "label": "validate cart", "text": "Compute the total.", "badge": { "orders": "ready" } },
+          { "id": "save", "from": "orders", "to": "db", "kind": "store", "label": "INSERT order", "text": "Write the order." },
+          { "id": "saved", "from": "db", "to": "orders", "label": "order 1042", "badge": { "orders": null } },
+          { "id": "emit", "from": "orders", "to": "queue", "par": "after-save", "async": true, "label": "order.created" },
+          { "id": "created", "from": "orders", "to": "gateway", "par": "after-save", "label": "201 Created" },
+          { "id": "done", "from": "gateway", "to": "client", "label": "201 Created", "text": "Show the order number." }
+        ]
+      }]
     }
   },
   "views": [{
@@ -59,5 +86,20 @@
       { "from": "cache", "to": "db" }
     ],
     "flow": "lookup", "scenario": "miss"
+  }, {
+    "id": "detail", "type": "graph", "title": "System components", "flow": "place-order",
+    "nodes": [
+      { "id": "client", "name": { "ar": "تطبيق المتجر", "en": "Shop app" }, "sub": "Web", "kind": "ui" },
+      "gateway", "auth", "orders", { "id": "db", "name": "Orders DB", "sub": "PostgreSQL" }, "queue"
+    ],
+    "groups": [
+      { "id": "services", "label": { "ar": "الخدمات الخلفية", "en": "Backend services" }, "nodes": ["gateway", "auth", "orders"] },
+      { "id": "data", "label": { "ar": "التخزين والأحداث", "en": "Storage and events" }, "nodes": ["db", "queue"] }
+    ],
+    "edges": [
+      { "from": "client", "to": "gateway", "label": "HTTPS" }, { "id": "gw-auth", "from": "gateway", "to": "auth" },
+      { "from": "gateway", "to": "orders" }, { "from": "orders", "to": "db", "kind": "data" },
+      { "from": "orders", "to": "queue", "kind": "async" }
+    ]
   }]
 }

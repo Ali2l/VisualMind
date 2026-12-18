@@ -1,0 +1,59 @@
+{
+  "vx": 1,
+  "meta": {
+    "title": { "ar": "مجموع المقاعد", "en": "Seat total" },
+    "basis": "illustrative"
+  },
+  "views": [
+    {
+      "id": "guide",
+      "type": "notes",
+      "title": { "ar": "كم مقعد حجزنا؟", "en": "How many seats did we reserve?" },
+      "intro": { "ar": "نجمع أعداد المقاعد بالترتيب. بعد أول حجزين عندنا ثلاثة مقاعد، ومع الحجز الأخير يصير المجموع ستة.", "en": "Add the bookings in order. The first two account for three seats and the last brings the total to six." },
+      "blocks": [
+        {
+          "t": "json",
+          "title": "algorithm.vx.json",
+          "value": {
+            "vx": 1,
+            "meta": {
+              "title": { "ar": "مجموع المقاعد", "en": "Seat total" },
+              "basis": "illustrative"
+            },
+            "views": [
+              {
+                "id": "algorithmDemo",
+                "type": "algorithm",
+                "title": { "ar": "كم مقعد حجزنا؟", "en": "How many seats did we reserve?" },
+                "tracer": {
+                  "file": "total.js"
+                },
+                "inputs": [
+                  {
+                    "id": "seats",
+                    "type": "list",
+                    "label": { "ar": "عدد المقاعد لكل حجز", "en": "Seats per booking" },
+                    "value": [
+                      2,
+                      1,
+                      3
+                    ],
+                    "min": 1,
+                    "max": 8,
+                    "maxItems": 12
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "t": "code",
+          "title": "total.js",
+          "lang": "javascript",
+          "code": "vx.tracer({\n  structures: [{ id: 'bookings', type: 'array' }],\n  run({ seats }, t) {\n    let total = 0;\n    for (let i = 0; i < seats.length; i++) {\n      total += seats[i];\n      t.frame({\n        event: 'read', vars: { i, total },\n        text: { ar: 'نضيف مقاعد الحجز للمجموع.', en: 'Add this booking to the total.' },\n        s: { bookings: { values: seats, ptr: { i }, hl: { [i]: 'read' } } }\n      });\n    }\n    t.frame({ event: 'done', vars: { total } });\n  }\n});\n"
+        }
+      ]
+    }
+  ]
+}

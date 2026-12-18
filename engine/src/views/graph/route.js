@@ -64,28 +64,40 @@ function endpoints(a, b, bends) {
   return [clip(a, outer[0] ?? center(b)), ...outer, clip(b, outer.at(-1) ?? center(a))];
 }
 
-function detour(a, b, boxes, initial) {
-  const blocked = points => boxes.some(box => box !== a && box !== b && crossesBox(points, box, 4));
-  if (!blocked(initial)) return initial;
-  const p = center(a), q = center(b);
-  const candidates = [];
-  const xs = new Set(), ys = new Set();
-  for (const box of boxes) {
-    xs.add(box.x - 14);
-    xs.add(box.x + box.width + 14);
-    ys.add(box.y - 14);
-    ys.add(box.y + box.height + 14);
+// Keep the layered route up to the obstruction. Move the approach across
+// the top of the receiving node, leaving group boundaries traversable.
+function approach(a, b, boxes, points) {
+  if (b.y + b.height < a.y) return approach(b, a, boxes, points.reverse()).reverse();
+  if (a.y + a.height >= b.y) return points;
+  const blocked = path => boxes.find(box => box !== a && box !== b && crossesBox(path, box, 3));
+  let hit = blocked(points);
+  if (!hit) return points;
+  const low = b.x + 10, high = b.x + b.width - 10;
+  const landing = x => Math.max(low, Math.min(high, x));
+  const desired = points.at(-1).x;
+  // A steep fan-out can clip a taller sibling at either end of a rank.
+  // Keep the lateral movement in the gap between ranks.
+  if (points.length > 2 && points[1].y > a.y + a.height + 8 && points.at(-2).y < b.y - 8 &&
+      (hit.y <= a.y + a.height || hit.y + hit.height >= b.y)) {
+    const start = { x: Math.max(a.x + 10, Math.min(a.x + a.width - 10, points[0].x)), y: a.y + a.height };
+    const end = { x: landing(desired), y: b.y };
+    points = [start, { x: start.x, y: points[1].y - 8 }, ...points.slice(1, -1),
+      { x: end.x, y: points.at(-2).y + 8 }, end];
+    hit = blocked(points);
+    if (!hit) return points;
   }
-  for (const x of xs) candidates.push([{ x, y: p.y }, { x, y: q.y }]);
-  for (const y of ys) candidates.push([{ x: p.x, y }, { x: q.x, y }]);
-  const cost = v => distance(p, v[0]) + distance(v[0], v[1]) + distance(v[1], q);
-  candidates.sort((u, v) => cost(u) - cost(v));
-  for (const bends of candidates) {
-    if (inside(bends[0], a) || inside(bends[1], b)) continue;
-    const path = endpoints(a, b, bends);
-    if (path.length === 4 && !blocked(path)) return path;
+  const choices = [hit.x - 8, hit.x + hit.width + 8];
+  const cost = x => Math.abs(x - desired) + 2 * Math.abs(x - landing(x));
+  for (const x of choices.sort((l, r) => cost(l) - cost(r))) {
+    const above = hit.y - 6, below = hit.y + hit.height + 6;
+    const path = points.slice(0, -1).filter((p, i) => !i || p.y < above - Math.abs(x - p.x) / 2);
+    if (path[0].y >= above) continue;
+    path.push({ x, y: above }, { x, y: below });
+    if (below >= b.y) continue;
+    path.push({ x: landing(x), y: b.y });
+    if (!blocked(path)) return path;
   }
-  return initial;
+  return points;
 }
 
 /** Geometry for one edge, also used for temporary playback connectors.
@@ -103,7 +115,7 @@ export function route(a, b, boxes, bends = [], offset = 0) {
       const m = mix(p, q, 0.5), k = offset / (distance(p, q) || 1);
       bends = [{ x: m.x - (q.y - p.y) * k, y: m.y + (q.x - p.x) * k }];
     }
-    points = detour(a, b, boxes, endpoints(a, b, bends));
+    points = approach(a, b, boxes, endpoints(a, b, bends));
   }
   const lengths = [0];
   for (let i = 1; i < points.length; i++) lengths.push(lengths[i - 1] + distance(points[i], points[i - 1]));
@@ -119,15 +131,29 @@ export function pointAt(path, t) {
   return mix(points[i - 1], points[i], (s - lengths[i - 1]) / (lengths[i] - lengths[i - 1] || 1));
 }
 
+/** An unlabeled edge still has a focusable control at its midpoint.
+ * @param {object} path @returns {object}
+ */
+export function edgeBox(path) {
+  if (path.label) return path.label;
+  const middle = pointAt(path, 0.5);
+  return { x: middle.x - 16, y: middle.y - 16, width: 32, height: 32 };
+}
+
 function plate(path, size, obstacles) {
   const { width, height } = size;
   function at(p) {
     return { x: p.x - width / 2, y: p.y - height / 2, width, height };
   }
   const free = b => !obstacles.some(other => intersects(b, other, 4));
-  for (const k of [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8]) {
-    const box = at(pointAt(path, k));
-    if (free(box)) return box;
+  // Search outwards along the actual path before using a nearby free spot.
+  const steps = Math.min(256, Math.ceil(path.lengths.at(-1) / 4));
+  for (let i = 0; i <= steps; i++) {
+    const delta = i / (2 * (steps || 1));
+    for (const k of [0.5 - delta, 0.5 + delta]) {
+      const box = at(pointAt(path, k));
+      if (free(box)) return box;
+    }
   }
   const p = pointAt(path, 0.5);
   // Once past the rightmost obstacle a free plate is guaranteed.
@@ -142,13 +168,33 @@ function plate(path, size, obstacles) {
   return at({ x: right + width / 2 + 4, y: p.y });
 }
 
+/** The same inset row positions the controls and protects the title.
+ * @param {object} group @returns {object}
+ */
+export function titleBox(group) {
+  return { x: group.x + 36, y: group.y + 4, width: group.titleWidth, height: group.title };
+}
+
+/** Only the title strip of an expanded group is an obstacle.
+ * @param {Map} boxes @returns {object[]}
+ */
+export function obstaclesFor(boxes) {
+  return [...boxes.values()].map(b => b.expanded ? titleBox(b) : b);
+}
+
 /** @param {object} model @param {Map} boxes @param {Map} labels @param {Map} [hints] @param {boolean} [fallback]
  * @returns {Map}
  */
 export function routes(model, boxes, labels, hints = new Map(), fallback = false) {
   const paths = new Map(), counts = new Map(), used = new Map();
-  const obstacles = [...boxes.values()].filter(b => !b.expanded);
-  const plates = obstacles.concat([...boxes.values()].filter(b => b.expanded).map(b => ({ ...b, height: b.title })));
+  const obstacles = obstaclesFor(boxes);
+  const plates = obstacles.slice();
+  // Paths may cross borders, but their labels must clear all four sides.
+  for (const { expanded, x, y, width, height } of boxes.values()) {
+    if (!expanded) continue;
+    plates.push({ x, y, width, height: 0 }, { x, y: y + height, width, height: 0 },
+      { x, y, width: 0, height }, { x: x + width, y, width: 0, height });
+  }
   const pair = e => [e.from, e.to].sort().join('>');
   for (const e of model.edges) counts.set(pair(e), (counts.get(pair(e)) ?? 0) + 1);
   for (const edge of model.edges) {
@@ -157,7 +203,7 @@ export function routes(model, boxes, labels, hints = new Map(), fallback = false
     const key = pair(edge), i = used.get(key) ?? 0;
     used.set(key, i + 1);
     const offset = a === b ? i * 16 : (i - (counts.get(key) - 1) / 2) * (edge.from < edge.to ? 36 : -36);
-    const path = fallback ? route(a, b, []) : route(a, b, obstacles, hints.get(edge.key), offset);
+    const path = route(a, b, obstacles, fallback ? [] : hints.get(edge.key), offset);
     const label = edge.count > 1 ? { width: 48, height: 28 } : labels.get(edge.key);
     if (label?.width && label?.height) {
       path.label = plate(path, label, plates);

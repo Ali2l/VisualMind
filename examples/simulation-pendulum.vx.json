@@ -1,0 +1,49 @@
+{
+  "vx": 1,
+  "meta": {
+    "title": { "ar": "بندول بسيط", "en": "A simple pendulum" },
+    "lang": "ar",
+    "langs": ["ar", "en"],
+    "basis": "illustrative",
+    "modes": ["what-if"],
+    "summary": {
+      "ar": "غيّر طول الخيط وقارن زمن التأرجح في هذا النموذج التوضيحي.",
+      "en": "Vary the length of the string and compare swing times in this illustrative model."
+    }
+  },
+  "views": [
+    {
+      "id": "pendulum",
+      "type": "simulation",
+      "title": { "ar": "طول الخيط وزمن التأرجح", "en": "String length and swing time" },
+      "model": { "file": "pendulum.js" },
+      "world": { "width": 400, "height": 260 },
+      "params": [
+        { "id": "length", "label": { "ar": "طول الخيط", "en": "String length" },
+          "type": "range", "value": 1, "min": 0.5, "max": 2, "step": 0.1, "unit": "m" }
+      ],
+      "presets": [
+        { "label": { "ar": "قصير", "en": "Short" }, "values": { "length": 0.5 } },
+        { "label": { "ar": "طويل", "en": "Long" }, "values": { "length": 2 } }
+      ],
+      "readouts": [
+        { "id": "angle", "label": { "ar": "الزاوية", "en": "Angle" }, "unit": "rad", "digits": 4 },
+        { "id": "velocity", "label": { "ar": "السرعة الزاوية", "en": "Angular velocity" }, "unit": "rad/s" }
+      ],
+      "plots": [
+        { "id": "swing", "label": { "ar": "تغيّر الزاوية", "en": "Angle over time" }, "y": "angle" }
+      ],
+      "assumptions": [
+        { "ar": "نهمل مقاومة الهواء والاحتكاك.", "en": "Air resistance and friction are ignored." },
+        { "ar": "كتلة الخيط مهملة وتسارع الجاذبية ثابت.", "en": "The string is massless and gravity is constant." }
+      ],
+      "notes": [
+        {
+          "t": "code", "lang": "js",
+          "title": { "ar": "احفظ النموذج في `pendulum.js` بجانب المستند", "en": "Save the model as pendulum.js beside the document" },
+          "code": "vx.simulation({\n  init() { return { angle: 0.65, velocity: 0 }; },\n  step(s, p, dt) {\n    s.velocity -= 9.81 * Math.sin(s.angle) * dt / p.length;\n    s.angle += s.velocity * dt;\n  },\n  readouts(s) { return { angle: s.angle, velocity: s.velocity }; },\n  draw(g, s, p) {\n    const x = 200 + 95 * p.length * Math.sin(s.angle);\n    const y = 32 + 95 * p.length * Math.cos(s.angle);\n    g.stroke('muted', 2);\n    g.line(140, 32, 260, 32);\n    g.stroke('text', 3);\n    g.line(200, 32, x, y);\n    g.fill('text');\n    g.circle(200, 32, 5);\n    g.fill('blue');\n    g.circle(x, y, 14);\n  }\n});"
+        }
+      ]
+    }
+  ]
+}

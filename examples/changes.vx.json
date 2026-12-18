@@ -1,0 +1,19 @@
+{
+  "vx": 1,
+  "meta": {
+    "title": { "ar": "تعديل مقترح لحد الحجز", "en": "Proposed booking limit" },
+    "basis": "proposed", "modes": ["changes"]
+  },
+  "views": [{
+    "id": "limit", "type": "changes", "level": 5,
+    "title": { "ar": "نرفع الحد من أربعة مقاعد لستة", "en": "Raise the limit from four seats to six" },
+    "files": [{
+      "path": "booking.js", "status": "modified",
+      "hunks": [{ "header": "@@ -1 +1 @@", "lines": [
+        { "t": "-", "old": 1, "s": "const seatLimit = 4;" },
+        { "t": "+", "new": 1, "s": "const seatLimit = 6;" }
+      ] }]
+    }],
+    "verify": [{ "ar": "جرّب حجز ستة مقاعد، بعدها جرّب سبعة.", "en": "Try booking six seats, then seven." }]
+  }]
+}
