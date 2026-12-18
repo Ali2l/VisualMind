@@ -146,7 +146,7 @@ routes to them by intent; nothing here calls them.
 |---|---|
 | `engine/dist/vx.js` | all modules reachable from `engine/src/main.js`, wrapped in one IIFE |
 | `engine/dist/sandbox.js` | all modules reachable from `engine/src/sandbox/main.js`, wrapped in one IIFE; the Worker runtime |
-| `engine/dist/vx.css` | `styles/tokens.css`, `shell.css`, `components.css`, then `views/*.css` in name order, then `vendor/temml/Temml-Local.css` without its `@font-face` rule and without its `body` rule |
+| `engine/dist/vx.css` | `styles/tokens.css`, `shell.css`, `components.css`, then `views/*.css` in name order, then `vendor/temml/Temml-Local.css`. From the Temml stylesheet the build removes the `@font-face` rule, the `body` rule and every rule whose declarations contain `url(` (today `.tml-cancelto`, so `\cancelto` is drawn without its arrow). The build then fails when the remaining text contains `url(`, `@import` or `@font-face` |
 | `engine/dist/vendor.js` | `vendor/dagre/dagre.min.js`, then the guard line that sets `Prism.manual = true`, then the Prism bundle |
 | `engine/dist/manifest.json` | `{ version, files: { <name>: { sha256, bytes } }, inputsHash }`; `inputsHash` is one SHA-256 over every input file |
 | `schemas/vx.schema.json` | generated from the `shape` tables of the view schemas and the core shapes |
@@ -248,15 +248,15 @@ line and the command exits 1.
 | `i18n extract <spec> --to ar\|en` | prints the prose strings that lack the target language, numbered in document order | 0; 1 invalid document |
 | `i18n merge <spec> <file> --to ar\|en` | reads `{ "<number>": "<translation>" }` from `<file>`, writes each text as `{ ar, en }` and adds the language to `meta.langs` | 0; 1 a number that does not exist, or an invalid document |
 | `render <spec> [options]` | the pipeline of section 7.3 | 0 written, and the check passed when requested; 1 failed (nothing written), or the check failed (the file stays written); 2 written, but the check or the open could not run |
-| `check <html> [--shots DIR] [--mobile]` | section 7.5 | 0 passed; 1 failed; 2 skipped |
+| `check <html> [--shots DIR] [--mobile] [--timeout SECONDS]` | section 7.5 | 0 passed; 1 failed; 2 skipped |
 | `shot <html> --out PNG [--view ID] [--scenario ID] [--pos N] [--lang ar\|en] [--theme light\|dark] [--size WxH] [--mobile]` | one screenshot of a chosen state; `--pos` is a beat position; default size 1440x900, with `--mobile` 390x844 | 0; 1 failed; 2 no browser |
 | `open <html>` | opens the default browser; prints the `file://` URL either way | 0 opened; 2 not opened |
 | `extract <html>` | prints the embedded resolved document | 0; 1 no embedded document |
 | `keep <html>` | copies a render from the temp directory into the library | 0; 1 |
 | `outline <spec-or-html> [--view ID] [--lang ar\|en]` | section 7.6 | 0; 1 invalid document |
-| `git-summary --root DIR [--mode working\|staged\|range\|commit] [--base REV] [--head REV] [--paths LIST] [--trust-repo-config]` | changed files with statistics; untracked files are listed separately in `working` mode; default mode `working` | 0; 1 (`E054`, `E062`, `E064`, a git failure) |
+| `git-summary --root DIR [--mode working\|unstaged\|staged\|commit\|range] [--base REV] [--head REV] [--merge-base] [--paths LIST] [--trust-repo-config]` | changed files with statistics, compared as section 8 states for the mode; untracked files are listed separately in `working` mode; default mode `working`; `--merge-base` is accepted only with `--mode range` and `--head` (`E064`) | 0; 1 (`E054`, `E062`, `E064`, a git failure) |
 | `repo-map --root DIR [--depth N] [--max N]` | compact tree with sizes; defaults depth 3 and 400 entries; honours `.gitignore`; denied files are counted, not named | 0; 1 (`E054`) |
-| `evidence <spec-or-html> --root DIR` | reads the same lines again and compares them with `rendered.sources.<id>.excerptSha256`; reports drift per source | 0 no drift; 1 drift or an error |
+| `evidence <spec-or-html> --root DIR` | reads the same files again, redacts and cuts them in the order of section 7.3 step 7, and compares the hash of each excerpt with `rendered.sources.<id>.excerptSha256`; reports drift per source | 0 no drift; 1 drift or an error |
 | `index` | rebuilds the library index page | 0; 1 |
 | `doctor` | Node version, `dist` freshness, vendor hashes, browser found, library writable, sandbox, skill entries | 0; 1 a required item fails (Node, `dist`, vendor); 2 only the browser is missing or sandboxed |
 | `config [get [KEY] \| set KEY VALUE]` | reads or changes `visual-explain/config.json` under `XDG_CONFIG_HOME`, else `~/.config`, on Windows `%APPDATA%`; keys `home` (string), `lang` (`ar`, `en`), `embedFont` (boolean), `open` (boolean) | 0; 1 |
@@ -267,17 +267,20 @@ Options of `render`:
 
 | option | effect |
 |---|---|
-| `--root DIR` | the only directory from which sources and git data are read. Required when the document has a `path` source or a changes view with `git`; otherwise a usage error. Refused with `E054` when it is `/`, the home directory, an ancestor of the home directory, missing, or on the deny-list |
+| `--root DIR` | the only directory from which sources and git data are read. Required whenever the document has a `path` source or a changes view with `git`: without it `render` exits with the usage code 64 and a message that names `--root`. There is no default, and the current directory is never used in its place. With `--from-resolved` nothing is read and no root is needed. A given root is refused with `E054` when it is `/`, the home directory, an ancestor of the home directory, missing, or on the deny-list |
 | `--allow-ignored LIST` | globs of git-ignored files that may be read; without a match such a file fails with `E056` |
 | `--trust-repo-config` | reads git data although the repository-local configuration contains risky keys; without it the render fails with `E062` |
 | `--no-external-links` | sets `rendered.externalLinks` to `false`; the page then shows external links as text |
-| `--from-resolved` | the input is a resolved document (from `extract`) or an HTML file. Nothing is read from disk or git; every excerpt is marked as an embedded snapshot that was not read again (`format.md` section 13); redaction, formula conversion, validation and inlining still run |
-| `--out PATH` | writes to this file or directory instead of the library |
-| `--temp` | writes under `<tmp>/visual-explain/` instead of the library |
+| `--from-resolved` | the input is a resolved document (from `extract`) or an HTML file. Nothing is read from disk or git; every excerpt is marked as an embedded snapshot that was not read again (`format.md` section 13); redaction, formula conversion, validation and inlining still run, and redaction scans each embedded excerpt and each hunk alone (section 7.3 step 7) |
+| `--out PATH` | writes to this file or directory instead of the library (section 8) |
+| `--temp` | writes to the private temp folder `<tmp>/visual-explain/` instead of the library (section 8) |
 | `--embed-font` | embeds the Vazirmatn Arabic subset |
 | `--strict` | a warning fails the render |
 | `--check` | runs section 7.5 on the written file |
 | `--open` | opens the written file in the default browser |
+
+Plain `render`, without `--out` and without `--temp`, saves to the library. `--save` is a
+flag of the skill and not an option of the CLI; section 8 states what it maps to.
 
 ### 7.3 The render pipeline
 
@@ -288,8 +291,11 @@ A failure before step 14 writes nothing.
    with `E057`. With `--from-resolved`, steps 4 to 6 are skipped.
 2. Normalise, then validate against the authoring schema (the resolved schema with
    `--from-resolved`): the phases `schema` and `semantic` of `format.md` section 11.1.
-3. Check `meta.project` and `meta.subject` (`E058`) and, when the document needs a root,
-   the root (`E054`).
+3. Check `meta.project` and `meta.subject` (`E058`). A document that has a `path` source or
+   a changes view with `git` needs `--root`: without the flag the command stops here with
+   the usage code 64 and a message that names `--root`, and the current directory is never
+   used in its place. A given root is checked (`E054`). With `--from-resolved` no root is
+   needed.
 4. Code files. Each file named by a tracer, a model or a custom view must satisfy the file
    rules of `format.md` section 6.11 (`E100`). Its text is scanned as tokens by
    `scripts/lib/codescan.mjs`, and any hit of the code scan of that section fails with
@@ -297,24 +303,37 @@ A failure before step 14 writes nothing.
    written in the document (`format.md` section 13). The CLI never runs it.
 5. Sources. For each `path` source: the path stays inside the root after links are followed
    (`E052`, which also covers the deny-list); the file is regular, at most 2000000 bytes,
-   UTF-8 text (`E055`); it is not git-ignored (`E056`). Only the referenced lines plus 3
-   lines of context are embedded, merged into at most 400 lines of at most 1000 characters
-   per source; a source without line ranges embeds its first 60 lines. `expect` is compared
-   (`E053`). A source that nothing references is dropped.
+   UTF-8 text (`E055`); it is not git-ignored (`E056`). The whole text of the file is read
+   and kept for step 7, which redacts it before any line is cut. The lines to embed are
+   chosen here: only the referenced lines plus 3 lines of context, merged into at most 400
+   lines of at most 1000 characters per source; a source without line ranges embeds its
+   first 60 lines. `expect` is compared (`E053`). A source that nothing references is
+   dropped.
 6. Git. Only for a changes view with `git`, and only inside a repository: repository facts,
    the changed files and their diffs through the fixed invocation of section 8 (`E062`,
-   `E064`). At most 2000 diff lines per file and 600000 bytes in total. A deny-listed file is
-   listed with `withheld: true` and no content. `working` mode includes untracked files that
-   git does not ignore. Outside a repository no git command runs and `rendered.repo` is
+   `E064`). Section 8 states what each mode compares. At most 2000 diff lines per file and
+   600000 bytes in total. A deny-listed file is listed with `withheld: true` and no content.
+   `working` mode includes untracked files that git does not ignore. For each file whose
+   diff is embedded, the full old text and the full new text of the file are read as well
+   and kept for step 7. Outside a repository no git command runs and `rendered.repo` is
    absent.
-7. Redact the document, the excerpts, the diffs and the code files by the rules of
-   `format.md` section 10.5. The receipt gets rule ids, counts and JSON paths, never the
-   matched text.
+7. Redact the document, the sources, the diffs and the code files by the rules of
+   `format.md` section 10.5. Redaction comes before the cut. For a `path` source the whole
+   file text is redacted first, and the lines chosen in step 5 are cut from the redacted
+   text afterwards. For a diff the full old text and the full new text of the file are
+   redacted, and in each hunk every line that is hidden in the full text of its side is
+   hidden; a removed line belongs to the old text, an added line to the new text and a
+   context line to both. When a full text is not available, the hunk or the excerpt is
+   scanned alone, for example with `--from-resolved` or for a diff that the author wrote.
+   The exception for the id-keyed tables of flows and view inputs, and the error `E068`
+   that it raises, are stated in `format.md` section 10.5. The receipt gets rule ids,
+   counts and JSON paths, never the matched text.
 8. Convert each formula with Temml into the JSON tree `mml`. The options, the allowed
    elements and attributes and the failure rule (`W276`) are in `format.md` section 10.11.
 9. Check links by `format.md` section 1.4 and collect the host of every external link.
 10. Write `rendered` with the fields of `format.md` section 13. `docId` is the first 16
-    hexadecimal characters of the SHA-256 of the spec file's real path; with
+    hexadecimal characters of the SHA-256 of the spec file's real path, so it is stable
+    across re-renders of the same document; with
     `--from-resolved` the existing value is kept. `externalLinks` is written as `false`
     with `--no-external-links` and is absent otherwise.
 11. Validate against the resolved schema. With `--strict` a warning fails.
@@ -375,8 +394,10 @@ Launch rules:
 - Requests are intercepted through the DevTools Fetch domain: `file:`, `data:`, `blob:` and
   `about:` continue, everything else is failed.
 - `Browser.setDownloadBehavior` is `deny`. A JavaScript dialog is dismissed.
-- A run has a hard limit of 60 s; then the browser's process group is killed and the check
-  fails with reason `timeout`.
+- A run has a hard time limit of 120 s by default. `check --timeout SECONDS` sets it to a
+  whole number of seconds from 1 to 600; any other value is a usage error. Every other run,
+  `render --check` included, uses the default. At the limit the browser's process group is
+  killed and the check fails with reason `timeout`.
 
 The check fails on any of: a page error; a `securitypolicyviolation` event; a dialog; a
 request by the page that is not `file:`, `data:` or `blob:`; a non-empty `VX.errors`;
@@ -467,41 +488,54 @@ Still to be written:
 | `lib/load.mjs` | reads a spec or the document inside an HTML file; size limit; code files |
 | `lib/schemas.mjs` | the Node-side registry: imports every `engine/src/views/*/schema.js` |
 | `lib/render.mjs` | the pipeline of section 7.3 and the receipt |
-| `lib/check.mjs` | section 7.5: the checks, the listener on 127.0.0.1, the download and dialog rules, the 60 s limit, `shot` |
+| `lib/check.mjs` | section 7.5: the checks, the listener on 127.0.0.1, the download and dialog rules, the time limit, `shot` |
 | `lib/library.mjs` | `index`, `keep`, `extract`, `evidence` |
 | `lib/author.mjs` | `fmt`, `i18n extract`, `i18n merge`, `outline`, `examples` |
 | `lib/doctor.mjs` | `doctor` |
 
-Work still open inside present modules: `redact.mjs` does not yet mask phone numbers in
-international `+` form; `cdp.mjs` has the DNS rule and the Fetch interception but not the
-listener, the download rule, the dialog rule or the 60 s limit; `build-lib.mjs` does not yet
-append the formula stylesheet or generate `schemas/vx.schema.json`.
+Work still open inside present modules: `redact.mjs` has no exception from the key-name
+rule for the id-keyed tables of `format.md` section 10.5, and its `redactDiff` scans each
+hunk alone because it takes no full old or new text; `git.mjs` returns hunks and does not
+yet read the full old and new texts of a changed file; `cdp.mjs` has the DNS rule and the
+Fetch interception but not the listener, the download rule, the dialog rule or the time
+limit; `build-lib.mjs` does not yet generate `schemas/vx.schema.json`.
 
 ## 8. Output location and privacy
 
-- Library root: `--out`, else `VISUAL_EXPLAIN_HOME`, else `config.home`, else
-  `~/VisualExplain`.
-- Path: `<root>/<project>/<YYYY-MM-DD>-<subject>.html`. `<project>` is `meta.project`,
-  default `general`. `<subject>` is `meta.subject`; its default is the file name of the
-  input without its ending (`.vx.json`, `.json` or `.html`) and, for an HTML input, without
-  a leading `YYYY-MM-DD-`. Both must match `^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,79}$`
-  (`E058`), also when they come from a default.
+- Where a page goes. Plain `render` saves to the library. `render --temp` writes to the
+  private temp folder `<tmp>/visual-explain/`: `<tmp>` is the system temp directory, and the
+  folder belongs to the current user and is created with mode 0700. `render --out PATH`
+  writes to the given file or directory. The receipt names the place as `saved: "library"`,
+  `"temp"` or `"custom"`.
+- The skill flag `--save` is not an option of the CLI. `SKILL.md` maps it to plain `render`
+  for an explanation that would otherwise have been answered inline or written with
+  `--temp`.
+- Library root: `VISUAL_EXPLAIN_HOME`, else `config.home`, else `~/VisualExplain`.
+- Path: `<root>/<project>/<YYYY-MM-DD>-<subject>.html`. `<root>` is the library root, the
+  temp folder with `--temp`, or a directory given with `--out`; a file given with `--out`
+  is the path itself. `<project>` is `meta.project`, default `general`. `<subject>` is
+  `meta.subject`; its default is the file name of the input without its ending (`.vx.json`,
+  `.json` or `.html`) and, for an HTML input, without a leading `YYYY-MM-DD-`. Both must
+  match `^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,79}$` (`E058`), also when they come from a
+  default.
 - An existing file is replaced only when it carries the generator meta element and the same
   `vx-doc-id`. Otherwise the new file gets the suffix `-2`, `-3` and so on. Nothing else is
   ever overwritten.
 - One file per explanation. The document travels inside the HTML (`extract` recovers it).
-- When the library cannot be written, the file goes to `<tmp>/visual-explain/` and the
-  receipt says `saved: "temp"`; `keep` copies it later. Without an explicit `--out`, the CLI
-  never writes inside a git work tree.
+- When the library cannot be written, the file goes to the temp folder as with `--temp` and
+  the receipt says `saved: "temp"`. `keep` copies a page from the temp folder into the
+  library later. Without an explicit `--out`, the CLI never writes inside a git work tree.
 - Working files (the spec, code files) live in a directory from `new` under the temp
   directory. Never inside the user's project.
 - Reading is confined to `--root`: no absolute path, no `..`, no link that leaves the root,
-  no file on the deny-list, no git-ignored file without `--allow-ignored`. The deny-list and
-  the redaction rules are stated in `format.md` section 10.
+  no file on the deny-list, no git-ignored file without `--allow-ignored`. The root has no
+  default: section 7.2 states when `render` requires the flag. The deny-list and the
+  redaction rules are stated in `format.md` section 10.
 - Git is run only to read, with `execFile` and no shell, as
   `git --no-pager --no-optional-locks -c core.fsmonitor=false -c safe.bareRepository=explicit -c core.hooksPath=/dev/null -c diff.external= -c color.ui=never -c log.showSignature=false -c core.pager=cat -c core.attributesFile=<null device> -c core.askPass= -c diff.autoRefreshIndex=false -C <root> <subcommand>`.
   The subcommands are `config --local --list`, `config --worktree --list`, `rev-parse`,
-  `status --porcelain`, `check-ignore`, `ls-files`, `diff` and `show`. Diffs use
+  `status --porcelain`, `check-ignore`, `ls-files`, `merge-base`, `diff`, `diff-tree` and
+  `show`. Diffs use
   `--no-ext-diff --no-textconv --no-color --find-renames --ignore-submodules=dirty` and end
   with `--end-of-options <revisions> -- <paths>`. The environment holds only `PATH`,
   `SystemRoot`, `LC_ALL=C`, `GIT_LITERAL_PATHSPECS=1`, `GIT_TERMINAL_PROMPT=0`,
@@ -518,9 +552,31 @@ append the formula stylesheet or generate `schemas/vx.schema.json`.
   `diff.<name>.textconv`, `diff.<name>.command`; `extensions.worktreeConfig`,
   `log.showSignature`, `interactive.diffFilter`, `sequence.editor`. `--trust-repo-config`
   accepts such a repository; the fixed invocation above stays the same.
-- The diff modes are defined in `format.md` section 6.9.
+- Diff modes. The field `git.mode` and the fields used with it are defined in `format.md`
+  section 6.9, and `git-summary` takes the same modes. `mergeBase` is allowed only with
+  `range` and needs `head` (`E064`, `format.md` section 10.8). Every mode only reads. A revision is
+  first resolved to a full commit id with `rev-parse` (`E064` when it does not resolve), and
+  only ids are passed on. The full text of one side of a file, which step 7 of section 7.3
+  redacts, is read with `show <id>:<path>` for a revision, with `show :<path>` for the
+  index, and from the file itself for the working tree. The subcommand and the revisions of
+  each mode are:
+  - `working`: `diff <HEAD>`. Everything uncommitted: `HEAD` against the working tree. In a
+    repository without a commit the id of the empty tree stands in for `HEAD`. Then
+    `ls-files --others --exclude-standard` lists the untracked files that git does not
+    ignore; each is read under the file rules of section 7.3 step 5 and listed as an added
+    file.
+  - `unstaged`: `diff` without a revision. The working tree against the index.
+  - `staged`: `diff --cached` without a revision. The index against `HEAD`.
+  - `commit`: `diff-tree -r --root --no-commit-id <parent> <commit>`. One commit against
+    its first parent. A commit without a parent is passed alone, and `--root` compares it
+    with the empty tree.
+  - `range`: `diff <base> <head>`. `base` against `head`. Without `head` the command is
+    `diff <base>`: `base` against the working tree, tracked files only. With
+    `mergeBase: true`, or `--merge-base` in `git-summary`, `merge-base <base> <head>` runs
+    first and its result replaces `<base>` as the left side: the comparison a pull request
+    shows.
 - Nothing is uploaded, published or added to git. No telemetry, no update check.
-- No analysis cache is kept. Every render reads the cited lines again and records the
+- No analysis cache is kept. Every render reads the cited files again and records the
   SHA-256 of each embedded excerpt and the commit, so `evidence` can report drift.
 - A `file://` URL contains the folder path and often the user name; the receipt prints it
   for local use only.
@@ -581,6 +637,7 @@ instructions alone are never the control.
 | no binary, oversized or non-text files | `E055` |
 | cited code matches the disk | `expect` (`E053`), `evidence` |
 | no secrets and no personal data in the output | redaction at render time; the receipt lists rule ids and counts |
+| no secret-shaped value in the id-keyed tables of flows and view inputs | `E068` (`format.md` section 10.5) |
 | renderer facts cannot be written by the author | `E057` |
 | risky repository configuration is not trusted | `E062`, `--trust-repo-config` |
 | revisions and paths cannot carry options | `E064` |
@@ -593,6 +650,5 @@ instructions alone are never the control.
 - `render --share`.
 - PNG export of stages built from HTML inside the page; `shot` produces a PNG of any view.
 - SVG export of views built from HTML nodes; chart views export SVG.
-- A pull-request mode; use `range` with two revisions.
-- A merge-base for `range`; the two revisions are compared directly.
+- A pull-request mode; use `range` with `mergeBase: true`.
 - Running author code in the CLI, for example to check a tracer without a browser.

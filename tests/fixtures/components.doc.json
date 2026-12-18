@@ -1,0 +1,90 @@
+{
+  "vx": 1,
+  "meta": { "title": { "ar": "طلب جديد", "en": "New order" }, "lang": "ar", "langs": ["ar", "en"] },
+  "glossary": [{ "id": "service", "term": "API", "aka": ["Gateway"], "def": "Application interface" }],
+  "entities": { "api": { "name": "API", "kind": "service" } },
+  "sources": {
+    "handler": { "path": "src/order.js" },
+    "paper": { "cite": { "title": "Order processing", "author": "A. Example", "year": 2024,
+      "section": "3", "url": "https://example.org/paper" } }
+  },
+  "flows": {
+    "order": {
+      "title": "Order",
+      "inputs": [
+        { "id": "quantity", "type": "number", "label": "Quantity", "min": 1, "max": 5, "value": 2 },
+        { "id": "cost", "type": "range", "label": "Cost", "min": 0, "max": 100, "unit": "SAR",
+          "value": 10, "validate": "cost < 80" },
+        { "id": "note", "type": "text", "label": "Note", "value": "ok", "maxLength": 6, "validate": "note != ''",
+          "error": { "ar": "اكتب ملاحظة", "en": "Add a note" } },
+        { "id": "online", "type": "toggle", "label": "Online", "value": true, "validate": "online" },
+        { "id": "size", "type": "select", "label": "Size", "value": 1, "validate": "size != 3",
+          "options": [{ "value": 1, "label": "S" }, { "value": 2, "label": "M" }, { "value": 3, "label": "L" }] },
+        { "id": "zone", "type": "select", "label": "Zone", "value": "a", "validate": "zone != 'e'",
+          "options": [{ "value": "a", "label": "A" }, { "value": "b", "label": "B" },
+            { "value": "c", "label": "C" }, { "value": "d", "label": "D" }, { "value": "e", "label": "E" }] },
+        { "id": "prices", "type": "list", "label": "Prices", "value": [10], "maxItems": 2, "help": "Up to two prices" }
+      ],
+      "scenarios": [{ "id": "new", "title": "New", "steps": [{ "id": "read", "label": "Read", "at": "api" }] }]
+    }
+  },
+  "views": [
+    {
+      "id": "article", "title": "Notes", "type": "notes",
+      "blocks": [
+        { "ar": "API Gateway يستقبل الطلب.", "en": "The gateway receives an order." },
+        { "t": "h", "text": { "ar": "خدمة `API`", "en": "The `API` service" } },
+        { "t": "p", "text": "<img src=x onerror=alert(1)> </script> [blocked](javascript:bad) \u202e" },
+        { "t": "p", "text": "[Graph](#view:map) [Page](https://example.org/orders) [Item](#entity:api) [Source](#src:handler:12) [Pick](#scenario:order/new) [Step](#step:order/new/read) `Gateway`" },
+        { "t": "list", "ordered": true, "items": ["**Receive**", "*Send*"] },
+        { "t": "callout", "tone": "analogy", "title": "Queue", "text": "Like a line", "limits": "Messages can expire." },
+        { "t": "callout", "tone": "conflict", "text": "Compare", "refs": ["handler:12", "paper"] },
+        { "t": "kv", "rows": [["price", "10 SAR"]] },
+        { "t": "table", "head": ["Item", "Quantity"], "rows": [["Book", "2"]] },
+        { "t": "code", "ref": "handler:12" },
+        { "t": "code", "code": "const total = 3;", "lang": "javascript", "highlight": [1] },
+        { "t": "code", "code": "const total = 3;", "lang": "unknown" },
+        { "t": "code", "code": "if ready then return true", "lang": "pseudo" },
+        { "t": "code", "ref": "paper" },
+        { "t": "json", "title": "Body", "value": { "order": { "id": 17, "msg": "تم إنشاء order_123 بنجاح" } },
+          "marks": { "order.id": "added" } },
+        { "t": "json", "format": "text", "value": "first\nsecond" },
+        { "t": "json", "format": "table", "value": [{ "id": 1 }, { "id": 2, "cost": 10 }] },
+        { "t": "json", "format": "tokens", "value": ["مرحبا", "world", "!"] },
+        { "t": "json", "format": "vector", "value": [1, -2, 3] },
+        { "t": "json", "format": "matrix", "value": { "rows": ["item"], "cols": ["a", "b"], "values": [[5, 2]] } },
+        { "t": "diff", "before": { "qty": "2" }, "after": { "qty": 2 } },
+        { "t": "log", "basis": "illustrative", "lines": ["Order placed", { "text": "a\u202eb\u200bc", "level": "warn", "highlight": true }] },
+        { "t": "trace", "basis": "illustrative", "error": "No stock", "frames": [{ "fn": "order", "ours": true, "at": "order.js:12", "ref": "handler:12" }] },
+        { "t": "steps", "items": ["Add a book", "Pay"] },
+        { "t": "proscons", "pros": ["Simple"], "cons": ["Slow"] },
+        { "t": "cards", "items": [{ "title": "Service", "text": "Handles orders", "kind": "service", "status": "inferred", "link": "#entity:api" }] },
+        { "t": "hypotheses", "items": [{ "claim": "No stock", "state": "suspected", "for": ["Empty inventory"], "against": ["One shipment"], "refs": "handler" }] },
+        { "t": "quiz", "q": "How many?", "options": ["One", "Two"], "answer": 1, "why": "The quantity is 2." },
+        { "t": "formula", "tex": "2x", "text": "Twice the cost", "mml": { "tag": "math", "children": [{ "tag": "mn", "children": [{ "text": "2" }] }, { "tag": "mi", "children": [{ "text": "x" }] }] } },
+        { "t": "formula", "tex": "\\unknown" },
+        { "t": "figure", "view": "map" }
+      ]
+    },
+    { "id": "map", "title": "Order API", "type": "graph", "nodes": ["api"], "flow": "order", "hidden": true },
+    { "id": "patch", "title": "Changes", "type": "changes", "git": { "mode": "working" } }
+  ],
+  "rendered": {
+    "docId": "components", "generator": "visual-explain 0.1.0", "created": "2026-12-18T00:00:00Z",
+    "externalLinks": true,
+    "repo": { "branch": "main", "commit": "1234567890abcdef1234567890abcdef12345678", "dirty": false },
+    "sources": {
+      "handler": { "origin": "disk", "lines": [{ "n": 11, "s": "// عدد الطلبات" },
+        { "n": 12, "s": "const n = 2;" }, { "n": 24, "s": "return n;" }],
+        "startLine": 11, "endLine": 24, "totalLines": 60, "truncated": true,
+        "excerptSha256": "0000000000000000000000000000000000000000000000000000000000000000", "checked": false }
+    },
+    "diffs": {
+      "patch": { "mode": "working", "scope": { "changed": 2, "shown": 1 },
+        "files": [{ "path": "src/order.js", "status": "modified", "hunks": [
+          { "header": "@@ -12 +12 @@", "lines": [{ "t": "-", "old": 12, "s": "const n = 1;" },
+            { "t": "+", "new": 12, "s": "const n = 2;" }] }
+        ] }] }
+    }
+  }
+}

@@ -10,13 +10,13 @@
       "bytes": 37434
     },
     "vx.css": {
-      "sha256": "2f7ac6b7e39d70b1684fc23ea5c6d00a61b391e4243ccdf2ab9b7b48aeabb560",
-      "bytes": 14370
+      "sha256": "ff4e65fd0d5bd98cfa3f3da3a750b8aea9a02cfc489da08bb53fb1be7e30d6f5",
+      "bytes": 26099
     },
     "vendor.js": {
       "sha256": "82335f78710c7f639d755f28be6cf92c043fb6d44fdb31241149f60f7dda37ba",
       "bytes": 99605
     }
   },
-  "inputsHash": "3ab3d9fa5233c9939285535f29a9a5392bc9dbc4f4f3d8bb8e7790abbd37ee4a"
+  "inputsHash": "0cf1173db3ace849036584b85e1d60a45af9616f51021a8aac530baf31e58c0b"
 }
