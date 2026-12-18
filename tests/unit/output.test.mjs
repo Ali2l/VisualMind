@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { escapeJsonForHtml } from '../../scripts/lib/inline.mjs';
+import {
+  libraryRoot, newWorkdir, readEmbeddedDoc, saveHtml, slugify, targetPath, validateName
+} from '../../scripts/lib/output.mjs';
+
+function fixture(t) {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'vx-output-')));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return { tmpdir: dir, root: join(dir, 'library'), project: 'demo',
+    subject: 'path', date: '2026-01-10', docId: 'one' };
+}
+
+function document(docId, title) {
+  const json = escapeJsonForHtml(JSON.stringify({ rendered: { docId }, title }));
+  return '<head><meta name="generator" content="visual-explain"></head>' +
+    '<script type="application/json" id="vx-doc">' + json + '</script>';
+}
+
+test('validates path components and derives names and the library root in priority order', t => {
+  const options = fixture(t);
+  for (const name of ['', '.', 'a/b', 'a\\b', '-flag', 'x'.repeat(81)]) {
+    assert.throws(() => validateName(name), { code: 'E058' });
+  }
+  assert.equal(validateName('شرح 2.1'), 'شرح 2.1');
+  assert.equal(slugify('A Simple Demo!'), 'a-simple-demo');
+  assert.match(slugify('شرح'), /^explain-[a-f0-9]{6}$/);
+  const homedir = options.tmpdir;
+  const config = { home: join(homedir, 'configured') };
+  const env = { VISUAL_EXPLAIN_HOME: join(homedir, 'env') };
+  assert.equal(libraryRoot({ homedir, env: {} }), join(homedir, 'VisualExplain'));
+  assert.equal(libraryRoot({ homedir, env: {}, config }), config.home);
+  assert.equal(libraryRoot({ homedir, env, config }), env.VISUAL_EXPLAIN_HOME);
+  assert.equal(libraryRoot({ homedir, env, config, out: options.root }), options.root);
+  assert.equal(targetPath(options), join(options.root, 'demo/2026-01-10-path.html'));
+});
+
+test('only a generator marker and matching docId permit replacement, including at a suffix', t => {
+  const options = fixture(t);
+  const base = targetPath(options);
+  mkdirSync(join(options.root, options.project), { recursive: true });
+  const other = document('one', 'keep').replace('visual-explain', 'other');
+  writeFileSync(base, other);
+  const first = saveHtml({ ...options, html: document('one', 'before') });
+  assert.equal(first.path, base.replace('.html', '-2.html'));
+  const edited = document('one', '</script> and more');
+  const second = saveHtml({ ...options, html: edited });
+  assert.equal(second.path, first.path);
+  assert.equal(second.saved, 'library');
+  const third = saveHtml({ ...options, docId: 'two', html: document('two', 'next') });
+  assert.equal(third.path, base.replace('.html', '-3.html'));
+  assert.equal(readFileSync(base, 'utf8'), other);
+  assert.deepEqual(JSON.parse(readEmbeddedDoc(readFileSync(first.path, 'utf8'))),
+    { rendered: { docId: 'one' }, title: '</script> and more' });
+  assert.equal(readEmbeddedDoc('<script>other()</script>'), null);
+});
+
+test('unwritable library falls back to temp, while work trees and linked projects fail closed', t => {
+  const options = fixture(t);
+  const html = document('one', 'test');
+  // An ordinary file blocks directory creation even under a privileged test user.
+  writeFileSync(options.root, 'keep');
+  const saved = saveHtml({ ...options, html });
+  assert.equal(saved.saved, 'temp');
+  assert.equal(saved.path, join(options.tmpdir, 'visual-explain/demo/2026-01-10-path.html'));
+  assert.equal(readFileSync(saved.path, 'utf8'), html);
+  const repo = join(options.tmpdir, 'repo');
+  mkdirSync(join(repo, '.git'), { recursive: true });
+  assert.throws(() => saveHtml({ ...options, html, root: join(repo, 'out') }), { code: 'E058' });
+  assert.throws(() => newWorkdir('test', { tmpdir: repo }), { code: 'E058' });
+  const custom = saveHtml({ ...options, html, out: join(repo, 'specific.html') });
+  assert.equal(custom.saved, 'custom');
+  const root = join(options.tmpdir, 'second');
+  mkdirSync(root);
+  symlinkSync(options.tmpdir, join(root, 'demo'));
+  assert.throws(() => saveHtml({ ...options, html, root }), { code: 'E058' });
+});

@@ -18,7 +18,7 @@ const beforeExpression = new Set([
 const control = new Set(['if', 'while', 'for', 'with', 'switch', 'catch']);
 
 // Keep offsets into the original text. Only the module declarations need rewriting.
-function scan(source, fail) {
+export function scan(source, fail) {
   let i = 0;
 
   function literal(quote, token) {

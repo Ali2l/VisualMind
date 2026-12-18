@@ -1,0 +1,167 @@
+import { createHash, randomUUID } from 'node:crypto';
+import {
+  lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync
+} from 'node:fs';
+import os from 'node:os';
+import { basename, dirname, join, resolve } from 'node:path';
+import { VxError } from './errors.mjs';
+import { containsPath, inWorkTree } from './paths.mjs';
+
+function unsafeOutput(message) {
+  return new VxError('E058', message, {
+    hint: 'Use a safe file name and an output folder outside Git work trees.'
+  });
+}
+
+export function validateName(s) {
+  if (typeof s !== 'string' || !/^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,79}$/u.test(s)) {
+    throw unsafeOutput('Invalid project or subject name.');
+  }
+  return s;
+}
+
+export function slugify(s) {
+  const slug = s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-').slice(0, 80).replace(/^-|-$/g, '');
+  return slug || 'explain-' + createHash('sha256').update(s).digest('hex').slice(0, 6);
+}
+
+export function libraryRoot({ out, env = process.env, config = {}, homedir = os.homedir() } = {}) {
+  return resolve(out || env.VISUAL_EXPLAIN_HOME || config.home || join(homedir, 'VisualExplain'));
+}
+
+export function readEmbeddedDoc(htmlText) {
+  const script = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
+  for (const [, attrs, body] of htmlText.matchAll(script)) {
+    if (/\sid\s*=\s*(['"])vx-doc\1/i.test(attrs) &&
+        /\stype\s*=\s*(['"])application\/json\1/i.test(attrs)) return body;
+  }
+  return null;
+}
+
+function sameDocument(html, docId) {
+  if (typeof html !== 'string' || typeof docId !== 'string' || !docId) return false;
+  const head = html.split(/<\/head\s*>|<script\b/i, 1)[0].replace(/<!--[\s\S]*?-->/g, '');
+  let generator = false;
+  let id;
+  for (const [tag] of head.matchAll(/<meta\b[^>]*>/gi)) {
+    const name = tag.match(/\sname\s*=\s*(['"])(.*?)\1/i)?.[2];
+    const content = tag.match(/\scontent\s*=\s*(['"])(.*?)\1/i)?.[2];
+    if (name === 'generator' && /^visual-explain(?:[ /]v?[\d.]+)?$/i.test(content)) generator = true;
+    if (name === 'vx-doc-id') id = content;
+  }
+  if (!generator) return false;
+  if (id !== undefined) return id === docId;
+  try {
+    const doc = JSON.parse(readEmbeddedDoc(html));
+    return (doc?.rendered?.docId ?? doc?.docId ?? doc?.meta?.docId) === docId;
+  } catch {
+    return false;
+  }
+}
+
+// null means free. Links, directories and unreadable files occupy their name.
+function existingHtml(file) {
+  const entry = lstatSync(file, { throwIfNoEntry: false });
+  if (!entry) return null;
+  if (!entry.isFile()) return true;
+  try {
+    return readFileSync(file, 'utf8');
+  } catch {
+    return true;
+  }
+}
+
+function available(file, docId, existing = existingHtml) {
+  for (let n = 1; ; n++) {
+    const candidate = n === 1 ? file : file.replace(/\.html$/i, '-' + n + '.html');
+    const present = typeof existing === 'function' ? existing(candidate) : existing.get(candidate);
+    if (present == null || present === false || sameDocument(present, docId)) return candidate;
+  }
+}
+
+/** existing is a path-to-HTML lookup (function or Map), defaulting to disk. */
+export function targetPath({ root, project = 'general', subject, date, docId, existing }) {
+  validateName(project);
+  validateName(subject);
+  const day = date instanceof Date ? date.toISOString().slice(0, 10) : date;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw unsafeOutput('Invalid output date.');
+  const dir = join(root, project);
+  if (lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink()) {
+    throw unsafeOutput('Linked project folder.');
+  }
+  return available(join(dir, day + '-' + subject + '.html'), docId, existing);
+}
+
+export function writeAtomic(file, text) {
+  const temp = join(dirname(file), '.vx-' + randomUUID() + '.tmp');
+  try {
+    writeFileSync(temp, text, { flag: 'wx', mode: 0o600 });
+    renameSync(temp, file);
+  } finally {
+    rmSync(temp, { force: true });
+  }
+}
+
+// Check before creating any directories, including when a parent is a symlink.
+function directory(dir, explicit = false) {
+  let ancestor = resolve(dir);
+  while (!lstatSync(ancestor, { throwIfNoEntry: false })) ancestor = dirname(ancestor);
+  if (!explicit && inWorkTree(realpathSync(ancestor))) throw unsafeOutput('Output inside a Git work tree.');
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const real = realpathSync(dir);
+  if (!explicit && inWorkTree(real)) throw unsafeOutput('Output inside a Git work tree.');
+  return real;
+}
+
+function childDirectory(parent, name, explicit = false) {
+  const dir = join(parent, name);
+  if (lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink()) {
+    throw unsafeOutput('Linked output folder.');
+  }
+  const real = directory(dir, explicit);
+  if (!containsPath(parent, real)) throw unsafeOutput('Output leaves the configured folder.');
+  return real;
+}
+
+function temporaryRoot(tmpdir) {
+  return childDirectory(directory(tmpdir), 'visual-explain');
+}
+
+/** Pass out for an explicit file or directory, root for the configured library. */
+export function saveHtml({ html, out, root, tmpdir = os.tmpdir(), project = 'general',
+  subject, date = new Date(), docId, env, config, homedir }) {
+  function save(dir, saved) {
+    const explicit = saved === 'custom';
+    let path;
+    if (explicit && /\.html$/i.test(dir)) {
+      const parent = directory(dirname(dir), true);
+      path = available(join(parent, basename(dir)), docId);
+    } else {
+      validateName(project);
+      validateName(subject);
+      const parent = directory(dir, explicit);
+      childDirectory(parent, project, explicit);
+      path = targetPath({ root: parent, project, subject, date, docId });
+    }
+    writeAtomic(path, html);
+    const note = saved === 'temp' ? 'The library is not writable. Saved in temporary storage.' : null;
+    return { path, saved, note };
+  }
+
+  if (out) return save(out, 'custom');
+  try {
+    return save(root ?? libraryRoot({ env, config, homedir }), 'library');
+  } catch (error) {
+    if (!['EACCES', 'EPERM', 'EROFS', 'ENOTDIR', 'EEXIST', 'ENOSPC', 'EDQUOT'].includes(error.code)) {
+      throw error;
+    }
+    return save(temporaryRoot(tmpdir), 'temp');
+  }
+}
+
+export function newWorkdir(slug, { tmpdir = os.tmpdir() } = {}) {
+  validateName(slug);
+  const work = childDirectory(temporaryRoot(tmpdir), 'work');
+  return mkdtempSync(join(work, slug + '-'));
+}
