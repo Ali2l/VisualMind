@@ -5,6 +5,8 @@
 // When uncertain, keep hiding. This masks more than strictly needed by design.
 import os from 'node:os';
 import { extname } from 'node:path';
+import { parseExpr } from '../../engine/src/shared/expr.js';
+import { expressions } from '../../engine/src/shared/normalize.js';
 import { isDenied } from './paths.mjs';
 
 const replacement = '«redacted»';
@@ -211,6 +213,12 @@ function resumeValues(state, indent, assignmentLine) {
   state.waiting.length = 0;
 }
 
+// A mask can span a template, e.g. inside a private key or a URL. Keep
+// the slot so restoring the expression cannot expose either side of it.
+function keepSlots(marker, value, slot) {
+  return slot && value.includes(slot) ? marker + slot.repeat(value.split(slot).length - 1) : marker;
+}
+
 function maskAssignments(line, strict, state, hit) {
   const indent = line.match(/^[ \t]*/)[0].length;
   const body = line.trimStart();
@@ -284,7 +292,7 @@ function maskAssignments(line, strict, state, hit) {
       }
     }
   }
-  return line.slice(0, cut) + replacement;
+  return line.slice(0, cut) + keepSlots(replacement, line.slice(cut), state.slot);
 }
 
 function luhn(number) {
@@ -367,13 +375,14 @@ function scanner(options, diffLines) {
     counts.set(kind, (counts.get(kind) ?? 0) + 1);
     options.onHit?.(kind, location, length);
   }
-  function applyRules(text, rules, record, phones = []) {
-    for (const [kind, regex, test, marker = replacement] of rules) {
+  function applyRules(text, rules, record, phones = [], slot) {
+    for (const [kind, regex, test, mask = replacement] of rules) {
       let next = 0;
       let shift = 0;
       text = text.replace(regex, (value, ...args) => {
         if (test && !test(value, ...args)) return value;
         record(kind, value.length);
+        const marker = keepSlots(mask, value, slot);
         if (next < phones.length) {
           // Translate the ordered start/end offsets through this replacement.
           // A boundary inside the match expands out to include its marker.
@@ -386,7 +395,7 @@ function scanner(options, diffLines) {
           shift += marker.length - value.length;
         }
         if (kind === 'private-key' && options.preserveLines) {
-          return value.replace(/[^\r\n]+/g, marker);
+          return value.replace(/[^\r\n]+/g, line => keepSlots(mask, line, slot));
         }
         return marker;
       });
@@ -405,12 +414,12 @@ function scanner(options, diffLines) {
     return result + text.slice(from);
   }
   function clean(text, mode = strict, state = lineState(options.path), record = hit) {
-    text = applyRules(text, containers, record);
+    text = applyRules(text, containers, record, [], state.slot);
     text = text.replace(/([^\r\n]*)(\r\n|[\r\n]|$)/g, (part, line, ending, offset) => {
       // An empty diff row is a blank line. The zero-width match at the end
       // of a nonempty row (including one ending in CR) is not another row.
       if (!part && offset) return '';
-      const masked = maskAssignments(line, mode, state, record);
+      const masked = state.literal ? line : maskAssignments(line, mode, state, record);
       const body = line.trim();
       if (!synthetic && !state.commit && encodedLine.test(body) && /[A-Za-z]/.test(body) && /\d/.test(body)) {
         record('encoded-line');
@@ -418,7 +427,40 @@ function scanner(options, diffLines) {
       }
       return masked + ending;
     });
-    return applyRules(text, patterns, record, synthetic ? [] : phoneBounds(text));
+    return applyRules(text, patterns, record, synthetic ? [] : phoneBounds(text), state.slot);
+  }
+  let literalScanner;
+  function splitTemplates(value, mode) {
+    // Check decoded literals on every branch, including bracketed member keys.
+    // No expression is evaluated, and only the original source slices are emitted.
+    function check(node) {
+      const text = node.type === 'member' ? node.name : node.value;
+      if (typeof text === 'string') {
+        literalScanner ??= synthetic ? scanner({ ...options, basis: 'code-derived' }).clean : clean;
+        literalScanner(text, mode, { literal: true }, () => options.onTemplateHit(location));
+      }
+      for (const arg of node.args ?? []) check(arg);
+    }
+    const outside = [], templates = [];
+    let pos = 0;
+    expressions(value, false, (src, closed, open, end) => {
+      if (!closed) return;
+      const { ast } = parseExpr(src);
+      if (!ast) return;
+      check(ast);
+      outside.push(value.slice(pos, open));
+      templates.push(value.slice(open, end));
+      pos = end;
+    });
+    if (!templates.length) return;
+    outside.push(value.slice(pos));
+    // Use an opaque reference absent from the input. Scan the surrounding
+    // text together so a template cannot interrupt a multi-line credential.
+    const used = new Set(value.match(/\.\d+\./g));
+    let n = 0;
+    while (used.has('.' + n + '.')) n++;
+    const slot = '{{.' + n + '.}}';
+    return { slot, text: outside.join(slot), templates };
   }
   function walk(value, path, mode = strict, key = '', prepared, table = false, privateName = false) {
     location = path;
@@ -431,6 +473,8 @@ function scanner(options, diffLines) {
       return result;
     }
     table ||= options.exemptPaths?.has(path);
+    const parts = options.onTemplateHit && typeof value === 'string' && value.includes('{{')
+      ? splitTemplates(value, mode) : undefined;
     const sensitiveKey = sensitive.test(key);
     privateName ||= sensitiveKey || sensitive.test(options.exemptPaths?.get?.(path) ?? '');
     if ((sensitiveKey && !synthetic && !table) ||
@@ -448,7 +492,13 @@ function scanner(options, diffLines) {
       const state = lineState(options.path);
       state.expression = options.expressions?.has(path);
       state.commit = options.revisions?.has(path) && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(value);
-      const text = prepared ?? clean(value, mode, state);
+      state.slot = parts?.slot;
+      let text = prepared ?? clean(parts?.text ?? value, mode, state);
+      if (parts) {
+        let i = 0;
+        text = text.replaceAll(parts.slot, () => parts.templates[i++]);
+        if (i !== parts.templates.length) options.onTemplateHit(path);
+      }
       if (text === value) return value;
       masked.add(path);
       return sensitiveKey && text.includes(replacement) ? replacement : text;

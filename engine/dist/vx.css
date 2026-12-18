@@ -984,6 +984,11 @@ a.vx-link, button.vx-link {
   margin-block-start: var(--space-12);
 }
 .vx-stage-values .vx-json { padding: var(--space-8); }
+/* After Details rebuilds the step panel, measure a short payload immediately.
+   Replacing the 80em chunk estimate would move the lineage buttons under a tap. */
+:not(.vx-stage-card) > .vx-stage-values .vx-json-chunk:only-child {
+  content-visibility: visible;
+}
 .vx-stage-field {
   padding: var(--space-8);
   margin-block-start: var(--space-8);
