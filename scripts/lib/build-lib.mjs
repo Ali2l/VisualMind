@@ -1,11 +1,13 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { bundle } from './bundle.mjs';
 import { verifyVendor } from './vendor.mjs';
 
 const registry = 'engine/src/generated/registry.js';
 const sandbox = 'engine/src/sandbox/main.js';
+const runtimeRoot = fileURLToPath(new URL('../../', import.meta.url));
 const dagre = 'engine/vendor/dagre/dagre.min.js';
 const prism = 'engine/vendor/prism/prism-custom-17.min.js';
 const temml = 'engine/vendor/temml/Temml-Local.css';
@@ -41,6 +43,8 @@ export function computeInputsHash(rootDir) {
   collect('engine/styles');
 
   const hash = createHash('sha256');
+  // A standalone page source tree may use the Worker shipped with this builder.
+  if (!existsSync(join(rootDir, sandbox))) hash.update(bundle({ entry: sandbox, rootDir: runtimeRoot }).code);
   for (const path of paths.sort()) {
     const data = path === 'package.json' ? Buffer.from(version(rootDir)) : readFileSync(join(rootDir, path));
     // Frame each input so adjacent paths and arbitrary file bytes cannot run together.
@@ -55,8 +59,7 @@ export function isDistFresh(rootDir) {
   try {
     const manifest = JSON.parse(readFileSync(join(dist, 'manifest.json'), 'utf8'));
     if (manifest?.version !== version(rootDir) || manifest.inputsHash !== computeInputsHash(rootDir)) return false;
-    const outputs = ['vx.js', 'vx.css', 'vendor.js'];
-    if (existsSync(join(rootDir, sandbox))) outputs.push('sandbox.js');
+    const outputs = ['vx.js', 'vx.css', 'vendor.js', 'sandbox.js'];
     return outputs.every(name => {
       const { sha256, bytes } = fingerprint(readFileSync(join(dist, name)));
       const expected = manifest.files?.[name];
@@ -147,11 +150,10 @@ export function build(rootDir) {
   const script = entry => bundle({ entry, rootDir, virtual }).code;
   const outputs = {
     'vx.js': script('engine/src/main.js'),
+    'sandbox.js': bundle({ entry: sandbox, rootDir: existsSync(join(rootDir, sandbox)) ? rootDir : runtimeRoot }).code,
     'vx.css': styles(rootDir),
     'vendor.js': vendorCode(rootDir)
   };
-  // Omit sandbox.js and its manifest entry until the Worker entry point exists.
-  if (existsSync(join(rootDir, sandbox))) outputs['sandbox.js'] = script(sandbox);
 
   const dist = join(rootDir, 'engine/dist');
   const manifest = { version: version(rootDir), files: {}, inputsHash: computeInputsHash(rootDir) };
