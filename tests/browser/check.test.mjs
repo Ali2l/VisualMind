@@ -1,6 +1,8 @@
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runCheck } from '../../scripts/lib/check.mjs';
+import { render } from '../../scripts/lib/render.mjs';
 
 function failure(name, type) {
   return {
@@ -15,6 +17,23 @@ function failure(name, type) {
 }
 
 export const tests = [
+  {
+    name: 'check passes on the rendered booking flow and its real shell controls',
+    async run({ repoRoot, assert }) {
+      const dir = mkdtempSync(join(tmpdir(), 'vx-check-'));
+      try {
+        const { html } = await render(join(repoRoot, 'examples/flow-notes.vx.json'), {
+          out: join(dir, 'booking.html')
+        });
+        const report = await runCheck(html);
+        assert.equal(report.status, 'passed', JSON.stringify(report));
+        assert.equal(report.reason, null);
+        assert.deepEqual(report.findings, []);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  },
   {
     name: 'check exercises a healthy flow on desktop and mobile and saves one PNG per language',
     async run({ fixture, assert, outDir }) {

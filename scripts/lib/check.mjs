@@ -151,8 +151,7 @@ async function exercise(view) {
   function issue(type, note, ids = []) {
     if (findings.length < 128) findings.push({ type, view, ids, note });
   }
-  function snapshot() {
-    const state = vx.state();
+  function snapshot(state = vx.state()) {
     if (state.view !== view || (state.count != null &&
         (!Number.isInteger(state.count) || state.count < 0 || state.count > 5000 ||
          !Number.isInteger(state.position) || state.position < -1 || state.position >= state.count))) {
@@ -296,25 +295,73 @@ async function exercise(view) {
     }
   }
   async function controls() {
-    const visible = el => el.getClientRects().length && getComputedStyle(el).visibility === 'visible' &&
-      !el.matches(':disabled, [aria-disabled="true"]') && !el.closest('[inert]');
-    const actions = () => [...document.querySelectorAll('[data-vx-action]')].filter(visible);
+    const enabled = el => el.getClientRects().length && getComputedStyle(el).visibility === 'visible' &&
+      !el.matches(':disabled') && !el.closest('[inert], [aria-disabled="true"]');
+    const actions = () => [...document.querySelectorAll('[data-vx-action]')];
+    // Include disabled siblings in the ordinal. Rebuilding the strip or disabling
+    // a neighbour must not redirect a probe to a different control.
     const initial = actions();
-    if (initial.length > 1000) throw new Error('Too many controls');
-    for (const [i, original] of initial.entries()) {
+    const probes = initial.filter(enabled);
+    if (probes.length > 1000) throw new Error('Too many controls');
+    // Previous is initially enabled on a started path. Restart disables it.
+    const previous = el => el.dataset.vxAction === 'prev';
+    probes.sort((a, b) => Number(previous(b)) - Number(previous(a)));
+
+    function live(original) {
+      if (original.isConnected) return original;
+      const { vxAction, vxScenario, vxInput, vxKey } = original.dataset;
+      const same = el => el.localName === original.localName && el.dataset.vxAction === vxAction &&
+        el.dataset.vxScenario === vxScenario && el.dataset.vxInput === vxInput && el.dataset.vxKey === vxKey;
+      const index = initial.filter(same).indexOf(original);
+      return actions().filter(same)[index];
+    }
+
+    // These actions only pause at their current target. Still activate them
+    // and check for errors, even when a paused page should stay unchanged.
+    function pauseOnly(el, state) {
+      const { vxAction, vxScenario } = el.dataset;
+      if (state.playing) return false;
+      if (vxAction === 'scenario') {
+        if (state.flow && vxScenario !== undefined) return vxScenario === state.flow.scenario;
+        return el.getAttribute('aria-pressed') === 'true';
+      }
+      if (vxAction === 'prev' || vxAction === 'restart') {
+        const min = state.flow || state.panes ? -1 : 0;
+        return state.position === min;
+      }
+      return false;
+    }
+
+    // Set the native value before observing the application's response. A
+    // synthetic click alone cannot pick an option or drag the scrubber.
+    function prepare(el) {
+      if (el.matches('select')) {
+        const option = [...el.options].find(item => item.value !== el.value &&
+          !item.matches(':disabled') && !item.closest('[hidden]'));
+        if (!option) return false;
+        el.selectedIndex = option.index;
+      } else if (el.matches('input[type="range"]')) {
+        const value = el.value;
+        el.value = el.max || '100';
+        if (el.value === value) el.value = el.min || '0';
+        if (el.value === value) return false;
+      }
+      return true;
+    }
+
+    for (const original of probes) {
       if (vx.state().view !== view) {
         vx.go(view);
         await vx.settled();
       }
-      const name = original.dataset.vxAction;
-      const index = initial.slice(0, i).filter(el => el.dataset.vxAction === name).length;
-      const el = actions().filter(item => item.dataset.vxAction === name)[index];
-      if (!el) {
-        issue('dead-control', 'Action disappeared before activation.', [name]);
-        continue;
-      }
-      const before = snapshot();
+      const el = live(original);
+      if (!el || !enabled(el)) continue;
+      const name = el.dataset.vxAction;
+      const state = vx.state();
+      const expectChange = !pauseOnly(el, state);
+      const before = snapshot(state);
       const errors = vx.errors.length;
+      if (!prepare(el)) continue;
       let changed = false;
       let failed = false;
       const failure = () => { failed = true; };
@@ -323,7 +370,10 @@ async function exercise(view) {
       window.addEventListener('error', failure, true);
       window.addEventListener('unhandledrejection', failure);
       try {
-        if (el.click) el.click();
+        if (el.matches('select, input[type="range"]')) {
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+        } else if (el.click) el.click();
         else el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
         await vx.settled();
       } catch {
@@ -333,7 +383,8 @@ async function exercise(view) {
         window.removeEventListener('error', failure, true);
         window.removeEventListener('unhandledrejection', failure);
       }
-      if (failed || vx.errors.length !== errors || (!changed && vx.state().view === view && snapshot() === before)) {
+      if (failed || vx.errors.length !== errors ||
+          (expectChange && !changed && vx.state().view === view && snapshot() === before)) {
         issue('dead-control', 'Action failed or had no effect.', [name]);
       }
     }
@@ -495,7 +546,7 @@ async function visit(browser, file, viewport, options, report, signal) {
 
 function shotViewport({ size, mobile = false }) {
   if (size === undefined) return mobile ? phone : desktop;
-  const match = /^(\d+)x(\d+)$/i.test(size);
+  const match = /^(\d+)x(\d+)$/i.exec(size);
   const width = Number(match?.[1]);
   const height = Number(match?.[2]);
   if (!width || !height || width > 8192 || height > 8192 || width * height > 16000000) {

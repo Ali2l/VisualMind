@@ -88,6 +88,16 @@ test('check reports a sandbox skip without launching a browser or creating scree
   assert.equal(existsSync(shots), false);
 });
 
+test('shot accepts --size 1440x900 before the sandbox check', t => {
+  const { cwd, json } = fixture(t);
+  const html = put(join(cwd, 'page.html'), page('one'));
+  const out = join(cwd, 'a.png');
+  const result = json(2, 'shot', html, '--out', out, '--size', '1440x900');
+  assert.equal(result.status, 'skipped');
+  assert.equal(result.reason, 'sandboxed');
+  assert.equal(existsSync(out), false);
+});
+
 test('new creates a private directory, prints the proposed spec and rejects unsafe names', t => {
   const { temp, cli, json } = fixture(t);
   const [dir, spec] = cli(0, 'new', 'sample', '--project=Demo').stdout.trim().split('\n');
