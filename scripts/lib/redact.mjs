@@ -336,7 +336,7 @@ function phoneBounds(text) {
   if (!text.includes('+')) return bounds;
   for (const { 0: value, index } of text.matchAll(phone)) {
     const digits = value.replace(/\D/g, '').length;
-    if (digits >= 8 && digits <= 15) bounds.push(index, index + value.length);
+    if (digits >= 8) bounds.push(index, index + value.length);
   }
   return bounds;
 }

@@ -1,15 +1,24 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
-  appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync
+  appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync
 } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { devNull, homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { promisify } from 'node:util';
 import { deflateSync } from 'node:zlib';
 import {
   diffFiles, listChanges, localConfigRisks, repoFacts, validatePathspec, validateRev
 } from '../../scripts/lib/git.mjs';
+import { makeFixtureRepo } from '../fixtures/make-fixture-repo.mjs';
+
+function temporary(t) {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'vx-git-')));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
 
 function digest(bytes) {
   return createHash('sha1').update(bytes).digest();
@@ -18,8 +27,8 @@ function digest(bytes) {
 // Write a small loose-object store and v2 index directly. No state-changing Git
 // commands, user identity, system templates or hooks are involved in setup.
 function repository(t, rootSignature = '') {
-  const root = mkdtempSync(join(tmpdir(), 'vx-git-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const dir = temporary(t);
+  const root = join(dir, 'repo');
   const git = join(root, '.git');
   mkdirSync(join(git, 'refs/heads'), { recursive: true });
   writeFileSync(join(git, 'HEAD'), 'ref: refs/heads/main\n');
@@ -66,7 +75,7 @@ function repository(t, rootSignature = '') {
   mkdirSync(join(git, 'info'));
   writeFileSync(join(git, 'info/exclude'), 'ignored\n');
   writeFileSync(join(root, 'ignored'), 'hidden\n');
-  return { root, base, head, homedir: join(root, 'fake-home') };
+  return { root, base, head, homedir: join(dir, 'fake-home') };
 }
 
 function snapshot(root) {
@@ -130,12 +139,88 @@ test('risky local config needs an explicit override and leaves all bytes intact'
   assert.deepEqual(snapshot(root), before);
 });
 
-test('worktree configuration and its fsmonitor are both detected before reading changes', async t => {
-  const { root, homedir } = repository(t);
-  appendFileSync(join(root, '.git/config'), '[extensions]\nworktreeConfig = true\n');
-  writeFileSync(join(root, '.git/config.worktree'), '[core]\nfsmonitor = false\n');
-  assert.deepEqual(await localConfigRisks(root), ['extensions.worktreeconfig', 'core.fsmonitor']);
-  await assert.rejects(listChanges(root, { homedir }), { code: 'E062' });
+async function worktrees(t) {
+  const dir = temporary(t);
+  const main = join(dir, 'main');
+  const linked = join(dir, 'linked');
+  mkdirSync(main);
+  const env = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot,
+    GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: '1' };
+  const git = (cwd, ...args) => promisify(execFile)('git', [
+    '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgSign=false', ...args
+  ], { cwd, env });
+  await git(main, 'init', '--template=', '-b', 'main');
+  writeFileSync(join(main, 'item'), 'initial\n');
+  await git(main, 'add', 'item');
+  await git(main, 'commit', '-m', 'initial');
+  await git(main, 'worktree', 'add', '-b', 'linked', linked);
+  return { main, linked, git };
+}
+
+test('Git reads both main and linked worktrees without the worktree config extension', async t => {
+  const { main, linked } = await worktrees(t);
+  for (const [branch, root] of [['main', main], ['linked', linked]]) {
+    appendFileSync(join(root, 'item'), branch + '\n');
+    const facts = await repoFacts(root);
+    assert.equal(facts.branch, branch);
+    assert.equal(facts.toplevel, root);
+    assert.deepEqual((await listChanges(root)).map(file => file.path), ['item']);
+    assert.equal((await diffFiles(root))[0].hunks[0].lines.at(-1).s, branch);
+  }
+});
+
+test('enabled worktree config detects and refuses a linked worktree fsmonitor', async t => {
+  const { main, linked, git } = await worktrees(t);
+  await git(main, 'config', '--local', 'extensions.worktreeConfig', 'TRUE');
+  await git(linked, 'config', '--worktree', 'core.fsmonitor', 'false');
+  assert.deepEqual(await localConfigRisks(main), ['extensions.worktreeconfig']);
+  assert.deepEqual(await localConfigRisks(linked), ['extensions.worktreeconfig', 'core.fsmonitor']);
+  await assert.rejects(listChanges(linked), { code: 'E062' });
+  await git(main, 'config', '--local', 'extensions.worktreeConfig', 'false');
+  assert.deepEqual(await localConfigRisks(linked), ['extensions.worktreeconfig']);
+});
+
+test('Git failures identify the subcommand and limit and sanitize the first diagnostic', async t => {
+  const root = temporary(t);
+  const prefix = 'Check the repository and narrow the requested paths or revision range. git config: ';
+  for (const tail of ['absent', 'x'.repeat(215)]) {
+    const missing = root + '/missing' + homedir() + '/' + tail;
+    writeFileSync(join(root, '.git'), 'gitdir: ' + missing + '\nprivate second line\n');
+    await assert.rejects(repoFacts(root), {
+      code: 'E_GIT', hint: prefix + ('fatal: not a git repository: <root>/missing~/' + tail).slice(0, 200)
+    });
+  }
+  const broken = repository(t);
+  appendFileSync(join(broken.root, '.git/config'), 'bare = private-config-value\n');
+  await assert.rejects(repoFacts(broken.root), error => {
+    assert.equal(error.code, 'E_GIT');
+    assert.doesNotMatch(error.hint, /private-config-value/);
+    return true;
+  });
+});
+
+test('fixture history is deterministic and exposes the intended paths in all five modes', async t => {
+  const dir = temporary(t);
+  const { root, commits, branches } = await makeFixtureRepo(join(dir, 'orders'));
+  const other = await makeFixtureRepo(join(dir, 'clean'), { withUncommitted: false });
+  assert.equal(commits.length, 4);
+  assert.deepEqual(commits, other.commits);
+  assert.deepEqual(branches, { main: commits[2].id, 'feature/idempotency': commits[3].id });
+  assert.deepEqual(await listChanges(other.root), []);
+  async function paths(mode, options) {
+    return (await listChanges(root, { mode, ...options })).map(file => file.path);
+  }
+  assert.deepEqual(await paths('working'), ['src/auth.js', 'src/server.js', 'test/auth.test.js']);
+  assert.deepEqual(await paths('staged'), ['src/auth.js']);
+  assert.deepEqual(await paths('unstaged'), ['src/server.js']);
+  assert.deepEqual(await paths('commit'), ['src/orders.js', 'test/orders.test.js']);
+  assert.deepEqual(await paths('commit', { head: commits[1].id }),
+    ['src/payments.js', 'src/worker.js', 'test/orders.test.js']);
+  assert.deepEqual(await paths('range', { base: 'main', head: 'feature/idempotency', mergeBase: true }),
+    ['src/orders.js', 'test/orders.test.js']);
+  const nested = join(root, 'nested');
+  await assert.rejects(makeFixtureRepo(nested), /work tree/);
+  assert.equal(existsSync(nested), false);
 });
 
 test('commit mode refuses signature helpers and never runs one even with trusted config', async t => {
