@@ -137,11 +137,10 @@ test('whole files are masked before a source slice and before both sides of a mi
   assert.ok(receipt.redactions.some(item => item.rule === 'private-key'));
 });
 
-test('a variable named token retains its scenario semantics but a real token fails closed', t => {
-  const { render, fails } = fixture(t);
+function login(error) {
   const doc = notes();
   doc.meta.basis = 'code-derived';
-  doc.entities = { api: { name: 'API' } };
+  doc.entities = { api: { name: 'API' }, client: { name: 'Client' } };
   const steps = [{ at: 'api', label: 'Check' }];
   doc.flows = { login: {
     inputs: [{ id: 'token', type: 'text', label: 'Token', value: 'current' }],
@@ -149,6 +148,16 @@ test('a variable named token retains its scenario semantics but a real token fai
     scenarios: [{ id: 'ok', title: 'Accepted', steps },
       { id: 'renew', title: 'Renew', given: { token: 'expired' }, steps }]
   } };
+  if (error) doc.flows.login.scenarios[1].steps = [
+    { from: 'api', to: 'client', label: 'Refused', data: { error } },
+    { at: 'client', label: 'Refresh', when: "token == 'expired'" }
+  ];
+  return doc;
+}
+
+test('a variable named token retains its scenario semantics but a real token fails closed', t => {
+  const { render, fails } = fixture(t);
+  const doc = login();
   const flow = document(render(doc)).flows.login;
   assert.equal(flow.scenarios[1].given.token, 'expired');
   assert.equal(select(flow, flow.scenarios[1].given).scenarioId, 'renew');
@@ -157,6 +166,36 @@ test('a variable named token retains its scenario semantics but a real token fai
   const error = fails(doc, 'E068');
   assert.match(error.message, /given\.token/);
   assert.ok(!JSON.stringify(error).includes(secret));
+});
+
+const tokenTemplate = "{{ token == 'expired' ? 'token_expired' : 'token_missing' }}";
+
+test('a template comparing token survives verbatim without changing scenario selection', t => {
+  const { render } = fixture(t);
+  const flow = document(render(login(tokenTemplate))).flows.login;
+  const { given, steps } = flow.scenarios[1];
+  assert.equal(steps[0].data.error, tokenTemplate);
+  assert.equal(steps[1].when, "token == 'expired'");
+  assert.equal(select(flow, given).scenarioId, 'renew');
+  assert.equal(select(flow, { token: 'current' }).scenarioId, 'ok');
+});
+
+test('a secret in a template literal fails even on the unused branch', t => {
+  const { fails } = fixture(t);
+  const secret = 'ghp_' + 'test'.repeat(10);
+  const error = fails(login("{{ token == 'expired' ? 'expired }}' : '" + secret + "' }}"), 'E068');
+  assert.match(error.message, /data\.error/);
+  assert.ok(!JSON.stringify(error).includes(secret));
+});
+
+test('a secret outside a template is masked without rewriting the expression', t => {
+  const { render } = fixture(t);
+  const secret = 'ghp_' + 'test'.repeat(10);
+  const receipt = render(login(secret + ' ' + tokenTemplate));
+  const step = document(receipt).flows.login.scenarios[1].steps[0];
+  assert.equal(step.data.error, '«redacted» ' + tokenTemplate);
+  assert.equal(step.marks.error, 'masked');
+  assert.ok(!text(receipt.html).includes(secret));
 });
 
 test('hostile prose stays in the title, heading and inert JSON element', t => {
