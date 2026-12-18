@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { lstatSync, realpathSync } from 'node:fs';
 import { devNull } from 'node:os';
 import { join } from 'node:path';
@@ -113,11 +114,12 @@ async function topLevel(root) {
   return realpathSync(name.replace(/\r?\n$/, ''));
 }
 
-export async function repoFacts(root) {
+/** @param {string} root @param {{trustRepoConfig?: boolean}} [options] */
+export async function repoFacts(root, { trustRepoConfig } = {}) {
   if (!inWorkTree(realpathSync(root))) {
     return { isRepo: false, toplevel: null, branch: null, commit: null, dirty: false };
   }
-  await requireSafeConfig(root, false);
+  await requireSafeConfig(root, trustRepoConfig);
   const toplevel = await topLevel(root);
   const commit = await revision(root, 'HEAD');
   const status = await git(root, ['status', '--porcelain', '--branch', '-z', '--ignore-submodules=dirty']);
@@ -140,7 +142,16 @@ export async function listRepoFiles(root) {
   return splitZero(await git(root, ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--']));
 }
 
-async function diffCommand(root, { mode = 'working', base, head, paths = [], trustRepoConfig, homedir }) {
+async function emptyTree(root) {
+  // Git knows this tree even in a new repository. Never write an object.
+  const format = (await git(root, ['rev-parse', '--show-object-format'])).trim();
+  if (format !== 'sha1' && format !== 'sha256') throw badArgument();
+  return createHash(format).update('tree 0\0').digest('hex');
+}
+
+async function diffCommand(root, { mode = 'working', base, head, mergeBase = false,
+  paths = [], trustRepoConfig, homedir }) {
+  if (mergeBase && (mode !== 'range' || head === undefined)) throw badArgument();
   if (base !== undefined) validateRev(base);
   if (head !== undefined) validateRev(head);
   if (!Array.isArray(paths)) throw badArgument();
@@ -155,16 +166,26 @@ async function diffCommand(root, { mode = 'working', base, head, paths = [], tru
   }
   const args = mode === 'commit' ? ['diff-tree', '-r', '--root', '--no-commit-id'] : ['diff'];
   const ids = [];
-  if (mode === 'staged') args.push('--cached');
-  else if (mode === 'range') {
-    ids.push(await resolveRev(real, base));
-    if (head !== undefined) ids.push(await resolveRev(real, head));
+  if (mode === 'working') {
+    ids.push(await revision(real, 'HEAD') ?? await emptyTree(real));
+  } else if (mode === 'staged') {
+    // With no explicit commit, --cached uses HEAD or the empty tree on an unborn branch.
+    args.push('--cached');
+  } else if (mode === 'range') {
+    const left = await resolveRev(real, base);
+    const right = head === undefined ? null : await resolveRev(real, head);
+    if (mergeBase) {
+      const common = await git(real, ['merge-base', left, right], [1]);
+      if (!common) throw badArgument();
+      ids.push(validateRev(common.trim()));
+    } else ids.push(left);
+    if (right) ids.push(right);
   } else if (mode === 'commit') {
     const commit = await resolveRev(real, head ?? base ?? 'HEAD');
     const parent = await revision(real, commit + '^1');
     if (parent) ids.push(parent);
     ids.push(commit);
-  } else if (mode !== 'working') throw badArgument();
+  } else if (mode !== 'unstaged') throw badArgument();
   args.push('--no-ext-diff', '--no-textconv', '--no-color', '--submodule=short', '--find-renames',
     '--ignore-submodules=dirty', '--raw', '--numstat', '-z');
   return { real, args, ids, paths, mode };
@@ -300,7 +321,9 @@ async function changes(root, options, budget) {
   if (mode === 'working') {
     const others = await git(real, ['ls-files', '-z', '--others', '--exclude-standard', '--', ...paths]);
     for (const path of splitZero(others)) {
-      output.push(await untrackedFile(real, path, budget, options.homedir));
+      const file = await untrackedFile(real, path, budget, options.homedir);
+      file.untracked = true;
+      output.push(file);
     }
   }
   return output;

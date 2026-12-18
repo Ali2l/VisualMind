@@ -86,7 +86,7 @@ test('Git rejects option injection, revision syntax and unsafe pathspecs', () =>
   }
 });
 
-test('four read-only modes, literal rename paths, untracked additions and hunk caps', async t => {
+test('five read-only modes, literal rename paths, untracked additions and hunk caps', async t => {
   const { root, base, head, homedir } = repository(t);
   const before = snapshot(root);
   const facts = await repoFacts(root);
@@ -101,15 +101,20 @@ test('four read-only modes, literal rename paths, untracked additions and hunk c
   }
   const staged = await listChanges(root, { mode: 'staged', homedir });
   assert.deepEqual(staged.map(file => file.path), ['staged']);
+  const unstaged = await listChanges(root, { mode: 'unstaged', homedir });
+  assert.deepEqual(unstaged.map(file => file.path), ['work']);
+  await assert.rejects(listChanges(root, { mode: 'range', base, mergeBase: true, homedir }), { code: 'E064' });
   const options = { mode: 'working', homedir };
   const files = await listChanges(root, options);
-  assert.deepEqual(files.map(file => [file.path, file.added]), [['work', 2], ['extra', 1]]);
-  const [work, extra] = await diffFiles(root, options, { maxLinesPerFile: 2 });
+  assert.deepEqual(files.map(file => [file.path, file.added]), [['staged', 1], ['work', 2], ['extra', 1]]);
+  assert.deepEqual(files.filter(file => file.untracked).map(file => file.path), ['extra']);
+  const [cached, work, extra] = await diffFiles(root, options, { maxLinesPerFile: 2 });
+  assert.equal(cached.hunks[0].lines[0].s, 'cached');
   assert.equal(work.truncated, true);
   assert.deepEqual(work.hunks[0].lines, [
     { t: ' ', old: 1, new: 1, s: 'first' }, { t: '+', new: 2, s: 'second' }
   ]);
-  assert.equal(extra.status, 'added');
+  assert.equal(extra.untracked, true);
   assert.deepEqual(extra.hunks[0].lines, [{ t: '+', new: 1, s: 'added' }]);
   assert.deepEqual(snapshot(root), before);
 });
@@ -121,7 +126,7 @@ test('risky local config needs an explicit override and leaves all bytes intact'
   assert.deepEqual(await localConfigRisks(root), ['core.fsmonitor']);
   await assert.rejects(listChanges(root, { homedir }), { code: 'E062' });
   await assert.rejects(diffFiles(root, { homedir }), { code: 'E062' });
-  assert.equal((await diffFiles(root, { homedir, trustRepoConfig: true })).length, 2);
+  assert.equal((await diffFiles(root, { homedir, trustRepoConfig: true })).length, 3);
   assert.deepEqual(snapshot(root), before);
 });
 
