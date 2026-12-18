@@ -1,15 +1,17 @@
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from './args.mjs';
+import { examples, fmt, i18n, outline, validateSpec } from './author.mjs';
 import { runCheck, runShot } from './check.mjs';
 import { loadConfig, setConfig } from './config.mjs';
 import { doctor } from './doctor.mjs';
 import { UsageError, VxError } from './errors.mjs';
 import { listChanges, repoFacts } from './git.mjs';
-import { extract, index, keep } from './library.mjs';
+import { evidence, extract, index, keep } from './library.mjs';
 import { openInBrowser } from './open.mjs';
 import { newWorkdir, validateName } from './output.mjs';
 import { isDenied, validateRoot } from './paths.mjs';
+import { render } from './render.mjs';
 import { formatRepoMap, repoMap } from './repo-map.mjs';
 
 const common = { json: { type: 'flag' }, help: { type: 'flag' } };
@@ -17,6 +19,10 @@ const root = { type: 'string', label: 'DIR', required: true };
 const number = { type: 'integer', label: 'N' };
 const revision = { type: 'string', label: 'REV' };
 const html = { label: '<html>', min: 1, max: 1 };
+const spec = { label: '<spec>', min: 1, max: 1 };
+const document = { label: '<spec-or-html>', min: 1, max: 1 };
+const flag = { type: 'flag' };
+const language = { type: 'choice', choices: ['ar', 'en'] };
 const browserOptions = { mobile: { type: 'flag' }, timeout: { type: 'integer', label: 'SECONDS' } };
 const id = { type: 'string', label: 'ID' };
 const commands = new Map([
@@ -28,6 +34,38 @@ const commands = new Map([
       const dir = newWorkdir(slug);
       const spec = join(dir, slug + '.vx.json');
       return { data: { dir, spec }, lines: [dir, spec] };
+    }
+  }],
+  ['validate', {
+    summary: 'Validate an authoring document without reading its sources.',
+    args: spec, options: { all: flag, strict: flag },
+    handler: options => validateSpec(options._[0], options)
+  }],
+  ['fmt', {
+    summary: 'Format a spec in schema order, or check its formatting.',
+    args: spec, options: { check: flag }, handler: options => fmt(options._[0], options)
+  }],
+  ['i18n', {
+    summary: 'Extract missing translations or merge a numbered translation file.',
+    args: { label: 'extract <spec> | merge <spec> <file>', min: 2, max: 3 },
+    options: { to: { ...language, required: true } }, handler: i18n
+  }],
+  ['render', {
+    summary: 'Render a self-contained explanation page.',
+    args: spec, options: {
+      root: { ...root, required: false }, 'allow-ignored': { type: 'list', label: 'LIST' },
+      'trust-repo-config': flag, 'no-external-links': flag, 'from-resolved': flag,
+      out: { type: 'string', label: 'PATH' }, temp: flag, 'embed-font': flag, strict: flag, check: flag, open: flag
+    },
+    async handler(options) {
+      const data = await render(options._[0], {
+        ...options, config: settings(), allowIgnored: options['allow-ignored'],
+        trustRepoConfig: options['trust-repo-config'], noExternalLinks: options['no-external-links'],
+        fromResolved: options['from-resolved'], embedFont: options['embed-font']
+      });
+      const lines = Object.entries(data).map(([key, value]) =>
+        key + ' ' + (typeof value === 'string' ? displayPath(value) : JSON.stringify(value)));
+      return { data, lines, exit: data.check.status === 'skipped' || options.open ? 2 : 0 };
     }
   }],
   ['check', {
@@ -65,6 +103,14 @@ const commands = new Map([
       const path = keep(file, settings());
       return { data: { path }, lines: [path] };
     }
+  }],
+  ['outline', {
+    summary: 'Print a text digest of a document or one view.',
+    args: document, options: { view: id, lang: language }, handler: options => outline(options._[0], options)
+  }],
+  ['evidence', {
+    summary: 'Check embedded excerpts against the current source files.',
+    args: document, options: { root }, handler: options => evidence(options._[0], options.root)
   }],
   ['index', {
     summary: 'Rebuild the library index.',
@@ -105,6 +151,10 @@ const commands = new Map([
   ['config', {
     summary: 'Read or change settings.',
     args: { label: '[get [KEY] | set KEY VALUE]', min: 0, max: 3 }, handler: config
+  }],
+  ['examples', {
+    summary: 'List examples or print one by name.',
+    args: { label: '[NAME]', min: 0, max: 1 }, handler: options => examples(options._[0])
   }],
   ['help', {
     summary: 'Show all commands or the usage of one command.', args: { label: '[COMMAND]', min: 0, max: 1 },

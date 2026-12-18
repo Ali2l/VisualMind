@@ -5,6 +5,7 @@ import { devNull, homedir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { VxError } from './errors.mjs';
+import { readWorkingFile } from './load.mjs';
 import { inWorkTree, isDenied, validateRoot } from './paths.mjs';
 import { redactText } from './redact.mjs';
 
@@ -194,8 +195,10 @@ async function diffCommand(root, { mode = 'working', base, head, mergeBase = fal
   }
   const args = mode === 'commit' ? ['diff-tree', '-r', '--root', '--no-commit-id'] : ['diff'];
   const ids = [];
+  let workingBase;
   if (mode === 'working') {
-    ids.push(await revision(real, 'HEAD') ?? await emptyTree(real));
+    workingBase = await revision(real, 'HEAD');
+    ids.push(workingBase ?? await emptyTree(real));
   } else if (mode === 'staged') {
     // With no explicit commit, --cached uses HEAD or the empty tree on an unborn branch.
     args.push('--cached');
@@ -216,7 +219,7 @@ async function diffCommand(root, { mode = 'working', base, head, mergeBase = fal
   } else if (mode !== 'unstaged') throw badArgument();
   args.push('--no-ext-diff', '--no-textconv', '--no-color', '--submodule=short', '--find-renames',
     '--ignore-submodules=dirty', '--raw', '--numstat', '-z');
-  return { real, args, ids, paths, mode };
+  return { real, args, ids, paths, mode, workingBase };
 }
 
 // --raw -z and --numstat -z supply literal paths (including tabs and newlines).
@@ -302,22 +305,25 @@ function readPatch(file, patch, budget) {
   }
 }
 
-async function untrackedFile(root, path, budget, homedir) {
+async function untrackedFile(root, path, budget) {
   const file = { path, oldPath: undefined, status: 'added', added: 0, removed: 0, binary: false };
   if (isDenied(path)) return budget ? asDiff(file) : file;
   try {
-    // Load only for untracked content. The source reader uses this module's checkIgnored.
-    const { readExcerpt } = await import('./sources.mjs');
-    const excerpt = await readExcerpt(root, path, {
-      ranges: [[1, Number.MAX_SAFE_INTEGER]], maxLines: budget?.lines ?? 0, homedir
-    });
-    file.added = excerpt.totalLines;
+    const text = (await readWorkingFile(root, path, checkIgnored)).toString();
+    const lines = text.split(/\r\n?|\n/);
+    if (lines.at(-1) === '') lines.pop();
+    file.added = lines.length;
     if (!budget) return file;
     const diff = asDiff(file);
-    if (excerpt.truncated) diff.truncated = true;
     if (file.added) {
       const header = '@@ -0,0 +1,' + file.added + ' @@';
-      readPatch(diff, [header, ...excerpt.lines.map(({ s }) => '+' + s)].join('\n'), budget);
+      if (lines.length > budget.lines) diff.truncated = true;
+      const patch = lines.slice(0, budget.lines).map(s => {
+        if (budget.onFile || s.length <= 1000) return '+' + s;
+        diff.truncated = true;
+        return '+' + s.slice(0, 999).replace(/[\uD800-\uDBFF]$/, '') + '…';
+      });
+      readPatch(diff, [header, ...patch].join('\n'), budget);
     }
     return diff;
   } catch (error) {
@@ -331,7 +337,7 @@ async function untrackedFile(root, path, budget, homedir) {
 }
 
 async function changes(root, options, budget) {
-  const { real, args, ids, paths, mode } = await diffCommand(root, options);
+  const { real, args, ids, paths, mode, workingBase } = await diffCommand(root, options);
   if (budget) args.push('--patch', '--unified=3');
   const result = await git(real, [...args, '--end-of-options', ...ids, '--', ...paths]);
   const { files, patch } = parseChanges(result);
@@ -349,12 +355,56 @@ async function changes(root, options, budget) {
   if (mode === 'working') {
     const others = await git(real, ['ls-files', '-z', '--others', '--exclude-standard', '--', ...paths]);
     for (const path of splitZero(others)) {
-      const file = await untrackedFile(real, path, budget, options.homedir);
+      const file = await untrackedFile(real, path, budget);
       file.untracked = true;
       output.push(file);
     }
   }
+  if (budget?.onFile) {
+    const commit = mode === 'commit';
+    const base = mode === 'working' ? workingBase : mode === 'staged' ? await revision(real, 'HEAD') :
+      commit && ids.length === 1 ? null : ids[0];
+    const head = commit ? ids.at(-1) : ids[1];
+    const oldSide = mode === 'unstaged' ? ':' : base && base + ':';
+    const newSide = mode === 'staged' ? ':' : head && head + ':';
+    // Release both full texts after each file. Only the sanitized hunks leave this call.
+    for (const [index, file] of output.entries()) {
+      const sides = {};
+      if (file.hunks?.length && !file.withheld && !file.skipped) {
+        if (file.status !== 'added' && oldSide) {
+          sides.old = await blob(real, oldSide, file.oldPath ?? file.path);
+        }
+        if (file.status !== 'deleted') {
+          if (newSide) sides.new = await blob(real, newSide, file.path);
+          else {
+            try {
+              sides.new = (await readWorkingFile(real, file.path, checkIgnored)).toString();
+            } catch (error) {
+              if (!['E052', 'E055', 'E056'].includes(error.code)) throw error;
+              if (error.code !== 'E055') {
+                file.skipped = error.code;
+                file.withheld = true;
+                delete file.hunks;
+              }
+            }
+          }
+        }
+      }
+      output[index] = budget.onFile(file, sides, index);
+    }
+    const changed = paths.length ? (await listChanges(real, { ...options, paths: [] })).length : output.length;
+    const diff = { mode, scope: { changed, shown: output.length }, files: output };
+    if (base) diff.base = base;
+    if (head) diff.head = head;
+    return diff;
+  }
   return output;
+}
+
+async function blob(root, side, path) {
+  if (isDenied(path)) return null;
+  return git(root, ['show', '--no-ext-diff', '--no-textconv', '--end-of-options', side + path, '--'],
+    [128, 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER']);
 }
 
 export function listChanges(root, options = {}) {
@@ -363,4 +413,9 @@ export function listChanges(root, options = {}) {
 
 export function diffFiles(root, options = {}, { maxLinesPerFile = 2000, maxTotalBytes = 600000 } = {}) {
   return changes(root, options, { lines: maxLinesPerFile, bytes: maxTotalBytes });
+}
+
+/** @param {string} root @param {object} options @param {Function} onFile */
+export function readDiff(root, options, onFile) {
+  return changes(root, options, { lines: 2000, bytes: 600000, onFile });
 }

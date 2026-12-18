@@ -182,7 +182,7 @@ function temporaryDirectory(tmpdir, forWork = false) {
 }
 
 /** Pass out for an explicit file or directory, root for the configured library. */
-export function saveHtml({ html, out, root, tmpdir = os.tmpdir(), project = 'general',
+export function saveHtml({ html, out, root, temp = false, tmpdir = os.tmpdir(), project = 'general',
   subject, date = new Date(), docId, env, config, homedir, beforePublish }) {
   function save(dir, saved, note = null) {
     const explicit = saved === 'custom';
@@ -202,6 +202,7 @@ export function saveHtml({ html, out, root, tmpdir = os.tmpdir(), project = 'gen
   }
 
   if (out) return save(out, 'custom');
+  if (temp) return save(temporaryDirectory(tmpdir).dir, 'temp');
   try {
     return save(root ?? libraryRoot({ env, config, homedir }), 'library');
   } catch (error) {
