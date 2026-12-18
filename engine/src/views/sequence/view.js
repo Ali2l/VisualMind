@@ -35,7 +35,7 @@ export function evidence(item, ctx, always = false) {
 
 // Keep native scroll offsets for sticky headers, focus and virtual windows.
 // A one-finger drag pans the stage, a pinch magnifies around its midpoint.
-function touchScroll(el, actions) {
+function touchScroll(el, actions, onZoom) {
   const touches = new Map();
   let scale = 1, dragging = false;
   function point() {
@@ -62,6 +62,7 @@ function touchScroll(el, actions) {
       { x: prev.x - rect.left, y: prev.y - rect.top }, factor);
     scale = t.k;
     el.style.setProperty('--vx-magnification', scale);
+    onZoom(scale);
     el.scrollTo(-t.x + prev.x - next.x, -t.y + prev.y - next.y);
   }
   function up(e) { touches.delete(e.pointerId); }
@@ -72,7 +73,7 @@ function touchScroll(el, actions) {
     }, true)];
   return {
     get scale() { return scale; },
-    fit() { scale = 1; el.style.removeProperty('--vx-magnification'); el.scrollTo(0, 0); },
+    fit() { scale = 1; el.style.removeProperty('--vx-magnification'); el.scrollTo(0, 0); onZoom(scale); },
     destroy() { for (const remove of off) remove(); touches.clear(); }
   };
 }
@@ -87,7 +88,21 @@ export function createStage(host, cursor) {
   const root = h('section', { class: 'vx-flow-view vx-' + def.type, dataset: { vxView: def.id },
     'aria-label': host.tx(def.title).s }, tools, scroll);
   const scope = {};
-  const touch = touchScroll(scroll, host.actions);
+  // Sequence lanes have a fixed readable width. Only a touch magnification
+  // has a zoom transform to reset, so offer Fit just while magnified.
+  let reset;
+  const touch = touchScroll(scroll, host.actions, scale => {
+    if (def.type !== 'sequence' || host.mode === 'figure' || Boolean(reset) === (scale > 1)) return;
+    if (scale > 1) {
+      reset = h('button', { type: 'button', dataset: { vxAction: 'fit' },
+        'aria-label': host.t('tool.fit'), onclick() { host.actions.pause?.(); touch.fit(); } }, icon('fit'));
+      tools.append(reset);
+    } else {
+      reset.remove();
+      reset = null;
+    }
+    rove();
+  });
   let stopRoving, preview, selection, focus = [], clearAt, remembered, owner, chip;
   let controlsChanged = false;
   let neighbors = () => [];
@@ -232,7 +247,7 @@ export function createStage(host, cursor) {
       reveal, selfCheck,
       focus(ids) { focus = ids ?? []; emphasis(); },
       focusOrder() { return Array.from(nodes.keys()); },
-      fit: touch.fit,
+      fit: def.type === 'sequence' ? undefined : touch.fit,
       unmount() {
         host.motion.cancel(scope);
         stopRoving?.();

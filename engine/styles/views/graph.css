@@ -181,6 +181,25 @@
 .vg-object[data-expanded="true"]:is([data-depth="2"], [data-depth="3"]) { outline-color: var(--border); }
 .vg-object button { pointer-events: auto; }
 .vg-stage .vg-tab { padding-inline-end: var(--space-32); background: var(--surface-2); flex-wrap: wrap; }
+.vg-header { position: absolute; top: 0; left: 0; }
+.vg-stage .vg-tab[aria-expanded="true"] {
+  min-inline-size: 0;
+  min-block-size: var(--vx-target);
+  padding-block: 0;
+  padding-inline-start: var(--space-4);
+  gap: var(--space-4);
+  background: transparent;
+  border: 0;
+  flex-wrap: nowrap;
+  justify-content: start;
+}
+.vg-header > .vg-tab { inline-size: 100%; block-size: 100%; }
+.vg-stage .vg-tab[aria-expanded="true"] .vg-name bdi[lang] {
+  font-size: max(var(--size-label), var(--vg-min));
+}
+.vg-stage .vg-tab[aria-expanded="true"] .vg-name bdi[dir="rtl"] {
+  font-size: max(var(--size-label), var(--vg-ar-min));
+}
 .vg-stage .vg-extra {
   position: absolute;
   inset-inline-end: 0;
@@ -227,14 +246,14 @@
 
 .vg-stage [data-dim="true"] { opacity: 0.4; }
 .vg-line[data-neighbour="true"] .vg-stroke { stroke-width: 3; }
-.vg-object[data-neighbour="true"] > button:first-child { border-color: var(--text); }
-.vg-stage [data-element][data-selected="true"] > button:first-child {
+.vg-object[data-neighbour="true"] button:first-child { border-color: var(--text); }
+.vg-stage [data-element][data-selected="true"] button:first-child {
   outline: 3px solid var(--blue-solid);
   outline-offset: var(--space-4);
 }
-.vg-stage [data-element] > [data-sender="true"] { box-shadow: 0 0 0 1px var(--yellow-solid); }
-.vg-stage .vg-object > [data-vx-active="true"] { box-shadow: 0 0 0 3px var(--yellow-solid); }
-.vg-stage [data-affected="true"] > button:first-child {
+.vg-stage [data-element] [data-sender="true"] { box-shadow: 0 0 0 1px var(--yellow-solid); }
+.vg-stage .vg-object [data-vx-active="true"] { box-shadow: 0 0 0 3px var(--yellow-solid); }
+.vg-stage [data-affected="true"] button:first-child {
   background-image: repeating-linear-gradient(135deg, transparent 0 6px, var(--red-soft) 6px 9px);
 }
 .vg-line[data-affected="true"] .vg-stroke { stroke-width: 4; stroke-dasharray: 3 2; }

@@ -27,6 +27,20 @@ export function fitBounds(bounds, area, maxScale = 2.5) {
   };
 }
 
+/** Choose the larger fit beside or between the corner controls.
+ * @param {object} bounds @param {object} viewport @param {object} insets
+ */
+export function stageArea(bounds, viewport, { top = 0, bottom = 0, left = 0, right = 0 } = {}) {
+  const rows = fitArea(viewport, { top, bottom });
+  const sides = fitArea(viewport, { left, right });
+  const scale = fitBounds(bounds, sides).k;
+  if (scale <= fitBounds(bounds, rows).k) return rows;
+  // Keep the drawing centred on the stage if both side margins fit.
+  const margin = Math.max(left, right);
+  const centered = fitArea(viewport, { left: margin, right: margin });
+  return fitBounds(bounds, centered).k >= scale ? centered : sides;
+}
+
 function bounds(items) {
   let x = Infinity, y = Infinity, right = -Infinity, bottom = -Infinity;
   for (const item of items) {
@@ -49,7 +63,11 @@ function geometry(model, sizes) {
     const size = sizes.nodes.get(id);
     const width = Math.min(240, Math.max(120, Math.ceil(size?.width || 0)));
     const height = Math.max(44, Math.ceil(size?.height || 0));
-    boxes.set(id, { x: 0, y: 0, width, height, title: height, expanded: children.has(id), rank: 0 });
+    const expanded = children.has(id);
+    const header = sizes.titles?.get(id);
+    const title = expanded ? Math.max(32, Math.ceil(header?.height ?? 0)) : height;
+    const titleWidth = Math.ceil(header?.width ?? width);
+    boxes.set(id, { x: 0, y: 0, width, height, title, titleWidth, expanded, rank: 0 });
     const parent = model.index.parent.get(id);
     (children.get(parent) ?? children.get(null)).push(id);
   }
@@ -116,7 +134,8 @@ function enclose(state, id, children) {
   const group = state.boxes.get(id);
   if (!group || !children.length) return;
   const rect = bounds(children.map(key => state.boxes.get(key)));
-  group.width = Math.max(group.width, rect.width + 2 * pad);
+  // Leave a vertical approach to the first member beside the header.
+  group.width = Math.max(group.titleWidth + 44, rect.width + 2 * pad);
   group.height = rect.height + group.title + 2 * pad;
   group.x = rect.x - (group.width - rect.width) / 2;
   group.y = rect.y - group.title - pad;
@@ -262,7 +281,7 @@ export function project(model, source, sizes, hints = new Map(), fallback = fals
   return { boxes, paths, bounds: bounds(items), fallback };
 }
 
-/** @param {object} model @param {{nodes:Map,edgeLabels?:Map}} sizes
+/** @param {object} model @param {{nodes:Map,titles?:Map,edgeLabels?:Map}} sizes
  * @param {object} [dagre] @returns {object}
  */
 export function layout(model, sizes, dagre = globalThis.dagre) {

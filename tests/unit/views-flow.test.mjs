@@ -4,10 +4,14 @@ import { readFileSync } from 'node:fs';
 import { normalize } from '../../engine/src/shared/normalize.js';
 import { validate } from '../../engine/src/shared/validate.js';
 import { resolve } from '../../engine/src/shared/flow.js';
+import { pickText } from '../../engine/src/shared/text.js';
+import { createActions, initialState } from '../../engine/src/core/actions.js';
+import { cursorHandle } from '../../engine/src/core/cursors.js';
+import { createStore } from '../../engine/src/core/store.js';
 import { schema as sequence } from '../../engine/src/views/sequence/schema.js';
 import { schema as timeline } from '../../engine/src/views/timeline/schema.js';
 import { schema as data } from '../../engine/src/views/data/schema.js';
-import { sequenceModel, sequencePosition, travelMs } from '../../engine/src/views/sequence/model.js';
+import { beatPlayer, sequenceModel, sequencePosition, travelMs } from '../../engine/src/views/sequence/model.js';
 import { timelineModel, timelinePosition } from '../../engine/src/views/timeline/model.js';
 import { timelineLayout, nearestMoment } from '../../engine/src/views/timeline/layout.js';
 import { dataModel, dataPosition } from '../../engine/src/views/data/model.js';
@@ -62,6 +66,21 @@ test('sequence preserves lane order, local work, parallel bands, frame visibilit
   assert.equal(sequencePosition(subset, -1).rows.length, 0);
   assert.equal(sequencePosition(subset, 1).rows.length, 3);
   assert.equal(travelMs([{ dur: 2 }, { dur: 8, async: true }]), 1800);
+});
+
+test('seeking either parallel sequence row moves the flow to their shared beat', () => {
+  const store = createStore(initialState(doc));
+  const cursor = cursorHandle(store, 'orders');
+  const host = { actions: createActions(store, () => {}), tx: value => pickText(value, 'ar') };
+  const model = sequenceModel(messages, flow, cursor.resolution, doc.entities);
+  const player = beatPlayer(cursor, host, cursor.resolution.steps, model.beats);
+  for (const row of model.rows.filter(row => row.parallel)) {
+    player.seek(3);
+    assert.equal(cursor.pos, 3);
+    player.seek(row.beat);
+    assert.equal(cursor.pos, 1);
+    assert.deepEqual(sequencePosition(model, cursor.pos).current, [1, 2]);
+  }
 });
 
 test('timeline groups starts, stacks overlaps, keeps dependencies and handles dated events in written order', () => {
