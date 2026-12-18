@@ -1,3 +1,11 @@
-import { schema as schema0 } from "../src/views/notes/schema.js";
+import { schema as schema0 } from "../src/views/data/schema.js";
+import { schema as schema1 } from "../src/views/graph/schema.js";
+import { schema as schema2 } from "../src/views/notes/schema.js";
+import { schema as schema3 } from "../src/views/sequence/schema.js";
+import { schema as schema4 } from "../src/views/timeline/schema.js";
 export const SCHEMAS = Object.create(null);
-SCHEMAS["notes"] = schema0;
+SCHEMAS["data"] = schema0;
+SCHEMAS["graph"] = schema1;
+SCHEMAS["notes"] = schema2;
+SCHEMAS["sequence"] = schema3;
+SCHEMAS["timeline"] = schema4;
