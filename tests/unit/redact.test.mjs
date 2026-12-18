@@ -60,6 +60,74 @@ test('strict mode masks short values except literals and references', () => {
   }
 });
 
+test('only whole literals and complete references are exempt from masking', () => {
+  const kept = ['${NAME}', '$NAME', '%NAME%', '$(lookup name)', '{{ name }}', 'true', 'OFF'];
+  const masked = ['${NAME:-x}', '${NAME-x}', '${NAME:=x}', '${NAME}x', '$NAME/x'];
+  for (const value of [...kept, ...masked]) {
+    const expected = kept.includes(value) ? value : marker;
+    assert.equal(redactText('password=' + value, identity).text, 'password=' + expected);
+    for (const options of [identity, code]) {
+      assert.equal(redactText('password="' + value + '"', options).text, 'password="' + expected + '"');
+      assert.equal(redactText('user=x&password=' + value, options).text, 'user=x&password=' + expected);
+    }
+  }
+});
+
+test('generated assignment matrix masks every secret fragment in text and added diff lines', t => {
+  const keys = ['password', 'DB_PASSWORD', 'dbPassword', 'client_secret', 'api_key', 'apiToken'];
+  const separators = ['=', ' = ', ': '];
+  const skipped = { multiline: 0, codeToken: 0, codeBlock: 0 };
+  let tested = 0;
+
+  function check(input, options, secret, key, label) {
+    const lines = input.split('\n').map(s => ({ t: '+', s }));
+    const file = { path: options.path ?? 'config', status: 'added', hunks: [{ lines }] };
+    const diff = redactDiff([file], identity).value[0].hunks[0].lines.map(line => line.s).join('\n');
+    for (const [carrier, output] of [['text', redactText(input, options).text], ['diff', diff]]) {
+      const description = label + ' ' + carrier;
+      assert.ok(output.includes(key), description);
+      // Every longer fragment contains a four-character window.
+      for (let i = 0; i <= secret.length - 4; i++) {
+        assert.ok(!output.includes(secret.slice(i, i + 4)), description);
+      }
+      tested++;
+    }
+  }
+
+  for (const joiner of ['', '&', ',', '#', '?', '"', ' ', '\n']) {
+    const secret = ['Fake17', 'Bogus42'].join(joiner);
+    const double = secret.replaceAll('"', '\\"');
+    const threeLines = joiner === '\n' ? '\n' + secret : '\n' + secret + '\n';
+    const styles = {
+      plain: secret,
+      double: '"' + double + '"',
+      single: "'" + secret + "'",
+      open: '"' + double,
+      triple: '"""' + secret + '"""',
+      multiline: '"""' + threeLines + '"""',
+      yaml: '|\n  ' + secret.replaceAll('\n', '\n  ')
+    };
+    for (const [style, value] of Object.entries(styles)) {
+      for (const options of [identity, { ...identity, path: 'src/a.py' }]) {
+        for (const key of keys) {
+          for (const separator of separators) {
+            // Each skip accounts for both carriers. A literal newline only
+            // fits a multiline style. In code the bare | is a one-byte token.
+            if (joiner === '\n' && !['multiline', 'yaml'].includes(style)) skipped.multiline += 2;
+            else if (options.path && style === 'plain' && /[ ,]/.test(secret)) skipped.codeToken += 2;
+            else if (options.path && style === 'yaml') skipped.codeBlock += 2;
+            else {
+              const label = JSON.stringify([joiner, key, separator, style, options.path ?? 'strict']);
+              check(key + separator + value, options, secret, key, label);
+            }
+          }
+        }
+      }
+    }
+  }
+  t.diagnostic(tested + ' tested, skipped ' + JSON.stringify(skipped));
+});
+
 test('code assignments recognize embedded names, auth parts and single-token plain values', () => {
   const names = ['dbPassword', 'DB_PASSWORD', 'client_secret', 'apiToken', 'X-Api-Key',
     'awsSecretAccessKey', 'basicAuth', 'auTh', 'auth_token', 'serviceCredential', 'accessKey', 'private_key'];
@@ -80,6 +148,7 @@ test('code assignments recognize embedded names, auth parts and single-token pla
 });
 
 test('joined pairs and exact AWS keys bypass code heuristics', () => {
+  const connection = 'Server=db;Password=' + [short, 'sample, with space'].join('&') + ';Database=app;opt.id=7';
   const input = [
     'dsn = "Server=db;Password=' + short + ';Database=app"',
     'https://example.test/login?user=a&password=' + short,
@@ -87,6 +156,7 @@ test('joined pairs and exact AWS keys bypass code heuristics', () => {
     'aws_secret_access_key = ' + 'fake'.repeat(10), 'aws_session_token=' + short
   ].join('\n');
   for (const options of [identity, code]) {
+    assert.equal(redactText(connection, options).text, 'Server=db;Password=' + marker + ';Database=app;opt.id=7');
     const result = redactText(input, options);
     assert.equal(result.text, input.replaceAll(short, marker).replace('fake'.repeat(10), marker));
     assert.equal(JSON.stringify(result).includes(short), false);
@@ -97,6 +167,8 @@ test('joined pairs and exact AWS keys bypass code heuristics', () => {
 });
 
 test('URL redaction keeps scheme and host, exempts git and masks query e-mail addresses', () => {
+  assert.equal(redactText('postgres://admin:pa#ss?word@db.test/app', identity).text,
+    'postgres://' + marker + '@db.test/app');
   const prefix = 'custom+sql://';
   const suffix = '@db.example.test/path';
   for (const info of ['test:' + fake, 'token:' + fake, 'Cookie:' + fake, ':' + fake, 'fake'.repeat(4), short.repeat(2)]) {

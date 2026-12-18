@@ -127,14 +127,13 @@ function sha256(path) {
   return createHash('sha256').update(readFileSync(path)).digest('hex');
 }
 
-// Keep the previous tree until the second host has also been set up.
-function replaceCopy(target, files, makeMarker, afterSwap) {
+function replaceCopy(target, files, makeMarker, code, warnings) {
   const root = dirname(target);
   const temp = join(root, '.visual-explain.tmp-' + process.pid);
   const old = join(root, '.visual-explain.old-' + process.pid);
   mkdirSync(temp);
   let moved = false;
-  let installed = false;
+  let marker;
   try {
     for (const { rel, abs, mode } of files) {
       const path = join(temp, rel);
@@ -142,25 +141,29 @@ function replaceCopy(target, files, makeMarker, afterSwap) {
       copyFileSync(abs, path);
       chmodSync(path, mode);
     }
-    const marker = makeMarker(temp);
+    marker = makeMarker(temp);
     writeFileSync(join(temp, markerName), marker);
     if (entry(target)) {
-      const code = afterSwap ? 'E111' : 'E112';
       if (!readMarker(target)) throw new VxError(code, 'Foreign entry: ' + target, { path: target });
       if (entry(old)) throw new VxError(code, 'Backup path already exists: ' + old, { path: old });
       renameSync(target, old);
       moved = true;
     }
     renameSync(temp, target);
-    installed = true;
-    afterSwap?.(marker);
-    if (moved) rmSync(old, { recursive: true });
   } catch (error) {
-    if (installed) renameSync(target, temp);
     if (moved) renameSync(old, target);
     rmSync(temp, { recursive: true, force: true });
     throw error;
   }
+  // The rename committed the new copy. Cleanup can leave a partial backup.
+  if (moved) {
+    try {
+      rmSync(old, { recursive: true });
+    } catch {
+      warnings.push('Could not remove previous installation: ' + old);
+    }
+  }
+  return marker;
 }
 
 export async function install(options) {
@@ -246,7 +249,7 @@ export async function install(options) {
         claudeMode = 'copy';
       }
     }
-    replaceCopy(claudeEntry, payloadFiles(canonical).files, () => marker);
+    replaceCopy(claudeEntry, payloadFiles(canonical).files, () => marker, 'E112', warnings);
   }
 
   if (inPlace) {
@@ -254,7 +257,8 @@ export async function install(options) {
     setupClaude(marker);
     writeAtomic(join(canonical, markerName), marker);
   } else {
-    replaceCopy(canonical, files, makeMarker, setupClaude);
+    const marker = replaceCopy(canonical, files, makeMarker, 'E111', warnings);
+    setupClaude(marker);
   }
   return result();
 }

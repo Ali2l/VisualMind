@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
-  lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync
+  linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync
 } from 'node:fs';
 import os from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -72,16 +72,17 @@ function existingHtml(file) {
   }
 }
 
-function available(file, docId, existing = existingHtml) {
-  for (let n = 1; ; n++) {
+function* available(file, docId, existing = existingHtml) {
+  for (let n = 1; n <= 100; n++) {
     const candidate = n === 1 ? file : file.replace(/\.html$/i, '-' + n + '.html');
     const present = typeof existing === 'function' ? existing(candidate) : existing.get(candidate);
-    if (present == null || present === false || sameDocument(present, docId)) return candidate;
+    const free = present == null || present === false;
+    if (free || sameDocument(present, docId)) yield { path: candidate, replace: !free };
   }
+  throw unsafeOutput('No available output name after 100 attempts: ' + file);
 }
 
-/** existing is a path-to-HTML lookup (function or Map), defaulting to disk. */
-export function targetPath({ root, project = 'general', subject, date, docId, existing }) {
+function projectFile({ root, project = 'general', subject, date }) {
   validateName(project);
   validateName(subject);
   const day = date instanceof Date ? date.toISOString().slice(0, 10) : date;
@@ -90,17 +91,42 @@ export function targetPath({ root, project = 'general', subject, date, docId, ex
   if (lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink()) {
     throw unsafeOutput('Linked project folder.');
   }
-  return available(join(dir, day + '-' + subject + '.html'), docId, existing);
+  return join(dir, day + '-' + subject + '.html');
 }
 
-export function writeAtomic(file, text) {
+/** existing is a path-to-HTML lookup (function or Map), defaulting to disk. */
+export function targetPath(options) {
+  return available(projectFile(options), options.docId, options.existing).next().value.path;
+}
+
+export function writeAtomic(file, text, publish = renameSync) {
   const temp = join(dirname(file), '.vx-' + randomUUID() + '.tmp');
   try {
     writeFileSync(temp, text, { flag: 'wx', mode: 0o600 });
-    renameSync(temp, file);
+    return publish(temp, file);
   } finally {
     rmSync(temp, { force: true });
   }
+}
+
+function publishHtml(file, html, docId, beforePublish) {
+  return writeAtomic(file, html, temp => {
+    for (const { path, replace } of available(file, docId)) {
+      beforePublish?.(path);
+      if (replace) {
+        if (!sameDocument(existingHtml(path), docId)) continue;
+        renameSync(temp, path);
+      } else {
+        try {
+          linkSync(temp, path);
+        } catch (error) {
+          if (error.code === 'EEXIST') continue;
+          throw error;
+        }
+      }
+      return path;
+    }
+  });
 }
 
 // Check before creating any directories, including when a parent is a symlink.
@@ -157,21 +183,21 @@ function temporaryDirectory(tmpdir, forWork = false) {
 
 /** Pass out for an explicit file or directory, root for the configured library. */
 export function saveHtml({ html, out, root, tmpdir = os.tmpdir(), project = 'general',
-  subject, date = new Date(), docId, env, config, homedir }) {
+  subject, date = new Date(), docId, env, config, homedir, beforePublish }) {
   function save(dir, saved, note = null) {
     const explicit = saved === 'custom';
-    let path;
+    let file;
     if (explicit && /\.html$/i.test(dir)) {
       const parent = directory(dirname(dir), true);
-      path = available(join(parent, basename(dir)), docId);
+      file = join(parent, basename(dir));
     } else {
       validateName(project);
       validateName(subject);
       const parent = directory(dir, explicit);
       childDirectory(parent, project, explicit);
-      path = targetPath({ root: parent, project, subject, date, docId });
+      file = projectFile({ root: parent, project, subject, date });
     }
-    writeAtomic(path, html);
+    const path = publishHtml(file, html, docId, beforePublish);
     return { path, saved, note };
   }
 

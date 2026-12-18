@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
-  chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync,
+  chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync,
   realpathSync, rmSync, statSync, symlinkSync, writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -82,6 +82,36 @@ test('reinstall replaces the complete payload and leaves no staging directories'
   assert.equal(readFileSync(join(claudeEntry, script), 'utf8'), 'changed\n');
   assert.deepEqual(readdirSync(options.agentsRoot), ['visual-explain']);
 });
+
+test('failed cleanup leaves both new copies installed and warns about each backup',
+  { skip: process.platform === 'win32' }, async t => {
+    const options = { ...fixture(t), probeHosts: false };
+    const { canonical, claudeEntry } = await install(options);
+    rmSync(claudeEntry);
+    cpSync(canonical, claudeEntry, { recursive: true });
+    const copies = [canonical, claudeEntry];
+    const backups = copies.map(path => join(dirname(path), '.visual-explain.old-' + process.pid));
+    put(options.sourceRoot, script, 'updated\n');
+    try {
+      for (const path of copies) chmodSync(join(path, 'scripts'), 0o555);
+      const result = await install(options);
+      assert.equal(result.claudeMode, 'copy');
+      for (const path of copies) {
+        assert.equal(readFileSync(join(path, script), 'utf8'), 'updated\n');
+        assert.deepEqual(paths(path), ['.vx-install.json', ...expected]);
+      }
+      assert.equal((await checkInstall(options)).ok, true);
+      for (const old of backups) {
+        assert.ok(existsSync(join(old, script)));
+        assert.ok(result.warnings.some(warning => warning.includes(old)));
+      }
+    } finally {
+      for (const path of [...copies, ...backups]) {
+        const dir = join(path, 'scripts');
+        if (existsSync(dir)) chmodSync(dir, 0o755);
+      }
+    }
+  });
 
 test('either foreign directory blocks all writes before replacement', async t => {
   const options = fixture(t);

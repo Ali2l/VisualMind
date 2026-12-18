@@ -62,6 +62,26 @@ test('only a generator marker and matching docId permit replacement, including a
   assert.equal(readEmbeddedDoc('<script>other()</script>'), null);
 });
 
+test('interleaved renders publish different documents without overwriting the winner', t => {
+  const options = fixture(t);
+  const base = targetPath(options);
+  const firstHtml = document('one', 'started first');
+  const secondHtml = document('two', 'published first');
+  let second;
+  const first = saveHtml({
+    ...options, html: firstHtml,
+    beforePublish(path) {
+      if (second) return;
+      assert.equal(path, base);
+      second = saveHtml({ ...options, docId: 'two', html: secondHtml });
+    }
+  });
+  assert.equal(second.path, base);
+  assert.equal(first.path, base.replace('.html', '-2.html'));
+  assert.equal(readFileSync(first.path, 'utf8'), firstHtml);
+  assert.equal(readFileSync(second.path, 'utf8'), secondHtml);
+});
+
 test('unwritable library falls back to temp, while work trees and linked projects fail closed', t => {
   const options = fixture(t);
   const html = document('one', 'test');

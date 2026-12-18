@@ -14,11 +14,11 @@ const codeExtensions = new Set([
   'php', 'c', 'h', 'cc', 'cpp', 'hpp', 'cs', 'rs', 'scala', 'lua', 'pl', 'r', 'm', 'mm', 'sql', 'vue', 'svelte'
 ]);
 const plainType = /^(?:string|number|boolean|str|int|any|object|bytes)$/i;
-const literalOrReference = /^(?:(?:true|false|null|none|undefined|yes|no|on|off)$|\$[({]|\{\{)/i;
+const literalOrReference = /^(?:true|false|null|none|undefined|yes|no|on|off|\$\{[a-z_]\w*\}|\$[a-z_]\w*|%[a-z_]\w*%|\{\{[^}]*\}\})$/i;
 const awsKey = /^aws_(?:secret_access_key|session_token)$/i;
 const assignment = /(?<![\w-])([\w-]+)(["']?[ \t]*(?:=|:(?!\/\/))[ \t]*)/g;
-const quotedValue = /^(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|`(?:\\.|[^`\\])*`)/;
-const afterPair = /(?<=(?:^|[\s;&?"'`])[\w-]+=[^\s;&"'`]+[;&])/y;
+const nextPair = /[;&][\w.-]+=/;
+const pairStart = /(?<![^\s;&?"'`])[\w.-]+=/;
 
 function strictMode(path, strict) {
   return strict ?? !codeExtensions.has(extname(path ?? '').slice(1).toLowerCase());
@@ -36,65 +36,116 @@ function hasAuthPart(name) {
   return false;
 }
 
-// Require an adjacent pair, including when the sensitive pair comes last.
-function pairedValue(text, index, tail) {
-  if (index && !/[\s;&?"'`]/.test(text[index - 1])) return;
-  const value = tail.match(/^[^\s;&"'`]+/)?.[0];
-  if (!value) return;
-  if (/^[;&][\w-]+=[^\s;&"'`]/.test(tail.slice(value.length))) return value;
-  // Anchor the backwards check here instead of searching the entire file for each pair.
-  afterPair.lastIndex = index;
-  if (afterPair.test(text)) return value;
-}
-
-function plainValue(tail, strict, always) {
-  if (strict || always) {
-    const value = tail.match(/^[^\s;&,"'`]+/)?.[0];
-    if (value && (always || !literalOrReference.test(value))) return value;
-    return;
+function closingQuote(line, start, quote, limit = line.length) {
+  for (let i = start; i < limit; i++) {
+    if (line[i] === '\\') i++;
+    else if (line.startsWith(quote, i)) return i;
   }
-  const value = tail.match(/^([^\s(){}<>;,"'`]{8,})[ \t]*(?=[\r\n]|$)/)?.[1];
-  if (value && !plainType.test(value) && (/\d/.test(value) || value.length >= 20)) return value;
+  return limit;
 }
 
-function headerValue(tail, opening) {
-  const line = tail.match(/^[^\r\n]*/)[0];
-  // A command can quote the entire header, including its name.
-  if (/["'`]/.test(opening)) {
-    const quoted = (opening + line).match(quotedValue)?.[0];
-    if (quoted) return quoted.slice(1, -1).trimEnd();
+function commandReference(value) {
+  if (!value.startsWith('$(') || !value.endsWith(')')) return false;
+  let depth = 1;
+  for (let i = 2; i < value.length; i++) {
+    if (value[i] === '\\') i++;
+    else if (value[i] === '(') depth++;
+    else if (value[i] === ')' && --depth === 0) return i === value.length - 1;
   }
-  return line.trimEnd();
+  return false;
 }
 
-function maskAssignments(text, strict, hit) {
+function codeValue(value) {
+  return /^[^\s(){}<>;,]{8,}$/.test(value) && !plainType.test(value) &&
+    (/\d/.test(value) || value.length >= 20);
+}
+
+function assignmentKind(name, separator) {
+  if (separator.includes(':') && /\b(?:Authorization|Cookie|Set-Cookie|X-Api-Key)$/i.test(name)) return 'header';
+  if (separator === '=') {
+    if (/\bAccountKey$/i.test(name)) return 'account-key';
+    if (/\b(?:sig|X-Amz-Signature)$/i.test(name)) return 'signature';
+  }
+  if (assignmentWord.test(name) || hasAuthPart(name)) return 'assignment';
+}
+
+// Carry only multiline delimiters between lines. Keep the original line breaks
+// so the same scanner can process each side of a patch.
+function maskAssignments(line, strict, state, hit) {
+  if (state.indent !== undefined) {
+    const spaces = line.match(/^[ \t]*/)[0];
+    if (spaces.length === line.length) return line;
+    if (spaces.length > state.indent) return spaces + replacement;
+    delete state.indent;
+  }
   let result = '';
   let end = 0;
-  // Only consume a value once we decide to mask it. A string literal can
-  // itself contain assignments, for example a DSN or a URL.
-  for (const { 0: prefix, 1: name, 2: separator, index } of text.matchAll(assignment)) {
-    if (index < end) continue;
-    const header = /\b(?:Authorization|Cookie|Set-Cookie|X-Api-Key)$/i.test(name) && separator.includes(':');
-    if (!header && !assignmentWord.test(name) && !hasAuthPart(name)) continue;
-    const start = index + prefix.length;
-    const tail = text.slice(start);
-    const quoted = tail.match(quotedValue)?.[0];
-    let kind = header ? 'header' : 'assignment';
-    let value = quoted;
-    if (!value && header) {
-      value = headerValue(tail, text[index - 1]);
-    } else if (!value) {
-      if (separator === '=') value = pairedValue(text, index, tail);
-      if (value) kind = 'connection-password';
-      else value = plainValue(tail, strict, awsKey.test(name));
-    }
-    if (!value || (quoted && quoted.length === 2)) continue;
-    const inset = quoted ? 1 : 0;
-    hit(kind);
-    result += text.slice(end, start + inset) + replacement;
-    end = start + value.length - inset;
+  let cursor = 0;
+  if (state.triple) {
+    end = closingQuote(line, 0, state.triple);
+    if (end === line.length) return replacement;
+    result = replacement;
+    cursor = end + state.triple.length;
+    delete state.triple;
   }
-  return result + text.slice(end);
+
+  // Track enclosing string literals for connection strings and quoted headers.
+  let enclosing = '';
+  const firstPair = line.search(pairStart);
+  let boundary = -1;
+  for (const { 0: prefix, 1: name, 2: separator, index } of line.matchAll(assignment)) {
+    if (index < end) continue;
+    let kind = assignmentKind(name, separator);
+    if (!kind) continue;
+    let start = index + prefix.length;
+    const tail = line.slice(start);
+    if (!tail) continue;
+    if (strict && /^[|>](?:[+-]?\d?|\d[+-])[ \t]*$/.test(tail)) {
+      state.indent = line.match(/^[ \t]*/)[0].length;
+      hit(kind);
+      break;
+    }
+
+    const triple = tail.startsWith('"""') || tail.startsWith("'''");
+    let stop;
+    if (/^["'`]/.test(tail)) {
+      const quote = tail.slice(0, triple ? 3 : 1);
+      start += quote.length;
+      stop = closingQuote(line, start, quote);
+      if (triple && stop === line.length) state.triple = quote;
+    } else {
+      if (boundary < start) {
+        const offset = tail.search(nextPair);
+        boundary = offset < 0 ? line.length : start + offset;
+      }
+      // A final pair can follow a value containing spaces or bare & and ;.
+      const followsPair = firstPair >= 0 && firstPair < index && /[;&]/.test(line[index - 1]);
+      const pair = separator === '=' && (!index || /[\s;&?"'`]/.test(line[index - 1])) &&
+        (boundary < line.length || followsPair);
+      if (pair && kind === 'assignment') kind = 'connection-password';
+      stop = boundary;
+      if (pair || kind === 'header') {
+        for (; cursor < index; cursor++) {
+          const char = line[cursor];
+          if (char === '\\') cursor++;
+          else if (char === enclosing) enclosing = '';
+          else if (!enclosing && /["'`]/.test(char) &&
+              (cursor <= firstPair || !/\w/.test(line[cursor - 1] ?? ''))) enclosing = char;
+        }
+        if (enclosing) stop = closingQuote(line, start, enclosing, stop);
+      }
+      const value = line.slice(start, stop).trimEnd();
+      if (!strict && kind === 'assignment' && !awsKey.test(name) && !codeValue(tail.trimEnd())) continue;
+      stop = start + value.length;
+    }
+    if (stop === start && !state.triple) continue;
+    const value = line.slice(start, stop);
+    if (!triple && (literalOrReference.test(value) || commandReference(value))) continue;
+    hit(kind);
+    result += line.slice(end, start) + replacement;
+    end = stop;
+  }
+  return result + line.slice(end);
 }
 
 function luhn(number) {
@@ -112,12 +163,11 @@ function luhn(number) {
 // break the delimiters of a larger credential.
 const containers = [
   ['private-key', new RegExp(beginKey.source + '[\\s\\S]*?(?:' + endKey.source + '|$)', 'g')],
-  ['url-credentials', /(?<=\b[a-z][a-z0-9+.-]*:\/\/)[^\s/@?#]+(?=@)/gi, value => value !== 'git']
+  ['url-credentials', /(?<=\b[a-z][a-z0-9+.-]*:\/\/)(?:[^\s/:?#]*:[^\s/]*|[^\s/:?#]+)(?=@)/gi,
+    value => value !== 'git']
 ];
 const rules = [
   ['basic-auth', /(?<!\S)-u[ \t]+(?:"[^"\r\n]+:[^"\r\n]+"|'[^'\r\n]+:[^'\r\n]+'|[^\s:]+:\S+)/g],
-  ['account-key', /(?<=\bAccountKey=)[^;&\s"'`]+/gi],
-  ['signature', /(?<=\b(?:sig|X-Amz-Signature)=)[^;&\s#"'`<>]+/gi],
   ['slack-webhook', /(?:https?:\/\/)?hooks\.slack\.com\/services\/[a-z0-9_/-]+/gi],
   ['aws', /(?:AKIA|ASIA|AIDA|AROA|AIPA|ANPA|ANVA|ASCA)[A-Z0-9]{16,}/g],
   ['github', /(?:github_pat_|gh[opusr]_)[A-Za-z0-9_]+/g],
@@ -143,7 +193,7 @@ function literal(value) {
   return value.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&');
 }
 
-function scanner(options) {
+function scanner(options, diffLines) {
   const { basis = 'code-derived', homedir = os.homedir(), env = process.env,
     username = env.USER || env.USERNAME, hostname = os.hostname() } = options;
   const strict = strictMode(options.path, options.strict);
@@ -164,22 +214,22 @@ function scanner(options) {
   function hit(kind) {
     counts.set(kind, (counts.get(kind) ?? 0) + 1);
   }
-  function applyRules(text, rules) {
+  function applyRules(text, rules, record) {
     for (const [kind, regex, test, marker = replacement] of rules) {
       text = text.replace(regex, (value, ...args) => {
         if (test && !test(value, ...args)) return value;
-        hit(kind);
+        record(kind);
         return marker;
       });
     }
     return text;
   }
-  function clean(text, mode = strict) {
-    text = applyRules(text, containers);
-    text = maskAssignments(text, mode, hit);
-    return applyRules(text, patterns);
+  function clean(text, mode = strict, state = {}, record = hit) {
+    text = applyRules(text, containers, record);
+    text = text.replace(/[^\r\n]+/g, line => maskAssignments(line, mode, state, record));
+    return applyRules(text, patterns, record);
   }
-  function walk(value, path, mode = strict, key = '') {
+  function walk(value, path, mode = strict, key = '', prepared) {
     const sensitiveKey = sensitive.test(key);
     if (sensitiveKey && !synthetic) {
       hit('sensitive-key');
@@ -192,7 +242,7 @@ function scanner(options) {
       return replacement;
     }
     if (typeof value === 'string') {
-      const text = clean(value, mode);
+      const text = prepared ?? clean(value, mode);
       if (text === value) return value;
       masked.add(path);
       return sensitiveKey && text.includes(replacement) ? replacement : text;
@@ -205,7 +255,10 @@ function scanner(options) {
       const segment = /^[a-zA-Z_$][\w$]*$/.test(safe) ? '.' + safe : '[' + JSON.stringify(safe) + ']';
       const childPath = path + segment;
       if (safe !== name) masked.add(childPath);
-      entries.push([safe, walk(child, childPath, mode, name)]);
+      // Look up pre-scanned text by line identity. Sanitizing a field name
+      // can change its reported path, including the name of the s field.
+      const text = name === 's' ? diffLines?.get(value) : undefined;
+      entries.push([safe, walk(child, childPath, mode, name, text)]);
     }
     return Object.fromEntries(entries);
   }
@@ -225,35 +278,57 @@ export function redactJson(value, options = {}) {
   return { value: scan.walk(value, '$'), hits: scan.hits(), masked: [...scan.masked] };
 }
 
+// Read each side in source order, retaining the original indices for writeback.
+// Context is shared. If the sides mask different spans, withhold the whole line.
+function scanHunk(lines, mode, scan, diffLines, insideKey) {
+  const rows = lines.map(line => ({ ...line }));
+  for (const side of ['-', '+']) {
+    const source = rows.filter(line => line.t === side || line.t === ' ');
+    const state = {};
+    for (const row of source) {
+      const { s } = row;
+      const hits = [];
+      let text;
+      if (beginKey.test(s)) {
+        insideKey.add(side);
+        hits.push('private-key');
+      }
+      if (insideKey.has(side)) {
+        text = replacement;
+        if (endKey.test(s)) insideKey.delete(side);
+      } else {
+        text = scan.clean(s, mode, state, kind => hits.push(kind));
+      }
+      const previous = diffLines.get(row);
+      if (previous === text || (previous !== undefined && text === s)) continue;
+      for (const kind of hits) scan.hit(kind);
+      diffLines.set(row, previous !== undefined && previous !== s ? replacement : text);
+    }
+  }
+  return rows;
+}
+
 export function redactDiff(fileDiffs, options = {}) {
-  const scan = scanner(options);
-  const files = fileDiffs.map(({ path, oldPath, status, stats, ...rest }, i) => {
+  const diffLines = new WeakMap();
+  const scan = scanner(options, diffLines);
+  const value = fileDiffs.map(({ path, oldPath, status, stats, ...rest }, i) => {
+    const root = '$[' + i + ']';
+    const mode = strictMode(path, options.strict);
     if (isDenied(path) || (oldPath && isDenied(oldPath))) {
       scan.hit('denied-file');
-      scan.masked.add('$[' + i + ']');
-      return { path, status, stats, withheld: true };
+      scan.masked.add(root);
+      return scan.walk({ path, status, stats, withheld: true }, root, mode);
     }
     const file = { path, status, ...rest };
     if (oldPath !== undefined) file.oldPath = oldPath;
     if (stats !== undefined) file.stats = stats;
-    // Private keys can span lines and the two sides of a patch can interleave.
-    const inside = new Set();
-    if (file.hunks) file.hunks = file.hunks.map((hunk, j) => ({
-      ...hunk,
-      lines: hunk.lines.map((line, k) => {
-        const sides = line.t === ' ' ? ['+', '-'] : [line.t];
-        const start = beginKey.test(line.s);
-        if (start) for (const side of sides) inside.add(side);
-        if (!sides.some(side => inside.has(side))) return line;
-        if (endKey.test(line.s)) for (const side of sides) inside.delete(side);
-        if (start) scan.hit('private-key');
-        scan.masked.add('$[' + i + '].hunks[' + j + '].lines[' + k + '].s');
-        return { ...line, s: replacement };
-      })
+    // Private keys can continue across hunk boundaries.
+    const insideKey = new Set();
+    if (file.hunks) file.hunks = file.hunks.map(hunk => ({
+      ...hunk, lines: scanHunk(hunk.lines, mode, scan, diffLines, insideKey)
     }));
-    return file;
+    return scan.walk(file, root, mode);
   });
-  const value = files.map((file, i) => scan.walk(file, '$[' + i + ']', strictMode(file.path, options.strict)));
   return { value, hits: scan.hits(), masked: [...scan.masked] };
 }
 
