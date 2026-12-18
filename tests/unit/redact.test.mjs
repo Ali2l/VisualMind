@@ -199,9 +199,24 @@ test('empty keys and block markers wait for content but leave sibling assignment
       'password:\n' + comments + '\n\n' + [marker, marker, marker].join('\n')],
     ['"password":\n"' + fake + '"', '"password":\n' + marker],
     ['secret: |\n' + fake, 'secret: ' + marker + '\n' + marker],
+    ['secret: |\nkey: value', 'secret: ' + marker + '\n' + marker],
+    ['secret: >-2\n# note\nkey: value', 'secret: ' + marker + '\n# note\n' + marker],
     ['token:\nenabled: true', 'token:\nenabled: true'],
+    ['password:\nhost = "x"', 'password:\nhost = "x"'],
     ['  token:\n\nconst enabled = true', '  token:\n\nconst enabled = true']
   ]);
+});
+
+test('pending values distinguish base64 padding and credentials from sibling keys', () => {
+  const encoded = Buffer.from(['some', 'fake', 'secret', 'value'].join('_')).toString('base64');
+  const cases = [['password', encoded.slice(0, -1)], ['password', encoded], ['credentials', 'admin:' + fake]];
+  for (const gap of ['', '\n', '# note\n']) {
+    for (const [key, value] of cases) {
+      const prefix = key + ':\n' + gap;
+      assert.equal(redactText(prefix + value, identity).text, prefix + marker);
+      assert.equal(addedDiffText(prefix + value, identity), prefix + marker);
+    }
+  }
 });
 
 test('standalone encoded lines are masked in text, diff context and JSON strings', () => {
@@ -368,6 +383,23 @@ test('URL redaction keeps scheme and host, exempts git and masks query e-mail ad
   const query = 'https://example.test/a?to=';
   const result = redactText(query + 'jane.roe' + '@example.test', identity);
   assert.deepEqual(result, { text: query + marker, hits: [{ kind: 'email', count: 1 }] });
+});
+
+test('international phone numbers are masked in text and diffs outside illustrative material', () => {
+  const phones = [
+    ['+966', '50', '123', '4567'].join(' '),
+    ['+1', '(415)', '555-0100'].join(' '),
+    ['+44', '7911', '123456'].join('')
+  ];
+  const number = ['+', '1234', '5678'].join('');
+  const kept = ['x + ' + number.slice(1), 'a' + number, number.slice(0, -1)].join(', ');
+  const input = [...phones, kept].join(', ');
+  const text = [...phones.map(() => marker), kept].join(', ');
+  assert.deepEqual(redactText(input, identity), { text, hits: [{ kind: 'phone', count: phones.length }] });
+  assert.equal(addedDiffText(input, identity), text);
+  for (const basis of ['illustrative', 'conceptual', 'hypothetical']) {
+    assert.deepEqual(redactText(input, { ...identity, basis }), { text: input, hits: [] });
+  }
 });
 
 test('basis controls structural masking, with sanitized paths for keys and leaves', () => {

@@ -23,7 +23,10 @@ const reference = /^(?:\$\{[A-Z_][A-Z0-9_]*\}|\$[A-Z_][A-Z0-9_]*|%[A-Z_][A-Z0-9_
 const awsKey = /^aws_(?:secret_access_key|session_token)$/i;
 const headerName = /\b(?:Authorization|Proxy-Authorization|Cookie|Set-Cookie|X-Api-Key|X-Auth-Token)$/i;
 const assignment = /(?<![\w-])([\w-]+)["']?(?:[ \t]*\])?[ \t]*(:=|=|:)[ \t]*/g;
-const sibling = /^(?:-[ \t]+)?(?:(?:export|const|let|var)[ \t]+)?(["']?)[\w-]+\1[ \t]*(?::=|:|=(?!=|>))/;
+// Keep dotted names masked as before. A colon needs a boundary and an
+// equals sign needs a value, otherwise this could be user:pass or padding.
+const siblingKey = /^(["']?)[\w-]{1,64}\1:(?:\s|$)/;
+const siblingAssignment = /^(?:(?:-|export|const|let|var)[ \t]+)?(["']?)[\w-]{1,64}\1[ \t]*(?::=|=(?![=>]))[ \t]*\S/;
 const commentOnly = /^(?:#|\/\/|--|;|\/\*|\*)/;
 const encodedLine = /^[A-Za-z0-9+/=_-]{40,}$/;
 const continuation = /(?:[\\+,.(\[{:=]|&&|\|\|)$/;
@@ -34,6 +37,7 @@ const scalar = /^[|>](?:[+-]?\d?|\d[+-])[ \t]*(?:#.*)?$/;
 const nextPair = /[;&][\w.-]+=/;
 const pairStart = /(?<![^\s;&?"'`])[\w.-]+=/;
 const basicAuth = /(?<!\S)-u[ \t]+(?:"[^"\r\n]+:[^"\r\n]+"|'[^'\r\n]+:[^'\r\n]+'|[^\s:]+:\S+)/g;
+const phone = /(?<![\p{L}\p{Nd}_)\]])\+\d(?:[ .-]?(?:\d|\(\d+\)))*/gu;
 
 function strictMode(path, strict) {
   return strict ?? !codeExtensions.has(extname(path ?? '').slice(1).toLowerCase());
@@ -191,11 +195,13 @@ function resumeValues(state, indent, assignmentLine) {
   const active = new Set(state.regions);
   const scalarIndent = block => indent > block ? block : undefined;
   for (const { region, block } of state.waiting) {
-    if (assignmentLine && indent <= region.base) continue;
+    if (block === undefined && assignmentLine && indent <= region.base) continue;
     // Reuse an active scan unless the comment opened a different construct.
     // In particular, a gap inside a scalar must not duplicate that scalar.
     if (active.has(region) && !region.stack.length && !region.tags?.length &&
         scalarIndent(region.indent) === scalarIndent(block)) {
+      // A dedented comment can end the block before its first content.
+      region.indent ??= block;
       region.awaitingValue = true;
     } else {
       state.regions.push({ stack: [], go: state.go, base: region.base, indent: block,
@@ -210,7 +216,7 @@ function maskAssignments(line, strict, state, hit) {
   const body = line.trimStart();
   const gap = !body || commentOnly.test(body);
   const leading = leadingContinuation.test(line.slice(indent));
-  const assignmentLine = sibling.test(body);
+  const assignmentLine = siblingKey.test(body) || siblingAssignment.test(body);
   if (!gap && state.waiting.length) resumeValues(state, indent, assignmentLine);
 
   // Advance every region on the original line, even when another region
@@ -223,7 +229,7 @@ function maskAssignments(line, strict, state, hit) {
         // Layout or an open construct may independently cover the comment.
         // Preserve that scan and resume the pending value after the gap.
         state.waiting.push({ region, block: region.indent });
-      } else if (!assignmentLine || indent > region.base) {
+      } else if (region.indent !== undefined || !assignmentLine || indent > region.base) {
         hide = true;
       }
     }
@@ -323,6 +329,18 @@ function literal(value) {
   return value.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&');
 }
 
+// Find whole numbers before a card or email rule can mask just part of one.
+// Apply the phone masks last so they cannot split any existing match.
+function phoneBounds(text) {
+  const bounds = [];
+  if (!text.includes('+')) return bounds;
+  for (const { 0: value, index } of text.matchAll(phone)) {
+    const digits = value.replace(/\D/g, '').length;
+    if (digits >= 8 && digits <= 15) bounds.push(index, index + value.length);
+  }
+  return bounds;
+}
+
 function scanner(options, diffLines) {
   const { basis = 'code-derived', homedir = os.homedir(), env = process.env,
     username = env.USER || env.USERNAME, hostname = os.hostname() } = options;
@@ -344,15 +362,39 @@ function scanner(options, diffLines) {
   function hit(kind) {
     counts.set(kind, (counts.get(kind) ?? 0) + 1);
   }
-  function applyRules(text, rules, record) {
+  function applyRules(text, rules, record, phones = []) {
     for (const [kind, regex, test, marker = replacement] of rules) {
+      let next = 0;
+      let shift = 0;
       text = text.replace(regex, (value, ...args) => {
         if (test && !test(value, ...args)) return value;
         record(kind);
+        if (next < phones.length) {
+          // Translate the ordered start/end offsets through this replacement.
+          // A boundary inside the match expands out to include its marker.
+          const start = args.at(-2);
+          while (next < phones.length && phones[next] < start + value.length) {
+            if (phones[next] > start) phones[next] = start + (next % 2 ? marker.length : 0);
+            phones[next] += shift;
+            next++;
+          }
+          shift += marker.length - value.length;
+        }
         return marker;
       });
+      if (shift) {
+        for (; next < phones.length; next++) phones[next] += shift;
+      }
     }
-    return text;
+    if (!phones.length) return text;
+    let result = '';
+    let from = 0;
+    for (let i = 0; i < phones.length; i += 2) {
+      record('phone');
+      if (phones[i] >= from) result += text.slice(from, phones[i]) + replacement;
+      from = phones[i + 1];
+    }
+    return result + text.slice(from);
   }
   function clean(text, mode = strict, state = lineState(options.path), record = hit) {
     text = applyRules(text, containers, record);
@@ -368,7 +410,7 @@ function scanner(options, diffLines) {
       }
       return masked + ending;
     });
-    return applyRules(text, patterns, record);
+    return applyRules(text, patterns, record, synthetic ? [] : phoneBounds(text));
   }
   function walk(value, path, mode = strict, key = '', prepared) {
     const sensitiveKey = sensitive.test(key);
