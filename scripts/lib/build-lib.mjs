@@ -8,6 +8,7 @@ const registry = 'engine/src/generated/registry.js';
 const sandbox = 'engine/src/sandbox/main.js';
 const dagre = 'engine/vendor/dagre/dagre.min.js';
 const prism = 'engine/vendor/prism/prism-custom-17.min.js';
+const temml = 'engine/vendor/temml/Temml-Local.css';
 
 function entries(dir) {
   return existsSync(dir) ? readdirSync(dir, { withFileTypes: true }) : [];
@@ -28,7 +29,7 @@ function fingerprint(data) {
 
 /** @param {string} rootDir */
 export function computeInputsHash(rootDir) {
-  const paths = [dagre, prism, 'package.json'];
+  const paths = [dagre, prism, temml, 'engine/template.html', 'package.json'];
   function collect(dir) {
     for (const entry of entries(join(rootDir, dir))) {
       const path = `${dir}/${entry.name}`;
@@ -69,8 +70,11 @@ export function isDistFresh(rootDir) {
 
 function generateRegistry(rootDir) {
   const imports = [];
-  const views = [];
-  const tracers = [];
+  const rows = [
+    'export const VIEWS = Object.create(null);',
+    'export const SCHEMAS = Object.create(null);',
+    'export const TRACERS = Object.create(null);'
+  ];
   const base = join(rootDir, 'engine/src');
   function binding(name, path) {
     const alias = `binding${imports.length}`;
@@ -80,30 +84,46 @@ function generateRegistry(rootDir) {
   const types = entries(join(base, 'views')).filter(entry => entry.isDirectory()).map(entry => entry.name);
   for (const type of types.sort()) {
     const dir = `views/${type}`;
-    if (!existsSync(join(base, dir, 'view.js'))) continue;
-    if (!existsSync(join(base, dir, 'schema.js'))) {
-      throw new Error(`Missing engine/src/${dir}/schema.js. Export a named schema for this view.`);
-    }
+    const files = filesWithSuffix(join(base, dir), '.js');
+    if (!files.includes('view.js') || !files.includes('schema.js')) continue;
     const view = binding('view', `${dir}/view.js`);
     const schema = binding('schema', `${dir}/schema.js`);
-    const strings = existsSync(join(base, dir, 'strings.js')) ? binding('strings', `${dir}/strings.js`) : 'null';
-    views.push(`[${JSON.stringify(type)}]: { view: ${view}, schema: ${schema}, strings: ${strings} }`);
+    const strings = files.includes('strings.js') ? binding('strings', `${dir}/strings.js`) : 'null';
+    const key = JSON.stringify(type);
+    rows.push(`VIEWS[${key}] = { view: ${view}, schema: ${schema}, strings: ${strings} };`);
+    rows.push(`SCHEMAS[${key}] = ${schema};`);
   }
   for (const name of filesWithSuffix(join(base, 'tracers'), '.js')) {
     const tracer = binding('tracer', `tracers/${name}`);
-    tracers.push(`[${JSON.stringify(name.slice(0, -3))}]: ${tracer}`);
+    rows.push(`TRACERS[${JSON.stringify(name.slice(0, -3))}] = ${tracer};`);
   }
-  const object = rows => rows.length ? `{\n  ${rows.join(',\n  ')}\n}` : '{}';
-  return [...imports, `export const VIEWS = ${object(views)};`, `export const TRACERS = ${object(tracers)};`].join('\n');
+  return [...imports, ...rows].join('\n');
+}
+
+function temmlStyles(css) {
+  // Match leaf rules, including those inside @supports. Dropping the SVG mask
+  // in .tml-cancelto means \cancelto is drawn without its arrow.
+  return css.replace(/\/\*[\s\S]*?\*\/|([^{};]+)\{([^{}]*)\}/g, (rule, selector, declarations) => {
+    if (!selector) return rule;
+    const name = selector.replace(/\/\*[\s\S]*?\*\//g, '').trim();
+    if (/^(?:@font-face|body)$/i.test(name) || /url\s*\(/i.test(declarations)) return '';
+    return rule;
+  }).replace(/[ \t]+$/gm, '').trimEnd();
 }
 
 function styles(rootDir) {
   const base = join(rootDir, 'engine/styles');
   const views = filesWithSuffix(join(base, 'views'), '.css').map(name => 'views/' + name);
-  return ['tokens.css', 'shell.css', 'components.css', ...views]
+  const files = ['tokens.css', 'shell.css', 'components.css', ...views]
     .filter(name => existsSync(join(base, name)))
-    .map(name => `/* engine/styles/${name} */\n${readFileSync(join(base, name), 'utf8')}\n`)
-    .join('\n');
+    .map(name => 'engine/styles/' + name);
+  return [...files, temml].map(file => {
+    const source = readFileSync(join(rootDir, file), 'utf8');
+    const css = file === temml ? temmlStyles(source) : source;
+    const forbidden = /url\s*\(|@import|@font-face/i.exec(css);
+    if (forbidden) throw new Error(`Cannot inline ${file}: forbidden CSS "${forbidden[0]}".`);
+    return `/* ${file} */\n${css}\n`;
+  }).join('\n');
 }
 
 function vendorCode(rootDir) {
@@ -130,6 +150,7 @@ export function build(rootDir) {
     'vx.css': styles(rootDir),
     'vendor.js': vendorCode(rootDir)
   };
+  // Omit sandbox.js and its manifest entry until the Worker entry point exists.
   if (existsSync(join(rootDir, sandbox))) outputs['sandbox.js'] = script(sandbox);
 
   const dist = join(rootDir, 'engine/dist');
