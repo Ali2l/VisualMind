@@ -2,17 +2,17 @@
   "version": "0.1.0",
   "files": {
     "vx.js": {
-      "sha256": "19ca1a96d24d7524e050e47f8a129fff48e1cc6e210863f4791c9b53d4be0e86",
-      "bytes": 449
+      "sha256": "4368350a6dc100115128b1653ff0f1c3149b5182a20d78cfb7433da5fcc94fc4",
+      "bytes": 624
     },
     "vx.css": {
-      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "bytes": 0
+      "sha256": "2f7ac6b7e39d70b1684fc23ea5c6d00a61b391e4243ccdf2ab9b7b48aeabb560",
+      "bytes": 14370
     },
     "vendor.js": {
       "sha256": "82335f78710c7f639d755f28be6cf92c043fb6d44fdb31241149f60f7dda37ba",
       "bytes": 99605
     }
   },
-  "inputsHash": "5b2ca645294ee43b7f37693e0f1767e178c6257d701aeb2772ec640ca505cb98"
+  "inputsHash": "bb3223031d9f4d61b866847c578ed01f92e699bbe38211e00ec866f895082244"
 }

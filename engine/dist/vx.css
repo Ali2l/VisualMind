@@ -1,0 +1,660 @@
+/* engine/styles/tokens.css */
+:root {
+  --space-4: 4px;
+  --space-8: 8px;
+  --space-12: 12px;
+  --space-16: 16px;
+  --space-24: 24px;
+  --space-32: 32px;
+  --space-48: 48px;
+  --radius-control: 6px;
+  --radius-card: 10px;
+  --radius-panel: 14px;
+  --border-width: 1px;
+  --focus-width: 2px;
+  --shadow-stage: none;
+
+  --font-system: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Arabic", "Noto Sans", sans-serif;
+  --font-ui: var(--font-system);
+  --font-code: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Cascadia Mono",
+    "Liberation Mono", "DejaVu Sans Mono", "Geeza Pro", "Segoe UI", monospace;
+  --size-12: 12px;
+  --size-13: 13px;
+  --size-14: 14px;
+  --size-15: 15px;
+  --size-16: 16px;
+  --size-20: 20px;
+  --size-28: 28px;
+  --weight-semibold: 600;
+
+  --duration-fast: 120ms;
+  --duration-panel: 200ms;
+  --duration-layout: 400ms;
+  --ease-enter: ease-out;
+  --ease-travel: ease-in-out;
+}
+
+:root, [lang] {
+  --size-small: var(--size-12);
+  --size-label: var(--size-13);
+  --size-body: var(--size-14);
+  --line-body: 1.65;
+}
+
+:root:lang(ar), [lang]:lang(ar) {
+  --size-small: var(--size-13);
+  --size-label: var(--size-14);
+  --size-body: var(--size-15);
+  --line-body: 1.85;
+}
+
+/* Precomposed sRGB fills (12% and 18% solid over surface) also work on canvas. */
+:root {
+  color-scheme: light;
+  --bg: #FAFAF7;
+  --surface: #FFFFFF;
+  --surface-2: #F3F2EE;
+  --border: #E2E0D9;
+  --text: #1C1B19;
+  --text-2: #55524C;
+  --text-3: #7A766E;
+  --focus: #1D4ED8;
+  --shadow-panel: 0 8px 24px #1C1B191A;
+  --blue-solid: #2563EB;
+  --blue-soft: #E5ECFD;
+  --blue-ink: #2159D4;
+  --purple-solid: #7C3AED;
+  --purple-soft: #EFE7FD;
+  --purple-ink: #7C3AED;
+  --orange-solid: #C2620A;
+  --orange-soft: #F8ECE2;
+  --orange-ink: #9B4E08;
+  --green-solid: #15803D;
+  --green-soft: #E3F0E8;
+  --green-ink: #137337;
+  --red-solid: #DC2626;
+  --red-soft: #FBE5E5;
+  --red-ink: #C62222;
+  --cyan-solid: #0E7490;
+  --cyan-soft: #E2EEF2;
+  --cyan-ink: #0D6E89;
+  --gray-solid: #6B7280;
+  --gray-soft: #EDEEF0;
+  --gray-ink: #606773;
+  --yellow-solid: #CA8A04;
+  --yellow-soft: #F9F1E1;
+  --yellow-ink: #8D6103;
+  --teal-solid: #0F766E;
+  --teal-soft: #E2EFEE;
+  --teal-ink: #0E7069;
+  --pink-solid: #BE185D;
+  --pink-soft: #F7E3EC;
+  --pink-ink: #BE185D;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0F1318;
+  --surface: #161B22;
+  --surface-2: #1C222B;
+  --border: #2A313C;
+  --text: #E8ECF1;
+  --text-2: #A7B0BC;
+  --text-3: #7D8794;
+  --focus: #8AB4FF;
+  --shadow-panel: 0 8px 24px #00000040;
+  --blue-solid: #6EA8FE;
+  --blue-soft: #26344A;
+  --blue-ink: #6EA8FE;
+  --purple-solid: #B79CFF;
+  --purple-soft: #33324A;
+  --purple-ink: #B79CFF;
+  --orange-solid: #F5B454;
+  --orange-soft: #3E372B;
+  --orange-ink: #F5B454;
+  --green-solid: #5FD08B;
+  --green-soft: #233C35;
+  --green-ink: #5FD08B;
+  --red-solid: #FF7B7B;
+  --red-soft: #402C32;
+  --red-ink: #FF7B7B;
+  --cyan-solid: #56C7DD;
+  --cyan-soft: #223A44;
+  --cyan-ink: #56C7DD;
+  --gray-solid: #9AA4B2;
+  --gray-soft: #2E343C;
+  --gray-ink: #9AA4B2;
+  --yellow-solid: #FFD84D;
+  --yellow-soft: #403D2A;
+  --yellow-ink: #FFD84D;
+  --teal-solid: #5CCFC0;
+  --teal-soft: #233B3E;
+  --teal-ink: #5CCFC0;
+  --pink-solid: #FF8CC6;
+  --pink-soft: #402F40;
+  --pink-ink: #FF8CC6;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="auto"] {
+    color-scheme: dark;
+    --bg: #0F1318;
+    --surface: #161B22;
+    --surface-2: #1C222B;
+    --border: #2A313C;
+    --text: #E8ECF1;
+    --text-2: #A7B0BC;
+    --text-3: #7D8794;
+    --focus: #8AB4FF;
+    --shadow-panel: 0 8px 24px #00000040;
+    --blue-solid: #6EA8FE;
+    --blue-soft: #26344A;
+    --blue-ink: #6EA8FE;
+    --purple-solid: #B79CFF;
+    --purple-soft: #33324A;
+    --purple-ink: #B79CFF;
+    --orange-solid: #F5B454;
+    --orange-soft: #3E372B;
+    --orange-ink: #F5B454;
+    --green-solid: #5FD08B;
+    --green-soft: #233C35;
+    --green-ink: #5FD08B;
+    --red-solid: #FF7B7B;
+    --red-soft: #402C32;
+    --red-ink: #FF7B7B;
+    --cyan-solid: #56C7DD;
+    --cyan-soft: #223A44;
+    --cyan-ink: #56C7DD;
+    --gray-solid: #9AA4B2;
+    --gray-soft: #2E343C;
+    --gray-ink: #9AA4B2;
+    --yellow-solid: #FFD84D;
+    --yellow-soft: #403D2A;
+    --yellow-ink: #FFD84D;
+    --teal-solid: #5CCFC0;
+    --teal-soft: #233B3E;
+    --teal-ink: #5CCFC0;
+    --pink-solid: #FF8CC6;
+    --pink-soft: #402F40;
+    --pink-ink: #FF8CC6;
+  }
+}
+
+[data-motion="off"] {
+  --duration-fast: 0ms;
+  --duration-panel: 0ms;
+  --duration-layout: 0ms;
+}
+
+:is([data-motion="off"], [data-motion="off"] *),
+:is([data-motion="off"], [data-motion="off"] *)::before,
+:is([data-motion="off"], [data-motion="off"] *)::after {
+  transition: none !important;
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: 0ms;
+    --duration-panel: 0ms;
+    --duration-layout: 0ms;
+  }
+
+  *, *::before, *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+
+/* engine/styles/shell.css */
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-ui);
+}
+
+:where(body, body [lang]) {
+  font-size: var(--size-body);
+  line-height: var(--line-body);
+}
+
+button, input, select, textarea {
+  font: inherit;
+  color: inherit;
+}
+
+code, pre, kbd, samp {
+  font-family: var(--font-code);
+}
+
+table, output, .vx-counter, .vx-readout {
+  font-variant-numeric: tabular-nums;
+}
+
+:lang(ar) {
+  letter-spacing: normal;
+}
+
+em:lang(ar), i:lang(ar) {
+  font-style: normal;
+  font-weight: var(--weight-semibold);
+}
+
+:focus-visible {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-width);
+}
+
+/* Labels, substituted values and technical runs carry their own explicit dir. */
+bdi[dir], code[dir], .vx-isolate[dir] {
+  unicode-bidi: isolate;
+}
+
+.vx-ltr[dir="ltr"], pre[dir="ltr"], math {
+  direction: ltr;
+}
+
+.vx-rtl[dir="rtl"] {
+  direction: rtl;
+}
+
+[dir="rtl"] {
+  --inline-direction: -1;
+}
+
+[dir="ltr"] {
+  --inline-direction: 1;
+}
+
+.vx-arrow {
+  display: inline-block;
+  vertical-align: middle;
+  transform: scaleX(var(--inline-direction, 1));
+}
+
+.vx-bilingual {
+  display: inline-grid;
+}
+
+.vx-bilingual > * {
+  grid-area: 1 / 1;
+}
+
+.vx-bilingual > [aria-hidden="true"] {
+  visibility: hidden;
+}
+
+#vx-root > h1, #vx-root > p {
+  max-inline-size: 72ch;
+  margin-inline: auto;
+  padding-inline: var(--space-24);
+  overflow-wrap: anywhere;
+}
+
+#vx-root > h1 {
+  margin-block: var(--space-48) var(--space-16);
+  font-size: var(--size-28);
+  font-weight: var(--weight-semibold);
+}
+
+#vx-root > p {
+  margin-block: var(--space-16);
+  color: var(--text-2);
+}
+
+
+/* engine/vendor/temml/Temml-Local.css */
+/*
+Temml.woff2 is a clone of KaTeX_Script-Regular, except that the code points
+have been changed from ASCII to Unicode Mathematical Alphanumeric Symbols Script capitals,
+Unicode range 1D49C to 1D4B5.
+*/
+
+math {
+  font-family: "Cambria Math", 'STIXTwoMath-Regular', 'NotoSansMath-Regular', math;
+  font-style: normal;
+  font-weight: normal;
+  line-height: normal;
+  font-size-adjust: none;
+  text-indent: 0;
+  text-transform: none;
+  letter-spacing: normal;
+  word-wrap: normal;
+  direction: ltr;
+  /* Prevent Firefox from omitting the dot on i or j. */
+  font-feature-settings: "dtls" off;
+}
+
+math * {
+  border-color: currentColor;
+}
+
+/* display: block is necessary in Firefox and Safari.
+ * Not in Chromium, which recognizes display: "block math" written inline. */
+ math.tml-display {
+  display: block;
+  width: 100%;
+}
+
+*.mathcal {
+  /* NotoSans */
+  font-feature-settings: 'ss01';
+}
+
+math .mathscr {
+  font-family: "Temml";
+}
+
+mo.tml-prime {
+  font-family: Temml;
+}
+
+/* Cramped superscripts in WebKit */
+mfrac > :nth-child(2),
+msqrt,
+mover > :first-child {
+  math-shift: compact
+}
+
+.menclose {
+  display: inline-block;
+  position: relative;
+  padding: 0.5ex 0ex;
+}
+
+@supports (-moz-appearance: none) {
+  /* \vec w/o italic correction for Firefox */
+  .tml-vec {
+    transform: scale(0.75)
+  }
+  /* Fix \cancelto in Firefox */
+  .ff-narrow {
+    width: 0em;
+  }
+  .ff-nudge-left {
+    margin-left: -0.2em;
+  }
+  /* Squash hidden mrows in \bordermatrix. Messes with centering, but necessary to squash. */
+  .ff-squash mtd {
+    display: block;
+    height: 0;
+  }
+}
+
+@supports (not (-moz-appearance: none)) {
+  /* Chromium and WebKit */
+  /* prime vertical alignment */
+  mo.tml-prime {
+    font-family: Temml;
+  }
+  /* Italic correction on superscripts */
+  .tml-sml-pad {
+    padding-left: 0.05em;
+  }
+  .tml-med-pad {
+    padding-left: 0.10em;
+  }
+  .tml-lrg-pad {
+    padding-left: 0.15em;
+  }
+}
+
+@supports (-webkit-backdrop-filter: blur(1px)) {
+  /* WebKit vertical & italic correction on accents */
+  .wbk-acc {
+    /* lower by x-height distance */
+    transform: translate(0em, 0.431em);
+  }
+  .wbk-sml {
+    transform: translate(0.07em, 0);
+  }
+  .wbk-sml-acc {
+    transform: translate(0.07em, 0.431em);
+  }
+  .wbk-sml-vec {
+    transform: scale(0.75) translate(0.07em, 0);
+  }
+  .wbk-med {
+    transform: translate(0.14em, 0);
+  }
+  .wbk-med-acc {
+    transform: translate(0.14em, 0.431em);
+  }
+  .wbk-med-vec {
+    transform: scale(0.75) translate(0.14em, 0);
+  }
+  .wbk-lrg {
+    transform: translate(0.21em, 0);
+  }
+  .wbk-lrg-acc {
+    transform: translate(0.21em, 0.431em);
+  }
+  .wbk-lrg-vec {
+    transform: scale(0.75) translate(0.21em, 0);
+  }
+}
+
+/* \cancel & \phase use background images. Get them to print. */
+menclose {
+  -webkit-print-color-adjust: exact;  /* Chrome & Edge */
+          print-color-adjust: exact;
+}
+
+/* Array cell justification in Firefox & WebKit */
+.tml-right {
+  text-align: right;
+}
+.tml-left {
+  text-align: left;
+}
+
+/* For CD labels that grow to the left in Firefox and WebKit */
+.tml-shift-left { margin-left:-200% }
+
+/* Styles for Chromium only */
+@supports (not (-webkit-backdrop-filter: blur(1px))) and (not (-moz-appearance: none)) {
+  /* Italic correction on accents */
+  .chr-sml {
+    transform: translate(0.07em, 0)
+  }
+  .chr-sml-vec {
+    transform: scale(0.75) translate(0.07em, 0)
+  }
+  .chr-med {
+    transform: translate(0.14em, 0)
+  }
+  .chr-med-vec {
+    transform: scale(0.75) translate(0.14em, 0)
+  }
+  .chr-lrg {
+    transform: translate(0.21em, 0)
+  }
+  .chr-lrg-vec {
+    transform: scale(0.75) translate(0.21em, 0)
+  }
+
+  /* For CD labels that grow to the left */
+  .tml-shift-left { margin-left:-100% }
+
+  /* MathML Core & Chromium do not support the MathML 3.0 element <menclose> attributes. */
+  /* So use styles. */
+  menclose {
+    position: relative;
+    padding: 0.5ex 0ex;
+  }
+
+    .tml-overline {
+    padding: 0.1em 0 0 0;
+    border-top: 0.065em solid;
+  }
+
+  .tml-underline {
+    padding: 0 0 0.1em 0;
+    border-bottom: 0.065em solid;
+  }
+
+  .tml-cancel {
+    display: inline-block;
+    position: absolute;
+    left: 0.5px;
+    bottom: 0;
+    width: 100%;
+    height: 100%;
+    background-color: currentColor;
+  }
+  .upstrike {
+    clip-path: polygon(0.05em 100%, 0em calc(100% - 0.05em), calc(100% - 0.05em) 0em, 100% 0.05em);
+  }
+  .downstrike {
+    clip-path: polygon(0em 0.05em, 0.05em 0em, 100% calc(100% - 0.05em), calc(100% - 0.05em) 100%);
+  }
+  .sout {
+    clip-path: polygon(0em calc(55% + 0.0333em), 0em calc(55% - 0.0333em), 100% calc(55% - 0.0333em), 100% calc(55% + 0.0333em));
+  }
+  .tml-xcancel {
+    clip-path: polygon(0.05em 0em, 0em 0.05em, calc(50% - 0.05em) 50%, 0em calc(100% - 0.05em), 0.05em 100%, 50% calc(50% + 0.05em), calc(100% - 0.05em) 100%, 100% calc(100% - 0.05em), calc(50% + 0.05em) 50%, 100% 0.05em, calc(100% - 0.05em) 0%, 50% calc(50% - 0.05em));
+  }
+
+  .longdiv-top {
+    border-top: 0.067em solid;
+    padding: 0.1em 0.2em 0.2em 0.433em;
+  }
+  .longdiv-arc {
+    position: absolute;
+    top: 0;
+    bottom: 0.1em;
+    left: -0.4em;
+    width: 0.7em;
+    border: 0.067em solid;
+    transform: translateY(-0.067em);
+    border-radius: 70%;
+    clip-path: inset(0 0 0 0.4em);
+    box-sizing: border-box;}
+    .menclose {display: inline-block;
+    text-align: left;
+    position: relative;
+  }
+
+  .phasor-bottom {
+    border-bottom: 0.067em solid;
+    padding: 0.2em 0.2em 0.1em 0.6em;
+  }
+  .phasor-angle {
+    display: inline-block;
+    position: absolute;
+    left: 0.5px;
+    bottom: -0.04em;
+    height: 100%;
+    aspect-ratio: 0.5;
+    background-color: currentColor;
+    clip-path: polygon(0.05em 100%, 0em calc(100% - 0.05em), calc(100% - 0.05em) 0em, 100% 0.05em);
+  }
+
+  .tml-fbox {
+    padding: 3pt;
+    border: 1px solid;
+  }
+
+  .circle-pad {
+    padding: 0.267em;
+  }
+  .textcircle {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    right: 0;
+    left: 0;
+    border: 0.067em solid;
+    border-radius: 50%;
+   }
+
+   .actuarial {
+    padding: 0.03889em 0.03889em 0 0.03889em;
+    border-width: 0.08em 0.08em 0em 0em;
+    border-style: solid;
+    margin-right: 0.03889em;
+   }
+
+   /* Stretch \widetilde */
+  .tml-tilde-2 {
+    transform: scale(2.0, 1.1)
+  }
+  .tml-tilde-3 {
+    transform: scale(3.0, 1.1)
+  }
+  .tml-tilde-4 {
+    transform: scale(4.0, 1.1)
+  }
+  /* Stretch \widehat */
+  .tml-hat-1 {
+    transform: scale(1.9, 1.0)
+  }
+  .tml-hat-2 {
+    transform: scale(3.9, 1.0)
+  }
+  .tml-hat-3 {
+    transform: scale(5.8, 1.0)
+  }
+  .tml-hat-4 {
+    transform: scale(7.8, 1.0)
+  }
+
+  /* set array cell justification */
+  .tml-right {
+    text-align: -webkit-right;
+  }
+  .tml-left {
+    text-align: -webkit-left;
+  }
+}
+
+.special-fraction {
+  font-family: 'STIX TWO', 'Times New Roman', Times, Tinos, serif;
+}
+
+/* flex-wrap for line-breaking in Chromium */
+math {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+}
+math > mrow {
+  padding: 0.5ex 0ex;
+}
+
+/* Default mtd top padding is 0.5ex per MathML-Core and user-agent CSS */
+/* We adjust for jot and small */
+mtable.tml-jot > mtr > mtd {
+  padding-top: 0.7ex;
+  padding-bottom: 0.7ex;
+}
+mtable.tml-small mtd {
+  padding-top: 0.35ex;
+  padding-bottom: 0.35ex;
+}
+
+/* Firefox */
+@-moz-document url-prefix() {
+  /* Avoid flex-wrap */
+  math { display: inline; }
+  math > mrow { padding: 0 }
+  /* Adjust Firefox spacing between array rows */
+  mtd, mtable.tml-small mtd { padding-top: 0; padding-bottom: 0; }
+  mtable.tml-jot > mtr > mtd { padding-top: 0.2ex; padding-bottom: 0.2ex; }
+}
+
+/* AMS environment auto-numbering via CSS counter. */
+.tml-eqn::before {
+  counter-increment: tmlEqnNo;
+  content: "(" counter(tmlEqnNo) ")";
+}
