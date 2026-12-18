@@ -10,11 +10,13 @@ const booted = 'Boolean(globalThis.VX)';
 const settle = page => page.evaluate(async () => { await VX.ready; await VX.settled(); });
 
 async function open(env, name, options = {}) {
-  // The page assembler is delivered separately. Keep other suites discoverable
-  // before it lands, but require it whenever a shell case actually runs.
   const { assemblePage } = await import('../../scripts/lib/page.mjs');
   const raw = JSON.parse(readFileSync(join(env.repoRoot, 'examples/flow-notes.vx.json'), 'utf8'));
   if (options.manual) delete raw.flows.booking.scenarios[2].given;
+  if (options.guided) {
+    raw.flows.booking.inputs[1].target = 'db';
+    raw.tour.stops[1].predict = { q: 'Available?', options: ['Yes', 'No'], answer: 1, why: 'Offline' };
+  }
   const doc = normalize(raw, SCHEMAS);
   doc.rendered = { docId: '0123456789abcdef', created: '2026-01-01T00:00:00Z',
     generator: 'visual-explain 0.1.0', sources: {} };
@@ -46,7 +48,93 @@ async function physicalRestart(page) {
   })));
 }
 
+function guidedCase(mobile, lang) {
+  const size = mobile ? '390x844' : '1440x900';
+  return {
+    name: 'shell landing, inspector, search, help, tour and what-if ' + lang + ' ' + size,
+    async run(env) {
+      const { assert } = env;
+      const page = await open(env, lang + '-' + size, { mobile, hash: 'motion=instant&lang=' + lang, guided: true });
+      const visible = selector => page.evaluate(s => !!document.querySelector(s)?.getClientRects().length, selector);
+      const details = async () => {
+        if (!mobile) return;
+        assert.equal(await visible('.vx-inspector'), false);
+        await page.tap('.vx-peek ' + control('details'));
+      };
+      assert.equal((await state(page)).tour, null);
+      assert.equal(await visible('[data-vx-prediction]'), false);
+      if (mobile) await page.tap(control('inspector'));
+      assert.ok(await visible('[data-vx-landing]'));
+      await page.click(control('start-play'));
+      await page.waitFor('VX.state().playing && VX.state().position === 0');
+      await page.click('.vx-notes ' + control('entity'));
+      assert.equal((await state(page)).selection.id, 'api');
+      await details();
+      assert.equal((await state(page)).tab, 'item');
+      assert.ok(await visible('[data-vx-tab="item"][aria-selected="true"]'));
+      assert.ok(await visible('.vx-inspector [data-vx-code="inline"] [data-vx-line="2"]'));
+      assert.match(await page.evaluate(() => document.querySelector('.vx-inspector').innerText),
+        lang === 'ar' ? /خدمة الحجز/ : /Booking service/);
+      if (mobile) await page.press('Escape');
+      await page.press('?', { shift: true });
+      assert.ok(await visible('dialog[open] ' + control('keys')));
+      await page.press('Escape');
+      assert.equal(await visible('dialog[open]'), false);
+      await page.press('/');
+      await page.type(control('query'), 'سجل الحجوزات');
+      assert.ok(await visible('dialog mark'));
+      await page.press('Enter');
+      assert.equal((await state(page)).selection.id, 'db');
+      await details();
+      await page.click('.vx-inspector [data-vx-input="offline"]');
+      await page.waitFor('VX.state().flow.scenario === "down"');
+      assert.equal((await state(page)).flow.inputs.offline, true);
+      await page.click('.vx-inspector ' + control('inputs-reset'));
+      await page.waitFor('VX.state().flow.scenario === "ok"');
+      if (mobile) await page.click(control('inspector-close'));
+      if (mobile) await page.tap(control('options'));
+      await page.click('.vx-strip ' + control('inputs'));
+      await page.click('.vx-strip [data-vx-input="offline"]');
+      await page.waitFor('VX.state().flow.scenario === "down"');
+      await page.click('.vx-strip ' + control('inputs-reset'));
+      await page.waitFor('VX.state().flow.scenario === "ok"');
+      await page.click('.vx-strip ' + control('inputs'));
+      if (mobile) await page.tap(control('options'));
+      await page.press('k', { ctrl: true });
+      await page.type(control('query'), 'Failure cases');
+      await page.click('dialog [data-vx-type="view"]');
+      assert.equal((await state(page)).view, 'errors');
+      await page.click(control('more'));
+      await page.click(control('help'));
+      await page.press('Escape');
+      await page.waitFor('document.activeElement.dataset.vxAction === "more"');
+      const before = await state(page);
+      await page.press('g');
+      assert.deepEqual((await state(page)).tour, { stop: 1, count: 2 });
+      assert.ok(await visible('[data-vx-tour="1"]'));
+      await page.click(control('tour-next'));
+      assert.equal((await state(page)).tour.stop, 2);
+      assert.equal((await state(page)).predict.pending, true);
+      await page.click('[data-vx-option="0"]');
+      assert.ok(await visible('[data-vx-prediction="answered"]'));
+      await page.press('PageUp');
+      assert.equal((await state(page)).tour.stop, 1);
+      await page.press('PageDown');
+      assert.equal((await state(page)).predict.pending, false);
+      await page.click(control('tour-exit'));
+      // §2.6.1 preserves the current view and cursor. The final stop is
+      // deliberately in the same view as the pre-tour state.
+      assert.deepEqual(await state(page), before);
+      assert.ok(await visible('[data-vx-caption]'));
+      assert.equal(await visible('[data-vx-tour]'), false);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await clean(page, assert);
+    }
+  };
+}
+
 export const tests = [
+  ...[false, true].flatMap(mobile => ['ar', 'en'].map(lang => guidedCase(mobile, lang))),
   {
     name: 'shell file boot, transport controls and physical keys',
     async run(env) {

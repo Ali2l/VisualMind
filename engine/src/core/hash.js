@@ -13,7 +13,10 @@ const maxInputs = 2000;
 export function selectionFor(doc, view, ref) {
   const sel = parseSel(typeof ref === 'string' ? ref : formatSel(ref));
   if (!sel) return null;
-  if (sel.type === 'entity') return own(doc.entities, sel.id) ? sel : null;
+  if (sel.type === 'entity') {
+    if (own(doc.entities, sel.id)) return sel;
+    return viewInfo(doc, view).elements.some(e => e.type === 'entity' && e.id === sel.id) ? sel : null;
+  }
   if (viewInfo(doc, view).elements.some(e => e.type === sel.type && e.id === sel.id)) {
     return { ...sel, viewId: view.id };
   }
@@ -96,7 +99,7 @@ export function decodeHash(hash, doc, state = {}) {
   if (sel) out.sel = sel;
   const g = fields.get('g');
   if (/^\d+$/.test(g) && Number(g) > 0) {
-    const count = (doc.tour ?? generatedTour(doc))?.stops.length;
+    const count = state.stops?.length ?? (doc.tour ?? generatedTour(doc)).stops.length;
     if (count) out.g = Math.min(count, Number(g));
   }
   return out;

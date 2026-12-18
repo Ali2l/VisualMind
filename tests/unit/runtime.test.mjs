@@ -11,6 +11,8 @@ import { decodeHash, encodeHash } from '../../engine/src/core/hash.js';
 import { beatDuration } from '../../engine/src/core/playback.js';
 import { resolvePrefs } from '../../engine/src/core/prefs.js';
 import { tracer } from '../../engine/src/tracers/bubble-sort.js';
+import { searchResults } from '../../engine/src/ui/search.js';
+import { playTarget } from '../../engine/src/ui/landing.js';
 
 function booking(change) {
   const raw = JSON.parse(readFileSync(new URL('../../examples/flow-notes.vx.json', import.meta.url)));
@@ -23,6 +25,120 @@ function booking(change) {
 const doc = booking();
 const start = () => initialState(doc);
 const seats = value => ({ id: 'seats', raw: value });
+
+test('selection opens a collapsed dock, while a narrow inspector waits for Details', () => {
+  const initial = start();
+  const collapsed = a.toggleInspector(initial);
+  assert.deepEqual(collapsed.inspector, { open: false, tab: 'doc' });
+  const selected = a.select(a.play(collapsed), { sel: 'api' });
+  assert.deepEqual(selected.inspector, { open: true, tab: 'item' });
+  assert.equal(selected.playing, null);
+  const active = a.setTab(a.play(selected), 'step');
+  assert.equal(a.advance(active, 'booking').inspector.tab, 'step');
+  assert.equal(active.playing, 'booking');
+  assert.strictEqual(a.setTab(active, 'unknown'), active);
+  const narrow = a.select(a.setDocked(active, false), { sel: 'client' });
+  assert.deepEqual(narrow.inspector, { open: false, tab: 'item' });
+  const drawer = a.toggleInspector(a.play(narrow));
+  assert.equal(drawer.playing, null);
+  assert.equal(drawer.inspector.open, true);
+  const reached = a.showReach(drawer, false);
+  assert.deepEqual([...reached.reach], [['api', 1], ['db', 2]]);
+  assert.equal(a.clearSelection(reached).reach, null);
+  assert.deepEqual(initial.inspector, { open: true, tab: 'doc' });
+});
+
+test('palette matches original bilingual names, folded Arabic and terms, and lands on the result', () => {
+  const [entity] = searchResults(doc, 'خِـدمه الحجز', 'en');
+  assert.deepEqual([entity.type, entity.id, entity.name], ['entity', 'api', 'Booking service']);
+  assert.equal(entity.match.slice(entity.start, entity.end), 'خدمة الحجز');
+  assert.equal(searchResults(doc, 'BOOKING SERVICE', 'ar')[0].id, 'api');
+  const [view] = searchResults(doc, 'failure cases', 'ar');
+  const [term] = searchResults(doc, 'ledger', 'ar').filter(r => r.type === 'term');
+  assert.equal(term.id, 'ledger');
+  assert.deepEqual(searchResults(doc, '<no match>'), []);
+  const open = a.setOverlay(a.play(a.seek(start(), 2)), 'search');
+  assert.equal(open.playing, null);
+  const moved = a.go(open, view.id);
+  const item = a.showEntity(moved, entity);
+  assert.equal(item.viewId, 'errors');
+  assert.equal(item.selection.id, 'api');
+  assert.equal(item.inspector.tab, 'item');
+  assert.equal(cursorAt(item).pos, 2);
+});
+
+test('landing plays the success path and what-if edits, invalid drafts and reset respect the pick rule', () => {
+  const state = a.setInputsOpen(a.pickScenario(start(), { scenario: 'empty' }), true);
+  assert.equal(a.go(a.go(state, 'errors'), 'start').disclosures.start, true);
+  const target = playTarget(state);
+  assert.deepEqual([target.view, target.scenario], ['start', 'ok']);
+  const playing = a.startPlayback(state, target);
+  assert.equal(playing.playing, 'booking');
+  assert.equal(cursorAt(playing).pos, -1);
+  const draft = a.input(playing, { ...seats('0'), draft: true });
+  assert.equal(cursorAt(draft).scenarioId, 'ok');
+  const edited = a.input(draft, seats('0'));
+  assert.equal(cursorAt(edited).scenarioId, 'empty');
+  const invalid = a.input(edited, seats(99));
+  assert.equal(cursorAt(invalid).inputs.seats, 0);
+  const reset = cursorAt(a.resetInputs(invalid));
+  assert.equal(reset.scenarioId, 'ok');
+  assert.deepEqual({ ...reset.inputs }, { seats: 2, offline: false });
+  assert.deepEqual(Object.keys(reset.drafts), []);
+});
+
+test('tour predictions reveal one beat, remember answers on revisits, and exit in place', () => {
+  const predict = { q: 'Will it save?', options: ['Yes', 'No'], answer: 1, why: 'Offline' };
+  const stops = [doc.tour.stops[0], { ...doc.tour.stops[1], predict, at: { step: 'timeout' } },
+    { ...doc.tour.stops[0], at: { scenario: 'ok', values: { seats: 3 }, step: 'check' } }];
+  const source = { ...doc, tour: { stops } };
+  const initial = initialState(source);
+  assert.equal(initial.tour, null);
+  const auto = { ...doc, tour: { autostart: true, stops } };
+  assert.equal(initialState(auto).tour.stop, 1);
+  assert.equal(initialState(auto, {}, { v: 'errors' }).tour, null);
+  const waiting = a.tourNext(a.tourStart(initial));
+  assert.equal(cursorAt(waiting).scenarioId, 'down');
+  assert.equal(cursorAt(waiting).pos, 1);
+  assert.equal(waiting.pending, true);
+  assert.equal(waiting.playing, null);
+  const explored = a.prev(waiting);
+  assert.equal(explored.pending, true);
+  const revealed = a.advance(a.tourNext(explored), 'booking');
+  assert.equal(revealed.tour.answers[2], null);
+  assert.equal(cursorAt(revealed).pos, 2);
+  const answered = a.advance(a.tourAnswer(waiting, { n: 2, option: 0 }), 'booking');
+  assert.equal(answered.playing, null);
+  const last = a.tourNext(answered);
+  assert.equal(cursorAt(last).inputs.seats, 3);
+  assert.equal(cursorAt(last).pos, 1);
+  const previous = a.tourGo(last, last.tour.stop - 1);
+  assert.equal(previous.pending, false);
+  assert.equal(previous.tour.answers[2], 0);
+  assert.equal(cursorAt(previous).pos, 2);
+  const left = a.tourExit(previous);
+  assert.equal(left.tour, null);
+  assert.equal(left.viewId, previous.viewId);
+  assert.strictEqual(left.cursors, previous.cursors);
+  assert.equal(a.tourStart(left, true).tour.stop, 2);
+  assert.equal(a.tourNext(a.tourStart(left)).pending, true);
+});
+
+test('ordinary playback only asks when enabled and asks again after stepping back', () => {
+  const source = booking(flow => {
+    flow.scenarios[0].steps[1].predict = { q: 'Valid?', options: ['Yes', 'No'], answer: 0 };
+  });
+  const first = a.next(initialState(source));
+  assert.equal(cursorAt(a.next(first)).pos, 1);
+  const waiting = a.next(a.setPredict(first, true));
+  assert.equal(waiting.pending.step, 'check');
+  const answered = a.answerPrediction(waiting, 0);
+  assert.equal(cursorAt(answered).pos, 1);
+  assert.equal(answered.feedback.option, 0);
+  const again = a.advance(a.play(a.prev(answered)), 'booking');
+  assert.equal(again.pending.step, 'check');
+  assert.equal(a.answerPrediction(again, null).playing, 'booking');
+});
 
 test('transport clamps, reuses precomputed states in either direction, replays and stops', () => {
   assert.deepEqual(validate(doc, SCHEMAS, { schema: 'resolved' }).filter(f => f.severity === 'error'), []);

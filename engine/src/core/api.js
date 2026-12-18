@@ -1,7 +1,6 @@
 import { VERSION } from '../version.js';
 import { cursorAt, playerFor } from './cursors.js';
 import { focusOwner } from './actions.js';
-import { usageIndex } from '../shared/index.js';
 
 function plain(value) {
   return JSON.parse(JSON.stringify(value));
@@ -26,7 +25,8 @@ export function snapshot(state) {
   const cursor = cursorAt(state);
   return plain({
     view: state.viewId, lang: state.lang, theme: state.theme, selection: state.selection,
-    tab: state.inspector.tab, playing: Boolean(state.playing), speed: state.speed,
+    tab: !player && state.inspector.tab === 'step' ? 'doc' : state.inspector.tab,
+    playing: Boolean(state.playing), speed: state.speed,
     position: player?.pos ?? null, count: player?.count ?? null, flow: flowState(cursor),
     panes: cursor?.kind === 'compare' ? state.paneKeys.map(key => flowState(cursorAt(state, key))) : undefined,
     tour: state.tour && { stop: state.tour.stop, count: state.stops.length },
@@ -34,24 +34,12 @@ export function snapshot(state) {
   });
 }
 
-function describe(state, stage) {
-  const { doc, selection } = state;
-  if (!selection) return null;
-  if (selection.type !== 'entity') return stage.describe(selection) ?? null;
-  const entity = doc.entities[selection.id];
-  const usage = usageIndex(doc).get(selection.id);
-  return { title: entity.name, kind: entity.kind, status: entity.status, note: entity.note, refs: entity.refs,
-    sections: entity.details ? [{ title: entity.name, blocks: entity.details }] : [],
-    where: usage && { views: usage.views, files: usage.files, fails: usage.failures.map(f => f.scenarioId),
-      steps: usage.steps.map(item => ({ scenario: item.scenarioId, step: item.stepId })) } };
-}
-
 function frame() {
   return new Promise(resolve => requestAnimationFrame(resolve));
 }
 
 /** @param {object} store @param {object} runtime */
-export function publicApi(store, { actions, stage, motion, sandbox, errors }) {
+export function publicApi(store, { actions, stage, motion, sandbox, errors, describe }) {
   const state = () => snapshot(store.get());
   const call = fn => (...args) => {
     fn(...args);
@@ -91,7 +79,7 @@ export function publicApi(store, { actions, stage, motion, sandbox, errors }) {
     views: () => plain(store.get().doc.views.map(({ id, title }) => ({ id, title }))),
     flows: () => plain(Object.entries(store.get().doc.flows ?? {}).map(([id, flow]) => ({ id, title: flow.title }))),
     configure: options => { actions.configure(options?.motion); },
-    describe: () => plain(describe(store.get(), stage)),
+    describe: () => plain(describe()),
     selfCheck: () => plain(stage.selfCheck()), selfCheckAll
   };
 }

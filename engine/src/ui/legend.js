@@ -8,6 +8,21 @@ import { button } from './topbar.js';
 export function legend(state, { ctx, actions, legendOpen, stage }) {
   const tools = h('div', { class: 'vx-tools' });
   const owner = focusOwner(state);
+  const reach = owner === 'selection' && state.reach;
+  for (const el of stage.el.querySelectorAll('[data-vx-hop]')) delete el.dataset.vxHop;
+  if (reach) {
+    const ids = [state.selection.id, ...reach.keys()];
+    for (const pane of stage.panes()) pane.invoke('focus', ids);
+    for (const node of stage.el.querySelectorAll('[data-vx-node]')) {
+      const hops = reach.get(node.dataset.vxNode);
+      if (hops) node.dataset.vxHop = String(hops);
+    }
+    tools.append(h('span', { class: 'vx-chip' }, ctx.t('item.reach')));
+  }
+  if (state.focusCleared && !owner) {
+    for (const node of stage.el.querySelectorAll('[data-dim="true"]')) node.dataset.dim = 'false';
+    for (const node of stage.el.querySelectorAll('[data-vx-dim="true"]')) node.dataset.vxDim = 'false';
+  }
   if (owner) {
     const label = ctx.t('focus.' + owner, { n: cursorAt(state)?.pos + 1 });
     const name = ctx.t('focus.chip', { owner: label });
@@ -18,7 +33,8 @@ export function legend(state, { ctx, actions, legendOpen, stage }) {
   for (const c of inputCursors(state)) {
     const scenario = c.flow?.scenarios.find(s => s.id === c.scenarioId);
     const basis = effectiveBasis(state.doc, { view, flow: c.flow, scenario });
-    for (const step of c.resolution?.steps ?? []) {
+    for (const [i, step] of (c.resolution?.steps ?? []).entries()) {
+      if (state.pending && c.resolution.beatOf[i] > c.pos) break;
       if (step.outcome && step.outcome !== 'ok') entries.set(step.outcome, ctx.t('outcome.' + step.outcome));
       if (step.status && step.status !== defaultStatus(basis, true)) entries.set(step.status, ctx.t('status.' + step.status));
     }
