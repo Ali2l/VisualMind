@@ -70,6 +70,7 @@ export function createMotion({
   }
 
   return {
+    get pending() { return jobs.size; },
     tween,
     after: (ms, fn, scope) => tween({ ms, done: fn, scope }),
     cancel,
