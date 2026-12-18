@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Driver fixture</title>
+  <style>
+    body {
+      font-family: system-ui, 'Geeza Pro', Tahoma, Arial, sans-serif;
+      background-color: white;
+      transition-duration: 1s;
+      transition-property: transform;
+    }
+    @media (prefers-color-scheme: dark) {
+      body { background-color: rgb(11, 16, 32); color: white; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      body { transition-duration: 0s; }
+    }
+  </style>
+</head>
+<body>
+  <button id="change">Click me</button>
+  <label>Text <input id="text"></label>
+  <p>Last key <output id="key"></output></p>
+  <p lang="ar" dir="rtl">مرحباً بالعالم</p>
+  <button id="throw">Throw an error</button>
+  <button id="fetch">Fetch</button>
+  <output id="status"></output>
+  <script>
+    const change = document.querySelector('#change');
+    change.addEventListener('click', event => {
+      change.textContent = event.isTrusted ? 'Clicked' : 'Untrusted';
+    });
+    document.addEventListener('keydown', event => {
+      document.querySelector('#key').textContent = event.key;
+    });
+    document.querySelector('#throw').addEventListener('click', () => {
+      throw new Error('fixture exception');
+    });
+    document.querySelector('#fetch').addEventListener('click', async () => {
+      const status = document.querySelector('#status');
+      try {
+        await fetch('https://example.invalid/x');
+        status.textContent = 'loaded';
+      } catch {
+        status.textContent = 'failed';
+      }
+    });
+    console.error('fixture console error');
+  </script>
+</body>
+</html>

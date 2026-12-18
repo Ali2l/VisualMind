@@ -1,0 +1,144 @@
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { bundle } from './bundle.mjs';
+import { verifyVendor } from './vendor.mjs';
+
+const registry = 'engine/src/generated/registry.js';
+const sandbox = 'engine/src/sandbox/main.js';
+const dagre = 'engine/vendor/dagre/dagre.min.js';
+const prism = 'engine/vendor/prism/prism-custom-17.min.js';
+
+function entries(dir) {
+  return existsSync(dir) ? readdirSync(dir, { withFileTypes: true }) : [];
+}
+
+function filesWithSuffix(dir, suffix) {
+  return entries(dir).filter(entry => entry.isFile() && entry.name.endsWith(suffix))
+    .map(entry => entry.name).sort();
+}
+
+function version(rootDir) {
+  return JSON.parse(readFileSync(join(rootDir, 'package.json'), 'utf8')).version;
+}
+
+function fingerprint(data) {
+  return { sha256: createHash('sha256').update(data).digest('hex'), bytes: data.length };
+}
+
+/** @param {string} rootDir */
+export function computeInputsHash(rootDir) {
+  const paths = [dagre, prism, 'package.json'];
+  function collect(dir) {
+    for (const entry of entries(join(rootDir, dir))) {
+      const path = `${dir}/${entry.name}`;
+      if (entry.isDirectory()) collect(path);
+      else if (entry.isFile()) paths.push(path);
+    }
+  }
+  collect('engine/src');
+  collect('engine/styles');
+
+  const hash = createHash('sha256');
+  for (const path of paths.sort()) {
+    const data = path === 'package.json' ? Buffer.from(version(rootDir)) : readFileSync(join(rootDir, path));
+    // Frame each input so adjacent paths and arbitrary file bytes cannot run together.
+    hash.update(JSON.stringify([path, data.length])).update(data);
+  }
+  return hash.digest('hex');
+}
+
+/** @param {string} rootDir */
+export function isDistFresh(rootDir) {
+  const dist = join(rootDir, 'engine/dist');
+  try {
+    const manifest = JSON.parse(readFileSync(join(dist, 'manifest.json'), 'utf8'));
+    if (manifest?.version !== version(rootDir) || manifest.inputsHash !== computeInputsHash(rootDir)) return false;
+    const outputs = ['vx.js', 'vx.css', 'vendor.js'];
+    if (existsSync(join(rootDir, sandbox))) outputs.push('sandbox.js');
+    return outputs.every(name => {
+      const { sha256, bytes } = fingerprint(readFileSync(join(dist, name)));
+      const expected = manifest.files?.[name];
+      return expected?.sha256 === sha256 && expected.bytes === bytes;
+    });
+  } catch (error) {
+    if (error.code === 'ENOENT' || error instanceof SyntaxError) return false;
+    throw error;
+  }
+}
+
+function generateRegistry(rootDir) {
+  const imports = [];
+  const views = [];
+  const tracers = [];
+  const base = join(rootDir, 'engine/src');
+  function binding(name, path) {
+    const alias = `binding${imports.length}`;
+    imports.push(`import { ${name} as ${alias} } from ${JSON.stringify('../' + path)};`);
+    return alias;
+  }
+  const types = entries(join(base, 'views')).filter(entry => entry.isDirectory()).map(entry => entry.name);
+  for (const type of types.sort()) {
+    const dir = `views/${type}`;
+    if (!existsSync(join(base, dir, 'view.js'))) continue;
+    if (!existsSync(join(base, dir, 'schema.js'))) {
+      throw new Error(`Missing engine/src/${dir}/schema.js. Export a named schema for this view.`);
+    }
+    const view = binding('view', `${dir}/view.js`);
+    const schema = binding('schema', `${dir}/schema.js`);
+    const strings = existsSync(join(base, dir, 'strings.js')) ? binding('strings', `${dir}/strings.js`) : 'null';
+    views.push(`[${JSON.stringify(type)}]: { view: ${view}, schema: ${schema}, strings: ${strings} }`);
+  }
+  for (const name of filesWithSuffix(join(base, 'tracers'), '.js')) {
+    const tracer = binding('tracer', `tracers/${name}`);
+    tracers.push(`[${JSON.stringify(name.slice(0, -3))}]: ${tracer}`);
+  }
+  const object = rows => rows.length ? `{\n  ${rows.join(',\n  ')}\n}` : '{}';
+  return [...imports, `export const VIEWS = ${object(views)};`, `export const TRACERS = ${object(tracers)};`].join('\n');
+}
+
+function styles(rootDir) {
+  const base = join(rootDir, 'engine/styles');
+  const views = filesWithSuffix(join(base, 'views'), '.css').map(name => 'views/' + name);
+  return ['tokens.css', 'shell.css', 'components.css', ...views]
+    .filter(name => existsSync(join(base, name)))
+    .map(name => `/* engine/styles/${name} */\n${readFileSync(join(base, name), 'utf8')}\n`)
+    .join('\n');
+}
+
+function vendorCode(rootDir) {
+  const sources = [dagre, prism].map(file => {
+    const source = readFileSync(join(rootDir, file), 'utf8');
+    if (/<\/script/i.test(source)) throw new Error(`Cannot inline ${file}: contains </script.`);
+    return source;
+  });
+  const guard = 'globalThis.Prism = globalThis.Prism || {}; globalThis.Prism.manual = true;';
+  return `${sources[0]}\n${guard}\n${sources[1]}\n`;
+}
+
+/** @param {string} rootDir */
+export function build(rootDir) {
+  const { ok, problems } = verifyVendor(rootDir);
+  if (!ok) {
+    const details = problems.map(({ file, reason }) => `${file}: ${reason}`);
+    throw new Error(`Vendor verification failed:\n${details.join('\n')}`);
+  }
+  const virtual = { [registry]: generateRegistry(rootDir) };
+  const script = entry => bundle({ entry, rootDir, virtual }).code;
+  const outputs = {
+    'vx.js': script('engine/src/main.js'),
+    'vx.css': styles(rootDir),
+    'vendor.js': vendorCode(rootDir)
+  };
+  if (existsSync(join(rootDir, sandbox))) outputs['sandbox.js'] = script(sandbox);
+
+  const dist = join(rootDir, 'engine/dist');
+  const manifest = { version: version(rootDir), files: {}, inputsHash: computeInputsHash(rootDir) };
+  mkdirSync(dist, { recursive: true });
+  for (const [name, content] of Object.entries(outputs)) {
+    const data = Buffer.from(content);
+    manifest.files[name] = fingerprint(data);
+    writeFileSync(join(dist, name), data);
+  }
+  writeFileSync(join(dist, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
+}

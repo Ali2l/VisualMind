@@ -1,0 +1,88 @@
+[
+  {
+    "name": "Dagre",
+    "version": "3.1.5",
+    "license": "MIT",
+    "package": "@dagrejs/dagre@3.1.5",
+    "path": "dist/dagre.min.js",
+    "file": "dagre/dagre.min.js",
+    "sha256": "29084a30f9d1d5824566d24bdf78f7ae6ab46aa617af9be01401330ddd293809",
+    "bytes": 50992,
+    "licenseFiles": [
+      "dagre/LICENSE-dagre",
+      "dagre/LICENSE-graphlib",
+      "dagre/dagre.min.js.LEGAL.txt"
+    ]
+  },
+  {
+    "name": "Prism",
+    "version": "1.30.0",
+    "license": "MIT",
+    "package": "prismjs@1.30.0",
+    "path": [
+      "components/prism-core.min.js",
+      "components/prism-markup.min.js",
+      "components/prism-css.min.js",
+      "components/prism-clike.min.js",
+      "components/prism-javascript.min.js",
+      "components/prism-typescript.min.js",
+      "components/prism-python.min.js",
+      "components/prism-bash.min.js",
+      "components/prism-json.min.js",
+      "components/prism-sql.min.js",
+      "components/prism-go.min.js",
+      "components/prism-rust.min.js",
+      "components/prism-java.min.js",
+      "components/prism-c.min.js",
+      "components/prism-cpp.min.js",
+      "components/prism-yaml.min.js",
+      "components/prism-markdown.min.js",
+      "components/prism-diff.min.js"
+    ],
+    "file": "prism/prism-custom-17.min.js",
+    "sha256": "33549bb2a286e177222b4c7ae8e28b2602a6a7edfbd9bc7cac030b6b97b57175",
+    "bytes": 48536,
+    "licenseFiles": [
+      "prism/LICENSE"
+    ]
+  },
+  {
+    "name": "Temml",
+    "version": "0.14.1",
+    "license": "MIT",
+    "package": "temml@0.14.1",
+    "path": "dist/temml.cjs",
+    "file": "temml/temml.cjs",
+    "sha256": "0685c2df398d42cdd8c9456101f215f85846fc65a8e8a1bc5d7224028ed2bb50",
+    "bytes": 484214,
+    "licenseFiles": [
+      "temml/LICENSE"
+    ]
+  },
+  {
+    "name": "Temml",
+    "version": "0.14.1",
+    "license": "MIT",
+    "package": "temml@0.14.1",
+    "path": "dist/Temml-Local.css",
+    "file": "temml/Temml-Local.css",
+    "sha256": "544f4e3fee4c36f4568e4f145fa626dc9573c5f4c96c523aadcc433c3989a239",
+    "bytes": 8992,
+    "licenseFiles": [
+      "temml/LICENSE"
+    ]
+  },
+  {
+    "name": "Vazirmatn",
+    "version": "5.3.1",
+    "license": "OFL-1.1",
+    "package": "@fontsource-variable/vazirmatn@5.3.1",
+    "path": "files/vazirmatn-arabic-wght-normal.woff2",
+    "file": "fonts/vazirmatn/vazirmatn-arabic-wght-normal.woff2",
+    "sha256": "84a382e46c30fb4f73d0e3800c16d0af15888e2731e57fa5f93e2c29a2c6a957",
+    "bytes": 46308,
+    "licenseFiles": [
+      "fonts/vazirmatn/LICENSE"
+    ]
+  }
+]
