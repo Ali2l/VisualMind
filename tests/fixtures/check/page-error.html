@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Check page-error</title></head>
+<body>
+<p>Check page-error</p>
+<script>
+let lang = 'en', theme = 'light';
+function state() {
+  return { view: 'page', lang, theme, position: null, count: null, flow: null, selection: null,
+    tab: 'doc', playing: false, speed: 1, tour: null, predict: { on: false, pending: false }, focus: null };
+}
+window.VX = {
+  version: 'fixture', ready: Promise.resolve(), errors: [], state,
+  views: () => [{ id: 'page', title: 'Page' }], flows: () => [],
+  configure() {}, go: state, seek: state, next: state, prev: state,
+  lang(value) { lang = value; return state(); },
+  theme(value) { theme = value; return state(); },
+  settled: () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+  selfCheck: () => []
+};
+throw new Error('Fixture page failure');
+</script>
+</body>
+</html>

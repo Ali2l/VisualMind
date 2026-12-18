@@ -1,0 +1,576 @@
+import { lstatSync, mkdirSync, statSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { dirname, join, resolve } from 'node:path';
+import { isId } from '../../engine/src/shared/ids.js';
+import { BrowserUnavailableError, launchBrowser } from './cdp.mjs';
+import { UsageError } from './errors.mjs';
+import { writeAtomic } from './output.mjs';
+import { redactText } from './redact.mjs';
+
+const desktop = { width: 1440, height: 900, mobile: false };
+const phone = { width: 390, height: 844, mobile: true };
+const maxFindings = 256;
+
+function clean(text) {
+  if (typeof text !== 'string') throw new Error('Invalid browser text');
+  return redactText(text.slice(0, 512)).text.replace(/[\p{Cc}\u2028\u2029]/gu, ' ').slice(0, 256);
+}
+
+// Chrome itself also makes requests that do not belong to a page target.
+async function proxy(notes) {
+  const server = createServer({ maxHeaderSize: 16384 });
+  const sockets = new Set();
+  function record(url) {
+    if (notes.length < 64) notes.push('Browser request refused: ' + clean(url.split(/[?#]/, 1)[0]));
+  }
+  server.maxConnections = 64;
+  server.on('connection', socket => {
+    sockets.add(socket);
+    socket.on('close', () => sockets.delete(socket));
+    socket.on('error', () => socket.destroy());
+    socket.setTimeout(2000, () => socket.destroy());
+  });
+  server.on('request', (req, res) => {
+    record(req.url);
+    res.writeHead(502, { Connection: 'close' });
+    res.end();
+  });
+  function rejectTunnel(req, socket) {
+    record(req.url);
+    socket.end('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n');
+  }
+  server.on('connect', rejectTunnel);
+  server.on('upgrade', rejectTunnel);
+  const address = await new Promise(resolveAddress => {
+    server.on('error', () => resolveAddress(null));
+    server.listen(0, '127.0.0.1', () => resolveAddress(server.address()));
+  });
+  if (!address) notes.push('Loopback proxy unavailable. DNS and request interception remain active.');
+  return {
+    args: ['--proxy-server=http://127.0.0.1:' + (address?.port ?? 0), '--proxy-bypass-list=<-loopback>',
+      '--disable-quic', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp'],
+    close() {
+      server.close();
+      for (const socket of sockets) socket.destroy();
+    }
+  };
+}
+
+// The following functions run in the renderer. Only short JSON strings cross
+// back to Node. No state, author code or arbitrary page object is returned.
+async function catalog() {
+  const vx = window.VX;
+  vx.configure({ motion: 'instant' });
+  await vx.settled();
+  const source = document.getElementById('vx-doc')?.textContent;
+  if (source?.length > 16000000) throw new Error('Oversize document');
+  const doc = source ? JSON.parse(source) : {};
+  const views = doc.views ?? vx.views();
+  const flows = doc.flows ? Object.keys(doc.flows) : vx.flows();
+  const langs = doc.meta?.langs ?? [doc.meta?.lang ?? vx.state().lang];
+  // Resolved documents normally supply langs. For an implicit language list,
+  // look for object-form text in the second language as langsOf does.
+  if (source && !doc.meta?.langs) {
+    const other = langs[0] === 'ar' ? 'en' : 'ar';
+    const pending = [doc];
+    while (pending.length) {
+      const item = pending.pop();
+      if (!item || typeof item !== 'object') continue;
+      const keys = Object.keys(item);
+      if (typeof item[other] === 'string' && keys.every(key => key === 'ar' || key === 'en')) {
+        langs.push(other);
+        break;
+      }
+      for (const key of keys) pending.push(item[key]);
+    }
+  }
+  if (views.length > 60 || flows.length > 40 || langs.length > 2) throw new Error('Oversize inventory');
+  const id = item => typeof item === 'string' ? item : item.id;
+  return JSON.stringify({
+    views: views.filter(view => !view.hidden).map(id), flows: flows.map(id), langs
+  });
+}
+
+async function show({ view, lang, theme, scenario, pos, layout, expanded }) {
+  const vx = window.VX;
+  if (view !== undefined && !expanded) vx.go(view);
+  if (lang !== undefined) vx.lang(lang);
+  if (theme !== undefined) vx.theme(theme);
+  await vx.settled();
+  if (scenario !== undefined) vx.scenario(scenario);
+  if (pos !== undefined) vx.seek(pos);
+  await vx.settled();
+  const state = vx.state();
+  const match = (view === undefined || state.view === view) && (lang === undefined || state.lang === lang) &&
+    (theme === undefined || state.theme === theme) && (pos === undefined || state.position === pos) &&
+    (scenario === undefined || state.flow?.scenario === scenario);
+  const findings = match && layout ? await vx.selfCheck() : [];
+  return JSON.stringify({ match, findings, errors: vx.errors.length });
+}
+
+async function expandGroups(view) {
+  const vx = window.VX;
+  const source = document.getElementById('vx-doc')?.textContent;
+  const definition = source && JSON.parse(source).views?.find(item => item.id === view);
+  const groups = definition?.groups ?? [];
+  const pending = new Set(groups.filter(group => group.collapsed).map(group => group.id));
+  const opened = new Set();
+  // Re-query after each toggle. A collapsed parent may hide its children.
+  for (let i = 0; i <= 60; i++) {
+    let target;
+    for (const group of document.querySelectorAll('[data-vx-group]')) {
+      const id = group.dataset.vxGroup;
+      const toggle = group.querySelector('[aria-expanded], [data-vx-action]') ?? group;
+      const expanded = toggle.getAttribute('aria-expanded') ?? group.getAttribute('aria-expanded');
+      if (expanded === 'true') pending.delete(id);
+      if (expanded === 'false' || pending.has(id)) {
+        if (opened.has(id)) throw new Error('Group stayed collapsed');
+        opened.add(id);
+        pending.delete(id);
+        target = toggle;
+        break;
+      }
+    }
+    if (!target) return JSON.stringify({ graph: definition?.type === 'graph' || opened.size > 0, missing: pending.size });
+    if (target.click) target.click();
+    else target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    await vx.settled();
+  }
+  throw new Error('Too many groups');
+}
+
+async function exercise(view) {
+  const vx = window.VX;
+  vx.go(view);
+  await vx.settled();
+  const source = document.getElementById('vx-doc')?.textContent;
+  const doc = source ? JSON.parse(source) : {};
+  const definition = doc.views?.find(item => item.id === view) ?? {};
+  const findings = [];
+  const tested = new Set();
+  function issue(type, note, ids = []) {
+    if (findings.length < 128) findings.push({ type, view, ids, note });
+  }
+  function snapshot() {
+    const state = vx.state();
+    if (state.view !== view || (state.count != null &&
+        (!Number.isInteger(state.count) || state.count < 0 || state.count > 5000 ||
+         !Number.isInteger(state.position) || state.position < -1 || state.position >= state.count))) {
+      throw new Error('Invalid state');
+    }
+    // Compare complete snapshots independently of property insertion order.
+    const value = JSON.stringify(state, (_, item) => {
+      if (typeof item === 'number' && !Number.isFinite(item)) throw new Error('Invalid number');
+      if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
+      return Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]]));
+    });
+    if (value.length > 2000000) throw new Error('Oversize state');
+    return value;
+  }
+  function setInputs(inputs, values = {}) {
+    for (const input of inputs) {
+      vx.input(input.id, Object.hasOwn(values, input.id) ? values[input.id] : input.value);
+    }
+  }
+  function playback() {
+    const count = vx.state().count;
+    if (!Number.isInteger(count) || count < 0 || count > 5000) throw new Error('Invalid beat count');
+    const states = [];
+    let size = 0;
+    function verify(i) {
+      if (vx.state().position !== i || snapshot() !== states[i + 1]) {
+        issue('playback', 'Playback differs from seek at position ' + i);
+      }
+    }
+    for (let i = -1; i < count; i++) {
+      vx.seek(i);
+      if (vx.state().position !== i) issue('playback', 'Seek did not reach position ' + i);
+      const state = snapshot();
+      size += state.length;
+      if (size > 32000000) throw new Error('Oversize playback');
+      states.push(state);
+    }
+    vx.seek(-1);
+    verify(-1);
+    for (let i = 0; i < count; i++) {
+      vx.next();
+      verify(i);
+    }
+    vx.seek(count - 1);
+    verify(count - 1);
+    for (let i = count - 2; i >= -1; i--) {
+      vx.prev();
+      verify(i);
+    }
+  }
+  async function flowPass(cursor) {
+    const flow = doc.flows?.[cursor.id] ?? vx.flows().find(item => item.id === cursor.id);
+    const inputs = flow?.inputs ?? [];
+    const scenarios = flow?.scenarios ?? [{ id: cursor.scenario }];
+    const current = () => [vx.state().flow, ...vx.state().panes ?? []].find(item => item?.key === cursor.key);
+    setInputs(inputs);
+    await vx.settled();
+    if (vx.state().count > 300) issue('long-flow', 'Default inputs produce more than 300 positions.', [cursor.id]);
+    playback();
+    if (cursor.pick === 'fixed') {
+      const selected = scenarios.find(scenario => scenario.id === cursor.scenario);
+      if (selected?.given) {
+        setInputs(inputs, selected.given);
+        await vx.settled();
+        playback();
+      }
+      if (scenarios.length === 1) tested.add(cursor.id);
+      return;
+    }
+    const initial = current().scenario;
+    for (const scenario of scenarios) {
+      setInputs(inputs, scenario.given);
+      vx.scenario(scenario.id);
+      await vx.settled();
+      if (current().scenario !== scenario.id) issue('scenario', 'Could not select scenario.', [scenario.id]);
+      playback();
+    }
+    vx.scenario(initial);
+    const middle = Math.floor((vx.state().count - 1) / 2);
+    vx.seek(middle);
+    for (const scenario of scenarios) vx.scenario(scenario.id);
+    vx.scenario(initial);
+    await vx.settled();
+    if (current().scenario !== initial) issue('scenario', 'Could not restore scenario.', [initial]);
+    const start = snapshot();
+    const n = vx.state().count - 1 - vx.state().position;
+    for (let i = 0; i < n; i++) vx.next();
+    for (let i = 0; i < n; i++) vx.prev();
+    if (snapshot() !== start) issue('playback', 'Forward and reverse playback did not restore the state.');
+    tested.add(cursor.id);
+  }
+  async function inputPass(input) {
+    const values = [];
+    if (input.type === 'toggle') values.push(false, true);
+    if (input.type === 'text') values.push('', 'x'.repeat(Math.min(input.maxLength ?? 200, 2000)));
+    if (input.type === 'list') values.push([], Array(Math.min(input.maxItems ?? 24, 200)).fill(
+      input.itemType === 'string' ? 'x' : input.min ?? input.max ?? 0));
+    for (const bound of [input.min, input.max]) {
+      if (bound !== undefined) values.push(input.type === 'list' ? [bound] : bound);
+    }
+    for (const option of input.options ?? []) values.push(option.value);
+    for (const value of values) {
+      vx.input(input.id, value);
+      await vx.settled();
+      snapshot();
+    }
+    const before = snapshot();
+    vx.input(input.id, null);
+    await vx.settled();
+    if (snapshot() !== before) issue('input', 'An invalid draft changed the state.', [input.id]);
+    vx.input(input.id, input.value);
+    await vx.settled();
+  }
+  async function simulation() {
+    for (const preset of [null, ...definition.presets ?? []]) {
+      setInputs(definition.params ?? [], preset?.values);
+      await vx.settled();
+      const player = typeof vx.player === 'function' ? vx.player() : vx.player;
+      if (player?.reset) await player.reset();
+      else vx.restart();
+      await vx.settled();
+      const step = player?.step?.bind(player) ?? vx.step?.bind(vx);
+      if (!step) {
+        issue('simulation', 'The continuous player does not expose step().');
+        return;
+      }
+      for (let i = 0; i < 60; i++) {
+        const frame = await step();
+        await vx.settled();
+        const state = vx.state();
+        const values = frame?.readouts ?? player?.value?.readouts ?? player?.readouts ??
+          state.readouts ?? state.simulation?.readouts ?? {};
+        for (const readout of definition.readouts ?? []) {
+          if (!Number.isFinite(values[readout.id])) {
+            issue('simulation', 'Missing or non-finite readout.', [readout.id]);
+            return;
+          }
+        }
+        snapshot();
+      }
+    }
+  }
+  async function controls() {
+    const visible = el => el.getClientRects().length && getComputedStyle(el).visibility === 'visible' &&
+      !el.matches(':disabled, [aria-disabled="true"]') && !el.closest('[inert]');
+    const actions = () => [...document.querySelectorAll('[data-vx-action]')].filter(visible);
+    const initial = actions();
+    if (initial.length > 1000) throw new Error('Too many controls');
+    for (const [i, original] of initial.entries()) {
+      if (vx.state().view !== view) {
+        vx.go(view);
+        await vx.settled();
+      }
+      const name = original.dataset.vxAction;
+      const index = initial.slice(0, i).filter(el => el.dataset.vxAction === name).length;
+      const el = actions().filter(item => item.dataset.vxAction === name)[index];
+      if (!el) {
+        issue('dead-control', 'Action disappeared before activation.', [name]);
+        continue;
+      }
+      const before = snapshot();
+      const errors = vx.errors.length;
+      let changed = false;
+      let failed = false;
+      const failure = () => { failed = true; };
+      const observer = new MutationObserver(() => { changed = true; });
+      observer.observe(document, { childList: true, attributes: true, characterData: true, subtree: true });
+      window.addEventListener('error', failure, true);
+      window.addEventListener('unhandledrejection', failure);
+      try {
+        if (el.click) el.click();
+        else el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+        await vx.settled();
+      } catch {
+        failed = true;
+      } finally {
+        observer.disconnect();
+        window.removeEventListener('error', failure, true);
+        window.removeEventListener('unhandledrejection', failure);
+      }
+      if (failed || vx.errors.length !== errors || (!changed && vx.state().view === view && snapshot() === before)) {
+        issue('dead-control', 'Action failed or had no effect.', [name]);
+      }
+    }
+  }
+
+  const initial = vx.state();
+  snapshot();
+  if (!initial.flow && !initial.panes?.length && initial.count > 300) {
+    issue('long-flow', 'Default inputs produce more than 300 positions.');
+  }
+  const inputs = new Map();
+  for (const input of definition.params ?? definition.inputs ?? []) inputs.set(input.id, input);
+  if (definition.type === 'simulation') await simulation();
+  if (definition.type === 'algorithm' && definition.tracer) {
+    setInputs(definition.inputs ?? []);
+    await vx.settled();
+    if (!(vx.state().count > 0)) issue('tracer', 'No frames from the default tracer inputs.');
+  }
+  for (const cursor of [initial.flow, ...initial.panes ?? []]) {
+    if (!cursor) continue;
+    await flowPass(cursor);
+    for (const input of doc.flows?.[cursor.id]?.inputs ?? []) inputs.set(input.id, input);
+  }
+  for (const input of inputs.values()) await inputPass(input);
+  await controls();
+  return JSON.stringify({ findings, tested: [...tested], errors: vx.errors.length });
+}
+
+function finding(report, type, view = '', note = '', ids = []) {
+  report.status = 'failed';
+  report.reason ??= type;
+  if (report.findings.length < maxFindings) report.findings.push({ type, view, ids, note });
+}
+
+async function read(page, fn, ...args) {
+  const raw = await page.evaluate(fn, ...args);
+  if (typeof raw !== 'string' || raw.length > 262144) throw new Error('Invalid page response');
+  const result = JSON.parse(raw);
+  if (!result || typeof result !== 'object' || Array.isArray(result)) throw new Error('Invalid page response');
+  return result;
+}
+
+function inventory({ views, flows, langs }) {
+  function valid(list, max, check) {
+    return Array.isArray(list) && list.length <= max && list.every(check) && new Set(list).size === list.length;
+  }
+  if (!valid(views, 60, isId) || !views.length || !valid(flows, 40, isId) ||
+      !valid(langs, 2, lang => lang === 'ar' || lang === 'en') || !langs.length) {
+    throw new Error('Invalid inventory');
+  }
+  return { views, flows, langs };
+}
+
+function collect(report, result, view, playback = false) {
+  if (result.errors !== 0) finding(report, 'vx-error', view, 'VX.errors is not empty.');
+  if (!playback && result.match !== true) finding(report, 'state', view, 'Requested state was not reached.');
+  if (!Array.isArray(result.findings) || result.findings.length > maxFindings) throw new Error('Invalid findings');
+  for (const item of result.findings) {
+    if (typeof item?.type !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(item.type) ||
+        !Array.isArray(item.ids) || item.ids.length > 200) throw new Error('Invalid finding');
+    if (playback && item.type === 'long-flow') {
+      const warning = 'Warning in ' + view + ': ' + clean(item.note);
+      if (report.notes.length < maxFindings && !report.notes.includes(warning)) report.notes.push(warning);
+    } else {
+      finding(report, item.type, view, clean(item.note), item.ids.map(clean));
+    }
+  }
+}
+
+function captureIncidents(page, report) {
+  for (const { url } of page.externalRequests) {
+    finding(report, 'external-request', '', clean(url.split(/[?#]/, 1)[0]));
+  }
+  if (page.externalRequests.length) page.guards.incidents.delete('external-request');
+  page.externalRequests.length = 0;
+  for (const type of page.guards.incidents) finding(report, type);
+  page.guards.incidents.clear();
+}
+
+async function savePng(page, path, report, signal) {
+  const png = await page.screenshot({});
+  signal.throwIfAborted();
+  const blocked = page.guards.incidents.size > 0;
+  captureIncidents(page, report);
+  if (blocked) return;
+  if (png.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a') throw new Error('Invalid screenshot');
+  const entry = lstatSync(path, { throwIfNoEntry: false });
+  if (entry && !entry.isFile()) throw new Error('Unsafe PNG destination');
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  writeAtomic(path, png);
+  report.screenshots.push(path);
+}
+
+async function checkViews(page, report, shots, signal) {
+  const { views, flows, langs } = inventory(await read(page, catalog));
+  const pending = new Set(flows);
+  for (const view of views) {
+    async function layouts(expanded) {
+      for (const lang of langs) {
+        for (const theme of ['light', 'dark']) {
+          const result = await read(page, show, { view, lang, theme, layout: true, expanded });
+          collect(report, result, view);
+          if (shots && !expanded && theme === 'light' && result.match) {
+            await savePng(page, join(shots, view + '-' + lang + '.png'), report, signal);
+          }
+        }
+      }
+    }
+    await layouts(false);
+    const { graph, missing } = await read(page, expandGroups, view);
+    if (typeof graph !== 'boolean' || missing !== 0) finding(report, 'group', view, 'Not all groups could be expanded.');
+    if (graph) await layouts(true);
+  }
+  for (const view of views) {
+    const result = await read(page, exercise, view);
+    collect(report, result, view, true);
+    if (!Array.isArray(result.tested) || result.tested.length > 40 || !result.tested.every(isId)) {
+      throw new Error('Invalid flows');
+    }
+    for (const id of result.tested) pending.delete(id);
+  }
+  for (const id of pending) finding(report, 'flow', '', 'Flow could not be exercised fully.', [id]);
+}
+
+async function visit(browser, file, viewport, options, report, signal) {
+  const page = await browser.newPage({
+    ...viewport, guarded: true, reducedMotion: true, colorScheme: options.theme ?? 'light',
+    evaluationTimeoutMs: (options.timeout ?? 120) * 1000
+  });
+  try {
+    await page.goto(file);
+    try {
+      await page.waitFor(`(async () => {
+        if (typeof window.VX?.ready?.then !== 'function') return false;
+        await window.VX.ready;
+        return true;
+      })()`, { timeoutMs: 10000 });
+    } catch {
+      captureIncidents(page, report);
+      finding(report, 'ready', '', 'VX.ready did not resolve within 10 seconds.');
+      return;
+    }
+    if (page.guards.incidents.size) return;
+    if (options.out) {
+      const { view, lang, theme, scenario, pos } = options;
+      await page.evaluate(() => { window.VX.configure({ motion: 'instant' }); });
+      collect(report, await read(page, show, { view, lang, theme, scenario, pos }), view);
+      if (report.status === 'passed') await savePng(page, resolve(options.out), report, signal);
+    } else {
+      await checkViews(page, report, viewport.mobile ? null : options.shots, signal);
+    }
+  } finally {
+    await page.close().catch(() => {
+      if (!signal.aborted) finding(report, 'page-error', '', 'Browser disconnected while closing the page.');
+    });
+    captureIncidents(page, report);
+  }
+}
+
+function shotViewport({ size, mobile = false }) {
+  if (size === undefined) return mobile ? phone : desktop;
+  const match = /^(\d+)x(\d+)$/i.test(size);
+  const width = Number(match?.[1]);
+  const height = Number(match?.[2]);
+  if (!width || !height || width > 8192 || height > 8192 || width * height > 16000000) {
+    throw new UsageError('Invalid --size.', 'Use WxH up to 8192 per side and 16 million pixels.');
+  }
+  return { width, height, mobile };
+}
+
+async function run(file, options, viewports) {
+  const { timeout = 120 } = options;
+  if (!Number.isInteger(timeout) || timeout < 1 || timeout > 600) {
+    throw new UsageError('Invalid --timeout.', 'Use 1 to 600 seconds.');
+  }
+  const report = { status: 'passed', reason: null, findings: [], screenshots: [], notes: [] };
+  if (process.env.CODEX_SANDBOX !== undefined) return { ...report, status: 'skipped', reason: 'sandboxed' };
+  const controller = new AbortController();
+  const { signal } = controller;
+  const timer = setTimeout(() => controller.abort(), timeout * 1000);
+  let listener;
+  let browser;
+  try {
+    listener = await proxy(report.notes);
+    signal.throwIfAborted();
+    browser = await launchBrowser({ extraArgs: listener.args, signal });
+    const path = resolve(file);
+    if (!statSync(path, { throwIfNoEntry: false })?.isFile()) {
+      finding(report, 'file', '', 'Choose an existing HTML file.');
+    } else {
+      const expired = new Promise((_, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      });
+      for (const viewport of viewports) {
+        signal.throwIfAborted();
+        await Promise.race([visit(browser, path, viewport, options, report, signal), expired]);
+      }
+    }
+  } catch (error) {
+    if (error instanceof BrowserUnavailableError && !signal.aborted) {
+      report.status = 'skipped';
+      report.reason = error.reason;
+    } else if (!signal.aborted) {
+      // A CDP exception may contain arbitrary text supplied by the page.
+      finding(report, 'page-error', '', 'Could not complete the browser operation.');
+    }
+  } finally {
+    try {
+      await browser?.close();
+    } finally {
+      listener?.close();
+      clearTimeout(timer);
+    }
+  }
+  if (signal.aborted) {
+    report.reason = 'timeout';
+    finding(report, 'timeout', '', 'Browser time limit exceeded.');
+  }
+  return report;
+}
+
+/** @param {string} file @param {{shots?:string, mobile?:boolean, timeout?:number}} [options] */
+export async function runCheck(file, { shots, mobile, timeout } = {}) {
+  return run(file, { shots: shots && resolve(shots), timeout }, mobile ? [desktop, phone] : [desktop]);
+}
+
+/**
+ * @param {string} file
+ * @param {{out:string, view?:string, scenario?:string, pos?:number, lang?:string, theme?:string,
+ *          size?:string, mobile?:boolean, timeout?:number}} options
+ */
+export async function runShot(file, options = {}) {
+  const { out, view, scenario, pos, lang, theme } = options;
+  if (typeof out !== 'string' || !/\.png$/i.test(out)) throw new UsageError('Use --out with a PNG file name.');
+  if ((view !== undefined && !isId(view)) || (scenario !== undefined && !isId(scenario)) ||
+      (pos !== undefined && (!Number.isSafeInteger(pos) || pos < -1)) ||
+      (lang !== undefined && !['ar', 'en'].includes(lang)) ||
+      (theme !== undefined && !['light', 'dark'].includes(theme))) throw new UsageError('Invalid screenshot state.');
+  return run(file, options, [shotViewport(options)]);
+}
