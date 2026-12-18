@@ -11,6 +11,8 @@ const prefix = [
   '--no-pager', '--no-optional-locks', '-c', 'core.fsmonitor=false',
   '-c', 'safe.bareRepository=explicit', '-c', 'core.hooksPath=/dev/null',
   '-c', 'diff.external=', '-c', 'color.ui=never',
+  '-c', 'log.showSignature=false', '-c', 'core.pager=cat',
+  '-c', 'core.attributesFile=' + devNull, '-c', 'core.askPass=',
   // git diff can write refreshed stat data even with --no-optional-locks.
   '-c', 'diff.autoRefreshIndex=false'
 ];
@@ -64,10 +66,22 @@ function splitZero(output) {
   return output ? output.split('\0').filter(Boolean) : [];
 }
 
+const riskyConfig = [
+  /^include/i, // Includes both include.* and includeIf.* directives.
+  /^(?:filter|alias|gpg|pager|credential)\./i,
+  /^core\.(?:fsmonitor|sshcommand|pager|editor|hookspath|worktree|attributesfile|gitproxy|askpass)$/i,
+  /^diff\.(?:external|.+\.(?:textconv|command))$/i,
+  /^(?:extensions\.worktreeconfig|log\.showsignature|interactive\.difffilter|sequence\.editor)$/i
+];
+
 export async function localConfigRisks(root) {
-  const keys = splitZero(await git(root, ['config', '--local', '--list', '--null', '--name-only']));
-  return [...new Set(keys.filter(key =>
-    /^(?:filter\.|include|alias\.|core\.(?:fsmonitor|sshcommand|pager|editor|hookspath|worktree)$|diff\..+\.(?:textconv|command)$)/i.test(key)))];
+  const list = ['--list', '--null', '--name-only'];
+  const keys = splitZero(await git(root, ['config', '--local', ...list]));
+  // Without the extension --worktree repeats --local. With it, an absent
+  // config.worktree exits 128 and the extension itself still triggers refusal.
+  const unavailable = keys.some(key => /^extensions\.worktreeconfig$/i.test(key)) ? [128, 129] : [129];
+  const worktree = await git(root, ['config', '--worktree', ...list], unavailable);
+  return [...new Set([...keys, ...splitZero(worktree)].filter(key => riskyConfig.some(re => re.test(key))))];
 }
 
 async function requireSafeConfig(root, trustRepoConfig) {
@@ -139,7 +153,7 @@ async function diffCommand(root, { mode = 'working', base, head, paths = [], tru
   if (await topLevel(real) !== real) {
     throw new VxError('E054', 'Not the Git top level.', { hint: 'Choose the top-level project directory.' });
   }
-  const args = ['diff'];
+  const args = mode === 'commit' ? ['diff-tree', '-r', '--root', '--no-commit-id'] : ['diff'];
   const ids = [];
   if (mode === 'staged') args.push('--cached');
   else if (mode === 'range') {
@@ -149,10 +163,9 @@ async function diffCommand(root, { mode = 'working', base, head, paths = [], tru
     const commit = await resolveRev(real, head ?? base ?? 'HEAD');
     const parent = await revision(real, commit + '^1');
     if (parent) ids.push(parent);
-    else args.splice(0, 1, 'show', '--format=', '--root');
     ids.push(commit);
   } else if (mode !== 'working') throw badArgument();
-  args.push('--no-ext-diff', '--no-textconv', '--no-color', '--find-renames',
+  args.push('--no-ext-diff', '--no-textconv', '--no-color', '--submodule=short', '--find-renames',
     '--ignore-submodules=dirty', '--raw', '--numstat', '-z');
   return { real, args, ids, paths, mode };
 }

@@ -55,6 +55,26 @@ test('code scan distinguishes identifiers, comments, regular expressions and URL
   assert.equal(hits[0].token, 'fetch');
 });
 
+test('code scan reports escaped identifiers and worker globals outside literal text', () => {
+  const code = [
+    '// \\u0061', 'const re = /\\w+/; /* \\ */', 'const t = \x60\\n\x60;',
+    '// comment\u2028f\\u0065tch(x)', 'self.fetch(x)'
+  ].join('\n');
+  assert.deepEqual(scanCodeFile(code), [
+    { line: 5, kind: 'escape', token: 'escape' },
+    { line: 6, kind: 'identifier', token: 'self' },
+    { line: 6, kind: 'identifier', token: 'fetch' }
+  ]);
+});
+
+test('code scan decodes escapes before testing URL and encoded string literals', () => {
+  const code = [
+    '"\\x68ttps://example.test/a"', '\x60\\u{68}tt\\u0070s\\://example.test/b\x60',
+    '"' + '\\x61'.repeat(201) + '"', '"' + '\\u{7a}'.repeat(201) + '"'
+  ].join(';\n');
+  assert.deepEqual(scanCodeFile(code).map(hit => hit.kind), ['url', 'url', 'hex', 'base64']);
+});
+
 test('repository map respects Git ignores and counts denied files without exposing names', async t => {
   const root = mkdtempSync(join(tmpdir(), 'vx-map-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));

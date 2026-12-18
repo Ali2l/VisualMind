@@ -124,14 +124,41 @@ function childDirectory(parent, name, explicit = false) {
   return real;
 }
 
-function temporaryRoot(tmpdir) {
-  return childDirectory(directory(tmpdir), 'visual-explain');
+// Inspect each predictable component before following it or creating children.
+function temporaryChild(parent, name) {
+  const dir = join(parent, name);
+  try {
+    mkdirSync(dir, { mode: 0o700 });
+  } catch (error) {
+    if (error.code !== 'EEXIST') return null;
+  }
+  let entry;
+  try {
+    entry = lstatSync(dir);
+  } catch {
+    return null;
+  }
+  if (!entry.isDirectory() || (entry.mode & 0o022) ||
+      (typeof process.getuid === 'function' && entry.uid !== process.getuid())) return null;
+  if (inWorkTree(dir)) throw unsafeOutput('Output inside a Git work tree.');
+  return dir;
+}
+
+function temporaryDirectory(tmpdir, forWork = false) {
+  const parent = directory(tmpdir);
+  const root = temporaryChild(parent, 'visual-explain');
+  const dir = forWork && root ? temporaryChild(root, 'work') : root;
+  if (dir) return { dir, note: 'The library is not writable. Saved in temporary storage.' };
+  return {
+    dir: mkdtempSync(join(parent, 'visual-explain-')),
+    note: 'The library is not writable. The shared folder was unsafe or unavailable. Saved in a private temporary folder.'
+  };
 }
 
 /** Pass out for an explicit file or directory, root for the configured library. */
 export function saveHtml({ html, out, root, tmpdir = os.tmpdir(), project = 'general',
   subject, date = new Date(), docId, env, config, homedir }) {
-  function save(dir, saved) {
+  function save(dir, saved, note = null) {
     const explicit = saved === 'custom';
     let path;
     if (explicit && /\.html$/i.test(dir)) {
@@ -145,7 +172,6 @@ export function saveHtml({ html, out, root, tmpdir = os.tmpdir(), project = 'gen
       path = targetPath({ root: parent, project, subject, date, docId });
     }
     writeAtomic(path, html);
-    const note = saved === 'temp' ? 'The library is not writable. Saved in temporary storage.' : null;
     return { path, saved, note };
   }
 
@@ -156,12 +182,13 @@ export function saveHtml({ html, out, root, tmpdir = os.tmpdir(), project = 'gen
     if (!['EACCES', 'EPERM', 'EROFS', 'ENOTDIR', 'EEXIST', 'ENOSPC', 'EDQUOT'].includes(error.code)) {
       throw error;
     }
-    return save(temporaryRoot(tmpdir), 'temp');
+    const { dir, note } = temporaryDirectory(tmpdir);
+    return save(dir, 'temp', note);
   }
 }
 
 export function newWorkdir(slug, { tmpdir = os.tmpdir() } = {}) {
   validateName(slug);
-  const work = childDirectory(temporaryRoot(tmpdir), 'work');
+  const { dir: work } = temporaryDirectory(tmpdir, true);
   return mkdtempSync(join(work, slug + '-'));
 }

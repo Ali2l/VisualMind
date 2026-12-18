@@ -21,7 +21,7 @@ test('fake credentials, payment numbers and key blocks are removed without discl
     ['ts', 'key-', fake], ['AGE-SECRET-', 'KEY-1', fake.toUpperCase()],
     ['ey', 'J', fake, '.', fake, '.', fake], ['Account', 'Key=', fake, '=='],
     ['si', 'g=', fake], ['X-Amz-', 'Signature=', fake], ['-u ', 'demo:', fake],
-    ['custom+sql://', 'test:', fake, '@'], ['pass', 'word = "', fake, '"'],
+    ['pass', 'word = "', fake, '"'],
     ['api_', 'key: "', fake, '"'], ['41', '11'.repeat(7)], ['GB', '82', 'WEST', '123456', '98765432']
   ];
   for (const [index, pieces] of samples.entries()) {
@@ -30,6 +30,32 @@ test('fake credentials, payment numbers and key blocks are removed without discl
     assert.ok(result.text === marker, 'unmasked sample ' + index);
     assert.ok(result.hits.length > 0 && !JSON.stringify(result).includes(token), 'report ' + index);
   }
+});
+
+test('assignments recognize embedded names, auth parts and single-token plain values', () => {
+  const names = ['dbPassword', 'DB_PASSWORD', 'client_secret', 'apiToken', 'X-Api-Key',
+    'awsSecretAccessKey', 'basicAuth', 'auTh', 'auth_token', 'serviceCredential', 'accessKey', 'private_key'];
+  for (const name of names) {
+    assert.equal(redactText(name + ' = "fake"', identity).text, marker, name);
+  }
+  const digit = ['fake', '0000'].join('');
+  const long = 'fake'.repeat(5);
+  const masked = ['DB_PASSWORD=' + digit, 'client_secret: ' + long, 'auth=' + digit];
+  assert.equal(redactText(masked.join('\n'), identity).text, masked.map(() => marker).join('\n'));
+  const text = ['password: string', 'token = getToken()', 'const password = userInput;',
+    'author = "Jane"', 'authorize = "fake"', 'password=undefined', 'pwd=' + digit.slice(1),
+    'token=' + long.slice(1), 'token=' + digit + ' words', 'password=' + digit + ';'].join('\n');
+  assert.deepEqual(redactText(text, identity), { text, hits: [] });
+});
+
+test('URL redaction keeps the scheme and host, and leaves short SSH usernames alone', () => {
+  const prefix = 'custom+sql://';
+  const suffix = '@db.example.test/path';
+  for (const info of ['test:' + fake, 'token:' + fake, 'Cookie:' + fake, ':' + fake, 'fake'.repeat(4)]) {
+    assert.equal(redactText(prefix + info + suffix, identity).text, prefix + marker + suffix);
+  }
+  const text = 'ssh://git@github.com/x/y';
+  assert.deepEqual(redactText(text, identity), { text, hits: [] });
 });
 
 test('basis controls structural masking, with sanitized paths for keys and leaves', () => {
@@ -52,6 +78,7 @@ test('headers and all diff line types are scanned, denied files have no hunks', 
   const names = ['Authorization', 'Cookie', 'Set-Cookie', 'X-Api-Key'];
   const headers = names.map(name => name + ': ' + fake).join('\n');
   const report = redactText(headers, identity);
+  assert.equal(report.text, names.map(name => name + ': ' + marker).join('\n'));
   assert.deepEqual(report.hits, [{ kind: 'header', count: 4 }]);
   const lines = ['-', '+', ' '].map(t => ({ t, s: ['gl', 'pat-', fake].join('') }));
   const file = { path: 'lib.js', status: 'modified', stats: { added: 1, removed: 1 }, hunks: [{ lines }] };

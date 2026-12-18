@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync,
+  symlinkSync, writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { test } from 'node:test';
 import { escapeJsonForHtml } from '../../scripts/lib/inline.mjs';
 import {
@@ -78,4 +81,43 @@ test('unwritable library falls back to temp, while work trees and linked project
   mkdirSync(root);
   symlinkSync(options.tmpdir, join(root, 'demo'));
   assert.throws(() => saveHtml({ ...options, html, root }), { code: 'E058' });
+});
+
+function assertPrivate(tmpdir, path) {
+  const [name] = relative(tmpdir, path).split(sep);
+  assert.match(name, /^visual-explain-.+/);
+  const entry = lstatSync(join(tmpdir, name));
+  assert.ok(entry.isDirectory());
+  if (typeof process.getuid === 'function') {
+    assert.equal(entry.uid, process.getuid());
+    assert.equal(entry.mode & 0o077, 0);
+  }
+}
+
+test('a link or world-writable temporary root is bypassed for both HTML and work files', t => {
+  for (const link of [true, false]) {
+    const options = fixture(t);
+    writeFileSync(options.root, 'blocked');
+    const shared = join(options.tmpdir, 'visual-explain');
+    const target = link ? join(options.tmpdir, 'target') : shared;
+    mkdirSync(target);
+    if (link) symlinkSync(target, shared, 'junction');
+    else chmodSync(shared, 0o777);
+    const saved = saveHtml({ ...options, html: 'demo' });
+    assert.equal(saved.saved, 'temp');
+    assert.match(saved.note, /private/);
+    assertPrivate(options.tmpdir, saved.path);
+    assert.equal(readFileSync(saved.path, 'utf8'), 'demo');
+    assertPrivate(options.tmpdir, newWorkdir('demo', options));
+    assert.deepEqual(readdirSync(target), []);
+  }
+});
+
+test('an unsafe work subdirectory also triggers a private temporary folder', t => {
+  const options = fixture(t);
+  const work = join(options.tmpdir, 'visual-explain', 'work');
+  mkdirSync(work, { recursive: true, mode: 0o700 });
+  chmodSync(work, 0o777);
+  assertPrivate(options.tmpdir, newWorkdir('demo', options));
+  assert.deepEqual(readdirSync(work), []);
 });

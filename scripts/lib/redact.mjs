@@ -7,6 +7,39 @@ const illustrative = new Set(['illustrative', 'conceptual', 'hypothetical']);
 const beginKey = /-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY(?: BLOCK)?-----/;
 const endKey = /-----END (?:[A-Z0-9 ]+ )?PRIVATE KEY(?: BLOCK)?-----/;
 
+const assignmentWord = /pass|pwd|secret|token|(?:api|access|private)[_-]?key|credential/i;
+const plainType = /^(?:true|false|null|none|undefined|string|number|boolean|str|int)$/i;
+// Check the name before consuming the value, which can itself contain assignments.
+const assignment = new RegExp(
+  '(?<![\\w-])(?=[\\w-]*(?:' + assignmentWord.source + '|auth))' +
+  /([\w-]+)["']?[ \t]*(?:=|:(?!\/\/))[ \t]*/.source +
+  /(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|\x60[^\x60]*\x60|([^\s(){}<>;,]{8,})[ \t]*$)/.source,
+  'gim');
+
+// Check only the edges of "auth" so its own spelling is case-insensitive.
+function hasAuthPart(name) {
+  function boundary(i) {
+    if (i === 0 || i === name.length || /[_-]/.test(name[i - 1] + name[i])) return true;
+    return /[A-Z]/.test(name[i]) && (/[a-z0-9]/.test(name[i - 1]) || /[a-z]/.test(name[i + 1] ?? ''));
+  }
+  for (const { index } of name.matchAll(/auth/gi)) {
+    if (boundary(index) && boundary(index + 4)) return true;
+  }
+  return false;
+}
+
+function maskAssignment(value, name, plain) {
+  if (!assignmentWord.test(name) && !hasAuthPart(name)) return false;
+  return plain === undefined || (!plainType.test(plain) && (/\d/.test(plain) || plain.length >= 20));
+}
+
+// Only semicolon-delimited connection strings bypass the plain-value checks.
+function connectionPassword(value, offset, text) {
+  if (/^;[ \t]*[\w -]+=/.test(text.slice(offset + value.length))) return true;
+  while (offset && /[ \t]/.test(text[offset - 1])) offset--;
+  return text[offset - 1] === ';';
+}
+
 function luhn(number) {
   const digits = number.replace(/\D/g, '');
   let sum = 0;
@@ -22,10 +55,10 @@ function luhn(number) {
 // break the delimiters of a larger credential.
 const rules = [
   ['private-key', new RegExp(beginKey.source + '[\\s\\S]*?(?:' + endKey.source + '|$)', 'g')],
-  ['header', /\b(?:Authorization|Cookie|Set-Cookie|X-Api-Key)[ \t]*:[ \t]*[^\r\n]+/gi],
-  ['assignment', /\b(?:pass(?:word|wd|phrase)?|pwd|secret|token|api[-_]?key|(?:aws[_-]?)?secret[_-]?access[_-]?key)["']?[ \t]*[:=][ \t]*(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|\x60[^\x60]*\x60)/gi],
-  ['connection-password', /\b(?:password|pwd|aws_secret_access_key)=[^;\s"']+/gi],
-  ['url-credentials', /\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:[^\s/@]+@/gi],
+  ['url-credentials', /(?<=\b[a-z][a-z0-9+.-]*:\/\/)(?:[^\s/:@]*:[^\s/@]+|[^\s/:@?#]{16,})(?=@)/gi],
+  ['header', /(?<=\b(?:Authorization|Cookie|Set-Cookie|X-Api-Key)[ \t]*:)(?!\/\/)[^\r\n]+/gi, null, ' ' + replacement],
+  ['assignment', assignment, maskAssignment],
+  ['connection-password', /\b(?:password|pwd|aws_secret_access_key)=[^;\s"']+/gi, connectionPassword],
   ['basic-auth', /(?<!\S)-u[ \t]+(?:"[^"\r\n]+:[^"\r\n]+"|'[^'\r\n]+:[^'\r\n]+'|[^\s:]+:\S+)/g],
   ['account-key', /\bAccountKey=[^;\s"']+/gi],
   ['signature', /\b(?:sig|X-Amz-Signature)=[^&\s#"'<>]+/gi],
@@ -61,7 +94,7 @@ function scanner({ basis = 'code-derived', homedir = os.homedir(), env = process
   const synthetic = illustrative.has(basis);
   const patterns = [...rules];
   if (!synthetic) {
-    patterns.push(['email', /[\w.+%-]{1,64}@[\w.-]+\.[a-z]{2,}/gi,
+    patterns.push(['email', /(?<!:\/\/[^\s/@]{0,15})[\w.+%-]{1,64}@[\w.-]+\.[a-z]{2,}/gi,
       value => !/@example\.(?:com|org|net)$/i.test(value)]);
   }
   if (homedir) patterns.push(['home', new RegExp(literal(homedir), 'g'), null, '~']);
@@ -75,8 +108,8 @@ function scanner({ basis = 'code-derived', homedir = os.homedir(), env = process
   }
   function clean(text) {
     for (const [kind, regex, test, marker = replacement] of patterns) {
-      text = text.replace(regex, value => {
-        if (test && !test(value)) return value;
+      text = text.replace(regex, (value, ...args) => {
+        if (test && !test(value, ...args)) return value;
         hit(kind);
         return marker;
       });

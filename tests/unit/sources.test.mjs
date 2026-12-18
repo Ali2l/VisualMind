@@ -23,7 +23,11 @@ function workTree(dir) {
 
 test('root and source confinement checks both spellings of a linked file', t => {
   const { root, homedir, spec } = fixture(t);
-  for (const path of [parse(root).root, homedir, join(homedir, '..')]) {
+  const nested = join(homedir, '.ssh', 'project');
+  mkdirSync(nested, { recursive: true });
+  const alias = join(root, 'linked-project');
+  symlinkSync(nested, alias, 'dir');
+  for (const path of [parse(root).root, homedir, join(homedir, '..'), nested, alias]) {
     assert.throws(() => validateRoot(path, { homedir }), { code: 'E054' });
   }
   const outside = join(spec, 'source.js');

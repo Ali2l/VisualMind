@@ -38,7 +38,8 @@ export function validateRoot(root, { homedir = os.homedir() } = {}) {
     const real = realpathSync(root);
     let home = resolve(homedir);
     if (statSync(home, { throwIfNoEntry: false })) home = realpathSync(home);
-    if (statSync(real).isDirectory() && dirname(real) !== real && !containsPath(real, home)) return real;
+    if (!isDenied(real) && statSync(real).isDirectory() &&
+        dirname(real) !== real && !containsPath(real, home)) return real;
   } catch {
     // Report the same refusal for missing and inaccessible directories.
   }

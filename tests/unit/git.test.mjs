@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -15,7 +17,7 @@ function digest(bytes) {
 
 // Write a small loose-object store and v2 index directly. No state-changing Git
 // commands, user identity, system templates or hooks are involved in setup.
-function repository(t) {
+function repository(t, rootSignature = '') {
   const root = mkdtempSync(join(tmpdir(), 'vx-git-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const git = join(root, '.git');
@@ -37,7 +39,8 @@ function repository(t) {
       [Buffer.from('100644 ' + name + '\0'), object('blob', Buffer.from(text))])));
     const who = 'Test <fixture@example.org> 1234567890 +0000\n';
     return object('commit', Buffer.from('tree ' + tree.toString('hex') + '\n' +
-      (parent ? 'parent ' + parent + '\n' : '') + 'author ' + who + 'committer ' + who + '\nfixture\n'))
+      (parent ? 'parent ' + parent + '\n' : '') + 'author ' + who + 'committer ' + who +
+      (parent ? '' : rootSignature) + '\nfixture\n'))
       .toString('hex');
   }
 
@@ -120,4 +123,30 @@ test('risky local config needs an explicit override and leaves all bytes intact'
   await assert.rejects(diffFiles(root, { homedir }), { code: 'E062' });
   assert.equal((await diffFiles(root, { homedir, trustRepoConfig: true })).length, 2);
   assert.deepEqual(snapshot(root), before);
+});
+
+test('worktree configuration and its fsmonitor are both detected before reading changes', async t => {
+  const { root, homedir } = repository(t);
+  appendFileSync(join(root, '.git/config'), '[extensions]\nworktreeConfig = true\n');
+  writeFileSync(join(root, '.git/config.worktree'), '[core]\nfsmonitor = false\n');
+  assert.deepEqual(await localConfigRisks(root), ['extensions.worktreeconfig', 'core.fsmonitor']);
+  await assert.rejects(listChanges(root, { homedir }), { code: 'E062' });
+});
+
+test('commit mode refuses signature helpers and never runs one even with trusted config', async t => {
+  const signature = ['gpgsig -----BEGIN ', 'PGP SIGNATURE-----\n \n Fake\n -----END ', 'PGP SIGNATURE-----\n'].join('');
+  const { root, base, homedir } = repository(t, signature);
+  const helper = join(root, '.git', 'fake-gpg.cjs');
+  writeFileSync(helper, "#!/usr/bin/env node\nrequire('node:fs').writeFileSync(__filename + '.ran', 'called');\n",
+    { mode: 0o700 });
+  appendFileSync(join(root, '.git/config'),
+    '[log]\nshowSignature = true\n[gpg]\nprogram = ' + JSON.stringify(helper) + '\n');
+  assert.deepEqual(await localConfigRisks(root), ['log.showsignature', 'gpg.program']);
+  const options = { mode: 'commit', head: base, homedir };
+  await assert.rejects(diffFiles(root, options), { code: 'E062' });
+  const trusted = { ...options, trustRepoConfig: true };
+  assert.deepEqual((await listChanges(root, trusted)).map(file => file.path), ['old name', 'work']);
+  const files = await diffFiles(root, trusted);
+  assert.deepEqual(files[0].hunks[0].lines, [{ t: '+', new: 1, s: 'rename me' }]);
+  assert.equal(existsSync(helper + '.ran'), false);
 });
