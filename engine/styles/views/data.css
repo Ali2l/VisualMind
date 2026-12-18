@@ -1,0 +1,69 @@
+.vx-stage-track {
+  display: flex;
+  position: relative;
+  inline-size: max-content;
+  min-block-size: 100%;
+  align-items: start;
+  padding-block: var(--space-24);
+}
+.vx-stage-card {
+  flex: none;
+  inline-size: var(--card);
+  padding: var(--space-12);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  border: var(--border-width) solid var(--border);
+  cursor: pointer;
+}
+.vx-stage-card[data-vx-state="active"] { border-color: var(--yellow-solid); }
+.vx-stage-card[data-vx-state="upcoming"] { border-style: dashed; color: var(--text-2); }
+.vx-flow-view .vx-stage-title[data-vx-key] {
+  justify-content: start;
+  inline-size: 100%;
+  text-align: start;
+  font-weight: var(--weight-semibold);
+}
+.vx-stage-title > bdi { font-family: var(--font-code); color: var(--text-2); }
+.vx-stage-op {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  inline-size: 112px;
+  padding: var(--space-12);
+  align-items: center;
+  align-self: center;
+  color: var(--text-2);
+}
+.vx-stage-op .vx-arrow { font-size: var(--size-28); color: var(--cyan-solid); }
+.vx-stage-values {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 232px), 1fr));
+  gap: var(--space-8);
+  min-inline-size: 0;
+  margin-block-start: var(--space-12);
+}
+.vx-stage-values .vx-json { padding: var(--space-8); }
+.vx-stage-field {
+  padding: var(--space-8);
+  margin-block-start: var(--space-8);
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+  font-family: var(--font-code);
+  overflow-wrap: anywhere;
+}
+.vx-stage-field > span { display: block; color: var(--text-2); }
+.vx-stage-field > span > bdi { white-space: pre-wrap; }
+.vx-data [data-vx-linked="true"] {
+  outline: var(--focus-width) solid var(--purple-solid);
+  background: var(--purple-soft);
+}
+.vx-lineage {
+  display: grid;
+  gap: var(--space-8);
+  margin-block: var(--space-12);
+  min-inline-size: 0;
+}
+.vx-lineage button { justify-content: start; text-align: start; }
+.vx-lineage button:hover, .vx-lineage button:focus-visible { background: var(--purple-soft); }
+.vx-lineage button > span { min-inline-size: 0; }
+.vx-lineage button > span > bdi:last-child { display: block; }

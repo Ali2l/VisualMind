@@ -1,0 +1,61 @@
+{
+  "vx": 1,
+  "meta": {
+    "title": { "ar": "مسار الطلب", "en": "Order processing" },
+    "basis": "illustrative", "lang": "ar", "langs": ["ar", "en"]
+  },
+  "entities": {
+    "client": { "kind": "client", "name": { "ar": "واجهة العميل", "en": "Client" } },
+    "api": { "kind": "service", "name": { "ar": "خدمة الطلبات", "en": "Order service" } },
+    "db": { "kind": "store", "name": { "ar": "قاعدة البيانات", "en": "Database" } }
+  },
+  "flows": {
+    "orders": {
+      "scenarios": [{
+        "id": "checkout", "title": { "ar": "إرسال الطلب", "en": "Place an order" },
+        "steps": [
+          { "id": "send", "from": "client", "to": "api", "label": { "ar": "إرسال الطلب", "en": "Send order" },
+            "channel": "order", "data": { "qty": "2", "old": true, "price": 1, "token": "sample" } },
+          { "id": "convert", "at": "api", "label": { "ar": "تحويل الكمية", "en": "Convert quantity" },
+            "channel": "order", "in": { "qty": "2", "old": true, "price": 1, "token": "sample" },
+            "out": { "qty": 2, "price": 3, "ok": true }, "marks": { "token": "rejected" }, "par": "work" },
+          { "id": "save", "from": "api", "to": "db", "label": { "ar": "حفظ الطلب", "en": "Store order" },
+            "channel": "order", "data": { "qty": 2, "price": 3 }, "kind": "store", "par": "work", "async": true },
+          { "id": "check", "at": "db", "label": { "ar": "تأكيد الحفظ", "en": "Confirm write" }, "attempt": 2 },
+          { "id": "result", "from": "api", "to": "client", "label": { "ar": "إرجاع النتيجة", "en": "Return result" },
+            "channel": "order", "data": { "qty": 2 }, "against": "send", "status": "assumed" }
+        ]
+      }]
+    }
+  },
+  "views": [
+    {
+      "id": "messages", "type": "sequence", "title": { "ar": "الرسائل", "en": "Messages" },
+      "flow": "orders", "reveal": "all",
+      "frames": [{ "kind": "par", "from": "convert", "to": "save", "label": { "ar": "بالتوازي", "en": "In parallel" } }]
+    },
+    {
+      "id": "timing", "type": "timeline", "title": { "ar": "الزمن", "en": "Duration" }, "unit": "ticks",
+      "lanes": ["client", "api", "db"],
+      "spans": [
+        { "id": "request", "lane": "client", "start": 0, "end": 9, "label": { "ar": "الطلب", "en": "Request" } },
+        { "id": "parse", "lane": "api", "start": 1, "end": 4, "label": { "ar": "قراءة البيانات", "en": "Parse data" } },
+        { "id": "trace", "lane": "api", "start": 1, "end": 5, "label": { "ar": "تسجيل الطلب", "en": "Log request" }, "status": "assumed" },
+        { "id": "commit", "lane": "db", "start": 5, "end": 8, "label": { "ar": "حفظ", "en": "Commit" }, "after": ["parse"] }
+      ]
+    },
+    {
+      "id": "pipeline", "type": "data", "title": { "ar": "التحويلات", "en": "Transformations" },
+      "stages": [
+        { "id": "raw", "at": "client", "label": { "ar": "مدخل", "en": "Input" }, "value": { "qty": "2", "old": 3 } },
+        { "id": "parsed", "at": "api", "label": { "ar": "كمية", "en": "Quantity" },
+          "op": { "ar": "تحويل", "en": "Parse" }, "value": { "qty": 2 } },
+        { "id": "total", "at": "db", "label": { "ar": "المجموع", "en": "Total" },
+          "op": { "ar": "ضرب", "en": "Multiply" }, "value": { "total": 6 } }
+      ],
+      "lineage": [{ "from": "raw:qty", "to": "parsed:qty" }, { "from": "parsed:qty", "to": "total:total" }]
+    },
+    { "id": "payloads", "type": "data", "title": { "ar": "البيانات", "en": "Payloads" },
+      "flow": "orders", "channel": "order" }
+  ]
+}

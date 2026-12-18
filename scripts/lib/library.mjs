@@ -1,12 +1,18 @@
+import { createHash } from 'node:crypto';
 import {
   closeSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readSync,
   readdirSync, realpathSync, renameSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, sep } from 'node:path';
+import { inspect, requireValid } from './author.mjs';
 import { VxError } from './errors.mjs';
+import { repoFacts } from './git.mjs';
+import { load } from './load.mjs';
 import { libraryRoot, readEmbeddedDoc, saveHtml, targetPath, writeAtomic } from './output.mjs';
-import { inWorkTree } from './paths.mjs';
+import { inWorkTree, isDenied, validateRoot } from './paths.mjs';
+import { redactText } from './redact.mjs';
+import { checkExpect, readExcerpt } from './sources.mjs';
 
 function failure(message, hint) {
   return new VxError('E058', message, { hint });
@@ -213,4 +219,69 @@ export function index(config) {
     else linkSync(temp, file);
   });
   return file;
+}
+
+/** @param {object[]} lines */
+export function excerptHash(lines) {
+  return createHash('sha256').update(lines.map(line => line.s).join('\n')).digest('hex');
+}
+
+/** @param {string} root @param {object} source @param {object} options */
+export async function sourceExcerpt(root, source, { ranges, context, allowIgnored, onHit, verify = true }) {
+  const { path, expect } = source;
+  try {
+    const { lines, startLine, endLine, totalLines, truncated, excerptSha256 } = await readExcerpt(root, path, {
+      ranges, context, allowIgnored,
+      transform(text) {
+        if (verify && expect) {
+          const raw = text.split(/\r\n?|\n/);
+          if (raw.at(-1) === '') raw.pop();
+          const [from, to] = source.lines ?? [1, raw.length];
+          const selected = raw.slice(from - 1, to).map((s, i) => ({ n: i + from, s }));
+          if (!checkExpect({ lines: selected }, [from, to], expect)) {
+            throw new VxError('E053', 'The expected text is missing from the source range.', {
+              path, hint: 'Check the file and update the cited range or expect.'
+            });
+          }
+        }
+        return redactText(text, { path, preserveLines: true, onHit }).text;
+      }
+    });
+    return { origin: 'disk', lines, startLine, endLine, totalLines, truncated, excerptSha256,
+      checked: Boolean(verify && expect) };
+  } catch (error) {
+    if (error.code === 'E052' && source.optional && !isDenied(path) && !/^[/~]|[\\:\0]/.test(path) &&
+        !path.split('/').some(part => part === '..' || part === '~')) {
+      // A missing leaf is optional. A symlink, including a broken one, must
+      // never turn a confinement error into a successful read.
+      let current = root;
+      for (const part of path.split('/')) {
+        current = join(current, part);
+        const entry = lstatSync(current, { throwIfNoEntry: false });
+        if (!entry) return { origin: 'missing' };
+        if (entry.isSymbolicLink()) break;
+      }
+    }
+    throw error;
+  }
+}
+
+/** @param {string} file @param {string} root */
+export async function evidence(file, root) {
+  const raw = load(file, { html: true }).doc;
+  const { doc, findings } = inspect(raw, true);
+  requireValid(findings);
+  const real = validateRoot(root);
+  if (inWorkTree(real)) await repoFacts(real);
+  const sources = [];
+  for (const [id, entry] of Object.entries(doc.rendered.sources)) {
+    const source = doc.sources[id];
+    const ranges = entry.lines?.map(({ n }) => [n, n]);
+    const current = await sourceExcerpt(real, source, { ranges, context: 0, verify: false });
+    const drift = entry.origin === 'missing' ? current.origin !== 'missing' :
+      current.origin === 'missing' || excerptHash(ranges.length ? current.lines : []) !== entry.excerptSha256;
+    sources.push({ id, path: source.path, drift });
+  }
+  return { data: { sources }, lines: sources.length ? sources.map(s => s.id + (s.drift ? ' drift' : ' unchanged')) :
+    ['No disk sources'], exit: sources.some(s => s.drift) ? 1 : 0 };
 }

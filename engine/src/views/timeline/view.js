@@ -1,0 +1,194 @@
+import { h, svg, icon, clear } from '../../core/dom.js';
+import { renderLabel, renderRich } from '../../core/rich.js';
+import { renderCode } from '../../ui/code-view.js';
+import { outcomeBadge } from '../../ui/status.js';
+import { beatPlayer } from '../sequence/model.js';
+import { context, createStage, evidence, statusOf } from '../sequence/view.js';
+import { timelineModel, timelinePosition } from './model.js';
+import { timelineLayout, nearestMoment, dependencyRoutes } from './layout.js';
+
+function dependencies(board, model, layout, buttons) {
+  if (!model.dependencies.length) return;
+  // Read every anchor once before writing paths.
+  const top = buttons.map(button => button.offsetParent.offsetTop + button.offsetTop);
+  const routes = dependencyRoutes(model, layout, top);
+  const layer = svg('svg', { class: 'vx-time-links', 'aria-hidden': true });
+  for (const { from, to, points } of routes) {
+    const path = svg('path', { dataset: { vxEdge: model.items[from].id + '>' + model.items[to].id } });
+    path.setAttribute('d', 'M' + points.join(' L') + ' m-4 -5 l4 5 4 -5');
+    layer.append(path);
+  }
+  board.append(layer);
+  return { layer, routes };
+}
+
+function create(host) {
+  const def = host.viewDef;
+  const cursor = host.cursor(def.id);
+  const stage = createStage(host, cursor);
+  const { root, scroll, scope } = stage;
+  const model = timelineModel(def, host.doc.entities);
+  let player, layout, head, ctx, last, state, links;
+  const buttons = [];
+
+  function build() {
+    ctx = context(host, cursor);
+    player = beatPlayer(cursor, host, model.items, model.beats);
+    layout = timelineLayout(model, scroll.clientWidth);
+    stage.begin();
+    const board = h('div', { class: 'vx-time-board', style: {
+      inlineSize: layout.total + 'px', '--lane': layout.gutter + 'px'
+    } });
+    const axis = h('button', {
+      type: 'button', class: 'vx-time-axis', dataset: { vxKey: 'axis', vxAction: 'seek' },
+      'aria-label': ctx.t('timeline.axis'),
+      onclick(event) {
+        const x = (event.clientX - axis.getBoundingClientRect().left) / stage.touch.scale;
+        player.seek(event.detail ? nearestMoment(layout.positions, x) : cursor.pos);
+      }
+    }, ...layout.ticks.map(tick => h('bdi', { dir: 'ltr', style: { insetInlineStart: tick.left + 'px' } }, tick.label)));
+    const heading = h('div', { class: 'vx-time-heading', dir: 'ltr' },
+      def.unit ? h('bdi', { dir: 'ltr' }, def.unit) : null,
+      def.measured ? icon('measured') : h('bdi', { dir: ctx.dir }, ctx.t('timeline.illustrative')));
+    board.append(h('div', { class: 'vx-time-top' }, heading, axis));
+    const grid = h('div', { class: 'vx-time-grid' });
+    for (const [row, track] of layout.tracks.entries()) {
+      const line = h('div', { class: 'vx-time-track', style: { gridRow: row + 1 } });
+      if (track.span && track.lane.label) {
+        grid.append(h('div', { class: 'vx-time-lane', dir: 'ltr',
+          style: { gridRow: row + 1 + ' / span ' + track.span } },
+        h('div', { dir: ctx.dir }, renderLabel(track.lane.label, ctx))));
+      }
+      for (const box of track.boxes) {
+        const item = model.items[box.index], span = item.item;
+        const label = h('span', { class: 'vx-time-label', dir: ctx.dir },
+          span.kind ? icon(span.kind) : null, renderLabel(item.label, ctx),
+          model.events ? null : icon(item.outcome), evidence(span, ctx));
+        const button = h('button', {
+          type: 'button', class: 'vx-time-span', dir: 'ltr',
+          dataset: { vxAction: 'select', vxKey: 'span.' + item.id, vxSpan: item.id, vxBox: item.id, vxNode: item.id,
+            vxKind: span.kind, vxOutcome: item.outcome },
+          style: { marginInlineStart: box.left + 'px', inlineSize: box.width + 'px' }
+        }, model.events ? h('bdi', { dir: 'ltr' }, item.start) :
+          h('span', { class: 'vx-time-bar', style: { inlineSize: box.bar + 'px' } }), label);
+        line.append(button);
+        buttons[item.index] = button;
+        stage.register(item.id, button, 'span');
+      }
+      grid.append(line);
+    }
+    head = h('div', { class: 'vx-time-head', 'aria-hidden': true });
+    grid.append(head);
+    board.append(grid);
+    scroll.replaceChildren(board);
+    links = dependencies(grid, model, layout, buttons);
+    stage.finish(id => {
+      const index = model.byId.get(id)?.index;
+      return model.dependencies.filter(dep => dep.from === index || dep.to === index)
+        .map(dep => model.items[dep.from === index ? dep.to : dep.from].id);
+    });
+  }
+
+  function selfCheck() {
+    const findings = stage.instance.selfCheck();
+    if (!links) return findings;
+    const origin = links.layer.getBoundingClientRect();
+    const boxes = buttons.map(button => button.getBoundingClientRect());
+    const scale = stage.touch.scale;
+    for (const { from, to, points } of links.routes) {
+      for (let i = 1; i < points.length; i++) {
+        const [x, y] = points[i - 1], [u, v] = points[i];
+        const left = origin.left + Math.min(x, u) * scale, right = origin.left + Math.max(x, u) * scale;
+        const top = origin.top + Math.min(y, v) * scale, bottom = origin.top + Math.max(y, v) * scale;
+        const hit = boxes.findIndex((box, j) => j !== from && j !== to &&
+          right > box.left && left < box.right && bottom > box.top && top < box.bottom);
+        if (hit >= 0) {
+          findings.push({ type: 'edge-through-node', view: def.id,
+            ids: [from, to, hit].map(j => model.items[j].id), note: 'Dependency crosses a span.' });
+          break;
+        }
+      }
+    }
+    return findings;
+  }
+
+  function update(changed = new Set()) {
+    const rebuild = !layout || changed.has('lang') || changed.has('size');
+    if (rebuild) build();
+    host.motion.cancel(scope);
+    const pos = cursor.pos;
+    state = timelinePosition(model, pos);
+    for (const item of model.items) {
+      const button = buttons[item.index];
+      const phase = state.states[item.index];
+      button.dataset.vxActive = String(phase === 'active');
+      button.dataset.vxState = phase;
+      button.setAttribute('aria-label', [ctx.t('sequence.' + phase), ctx.tx(item.label).s,
+        item.start, model.events ? '' : item.end, def.unit, model.events ? '' : ctx.t('outcome.' + item.outcome)]
+        .filter(v => v !== undefined && v !== '').join(' · '));
+    }
+    stage.emphasis();
+    const x = layout.positions[pos];
+    head.style.insetInlineStart = layout.gutter + x + 'px';
+    head.style.transform = '';
+    if (!rebuild && player.moved(last, changed)) {
+      const delta = layout.positions[last] - x;
+      host.motion.tween({
+        scope, ms: 900 / (host.speed ?? 1), ease: t => t * t * (3 - 2 * t),
+        update(t) { head.style.transform = t === 1 ? '' : 'translateX(' + delta * (1 - t) + 'px)'; }
+      });
+    }
+    if (rebuild || changed.has('pos')) scroll.scrollLeft = (layout.gutter + x) * stage.touch.scale - scroll.clientWidth / 2;
+    last = pos;
+  }
+
+  function panels() {
+    return [{ id: 'spans', tab: 'step', order: 10, title: ctx.t(model.events ? 'timeline.events' : 'timeline.spans'),
+      render(el) {
+        clear(el);
+        for (const active of state.active) {
+          const { item, lane, start, end, label, outcome } = active;
+          const name = model.lanes.find(l => l.id === lane)?.label;
+          const time = model.events ? String(start) : start + ' – ' + end;
+          const card = h('article', { class: 'vx-time-detail', dir: ctx.dir },
+            h('h3', null, renderLabel(label, ctx)), name ? renderLabel(name, ctx) : null,
+            h('bdi', { dir: 'ltr' }, time + (def.unit ? ' ' + def.unit : '')),
+            model.events ? null : outcomeBadge(outcome, ctx), evidence(item, ctx, true));
+          if (item.after?.length) card.append(h('div', null, ctx.t('timeline.after'), ' ',
+            ...item.after.map(id => renderLabel(model.byId.get(id).label, ctx))));
+          if (item.text) card.append(renderRich(item.text, ctx));
+          for (const ref of item.refs ?? []) card.append(renderCode({ ref }, ctx));
+          el.append(card);
+        }
+      }
+    }];
+  }
+
+  function describe(selection) {
+    const active = selection?.type === 'span' && model.byId.get(selection.id);
+    if (!active) return null;
+    const { item, label, lane, start, end, outcome } = active;
+    const name = model.lanes.find(l => l.id === lane)?.label;
+    const unit = def.unit ? ' ' + def.unit : '';
+    const rows = [];
+    if (name) rows.push([ctx.t('timeline.lane'), name]);
+    rows.push([ctx.t('timeline.start'), start + unit]);
+    if (!model.events) {
+      rows.push([ctx.t('timeline.end'), end + unit], [ctx.t('timeline.outcome'), ctx.t('outcome.' + outcome)]);
+    }
+    const blocks = [{ t: 'kv', rows }];
+    if (item.text) blocks.push({ t: 'p', text: item.text });
+    return {
+      title: label, kind: item.kind, status: statusOf(item, ctx).status, refs: item.refs,
+      sections: [{ title: ctx.t(model.events ? 'timeline.events' : 'timeline.spans'), blocks }],
+      data: Object.hasOwn(item, 'data') ? [{ title: label, value: item.data }] : []
+    };
+  }
+  return {
+    ...stage.instance,
+    mount(el) { el.append(root); update(); },
+    update, panels, describe, selfCheck, player: () => player
+  };
+}
+
+export const view = { type: 'timeline', create };

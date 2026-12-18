@@ -1,0 +1,63 @@
+{
+  "vx": 1,
+  "meta": {
+    "title": { "ar": "طلب منتج", "en": "Product lookup" },
+    "lang": "ar",
+    "basis": "illustrative"
+  },
+  "entities": {
+    "client": { "name": { "ar": "المتجر", "en": "Storefront" }, "kind": "client" },
+    "api": {
+      "name": { "ar": "خدمة البحث", "en": "Search" }, "kind": "service",
+      "summary": { "ar": "تبحث في الفهرس عن المنتج.", "en": "Looks up a product in the index." }
+    },
+    "cache": { "name": { "ar": "الفهرس", "en": "Index" }, "kind": "cache", "tags": ["hot"] },
+    "db": { "name": { "ar": "المنتجات", "en": "Products" }, "kind": "store" }
+  },
+  "flows": {
+    "lookup": {
+      "scenarios": [{
+        "id": "hit", "title": { "ar": "منتج متوفر", "en": "Product found" },
+        "outcome": "success",
+        "steps": [
+          { "from": "client", "to": "api", "label": "GET", "text": "GET /products/17" },
+          { "from": "api", "to": "client", "kind": "response", "label": "200 OK" }
+        ]
+      }, {
+        "id": "miss", "title": { "ar": "منتج مفقود", "en": "Missing product" },
+        "outcome": "failure",
+        "failure": { "step": "read", "state": "confirmed", "affected": ["db"] },
+        "steps": [
+          { "id": "send", "from": "client", "to": "api", "via": "request", "kind": "request",
+            "label": { "ar": "ابحث", "en": "Search" }, "data": { "sku": 17 }, "channel": "search" },
+          { "id": "index", "from": "api", "to": "cache", "par": "check", "kind": "query",
+            "label": { "ar": "افحص", "en": "Check" }, "badge": { "cache": "0" } },
+          { "id": "ping", "from": "api", "to": "client", "par": "check", "kind": "response",
+            "label": { "ar": "انتظر", "en": "Hold" }, "outcome": "wait",
+            "text": { "ar": "البحث مستمر.", "en": "The search is still running." } },
+          { "id": "read", "from": "cache", "to": "db", "kind": "query", "outcome": "error",
+            "label": { "ar": "غير موجود", "en": "Not found" }, "badge": { "cache": null },
+            "text": { "ar": "المنتج غير مسجل.", "en": "No product matches the ID." } },
+          { "id": "omit", "at": "api", "kind": "compute", "outcome": "skip",
+            "label": { "ar": "تخطّ", "en": "Skip" },
+            "text": { "ar": "لا يوجد سعر لحسابه.", "en": "There is no price to calculate." } },
+          { "id": "finish", "at": "client", "kind": "render",
+            "label": { "ar": "اعرض الخطأ", "en": "Show error" },
+            "text": { "ar": "يرى الزائر رسالة الخطأ.", "en": "The visitor sees an error message." } }
+        ]
+      }]
+    }
+  },
+  "views": [{
+    "id": "shop", "title": { "ar": "دليل المتجر", "en": "Catalog" }, "type": "graph",
+    "nodes": ["client", "api", "cache", "db"],
+    "groups": [{ "id": "catalog", "label": { "ar": "الدليل", "en": "Catalog" },
+      "nodes": ["api", "cache"], "collapsed": true }],
+    "edges": [
+      { "id": "request", "from": "client", "to": "api", "label": "HTTPS" },
+      { "from": "api", "to": "cache" },
+      { "from": "cache", "to": "db" }
+    ],
+    "flow": "lookup", "scenario": "miss"
+  }]
+}

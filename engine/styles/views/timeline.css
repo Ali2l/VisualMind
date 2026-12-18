@@ -1,0 +1,129 @@
+.vx-time-board {
+  --axis-gutter: max(10rem, var(--lane));
+  position: relative;
+  padding-block-end: var(--space-16);
+}
+.vx-time-top {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 4;
+  background: var(--surface);
+  border-block-end: var(--border-width) solid var(--border);
+}
+.vx-time-heading {
+  position: sticky;
+  inset-inline-start: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  inline-size: fit-content;
+  max-inline-size: var(--axis-gutter);
+  padding: var(--space-8);
+  font-size: var(--size-label);
+  font-weight: var(--weight-semibold);
+}
+.vx-flow-view .vx-time-axis[data-vx-key] {
+  position: relative;
+  margin-inline-start: var(--lane);
+  inline-size: calc(100% - var(--lane));
+  block-size: var(--space-48);
+  border: 0;
+  border-radius: 0;
+  font-size: var(--size-label);
+}
+.vx-flow-view .vx-time-axis bdi {
+  position: absolute;
+  inset-block-end: 0;
+  max-inline-size: 112px;
+  padding-block-end: var(--space-8);
+  padding-inline-start: var(--space-4);
+  border-inline-start: var(--border-width) solid var(--gray-solid);
+}
+.vx-time-grid {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--lane) minmax(0, 1fr);
+}
+.vx-time-lane {
+  position: sticky;
+  inset-inline-start: 0;
+  grid-column: 1;
+  margin-inline-end: var(--space-12);
+  align-content: center;
+  padding: var(--space-12);
+  border-block-end: var(--border-width) solid var(--border);
+  background: var(--surface);
+  font-weight: var(--weight-semibold);
+  z-index: 2;
+}
+.vx-time-track {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  position: relative;
+  grid-column: 2;
+  min-block-size: var(--space-48);
+  border-block-end: var(--border-width) solid var(--border);
+  padding-block: var(--space-24) var(--space-12);
+}
+.vx-flow-view .vx-time-span[data-vx-key] {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  align-self: start;
+  grid-area: 1 / 1;
+  padding: 0;
+  border: 0;
+  text-align: start;
+  background: var(--surface-2);
+}
+.vx-time-span > bdi { padding: var(--space-8); font-weight: var(--weight-semibold); }
+.vx-time-label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  max-inline-size: 100%;
+  gap: var(--space-8);
+  padding: var(--space-8);
+  font-weight: var(--weight-semibold);
+}
+.vx-time-bar {
+  display: block;
+  block-size: var(--space-12);
+  border-radius: var(--radius-control);
+  background: var(--blue-solid);
+}
+[data-vx-outcome="error"] .vx-time-bar { background: var(--red-solid); }
+[data-vx-state="upcoming"] .vx-time-bar { background: none; border: var(--focus-width) dashed var(--gray-solid); }
+[data-vx-state="visited"] .vx-time-bar { border-block-end: var(--space-4) double var(--surface); }
+.vx-time-head {
+  position: absolute;
+  inset-block: 0;
+  border-inline-start: var(--focus-width) solid var(--yellow-solid);
+  pointer-events: none;
+}
+.vx-time-links {
+  position: absolute;
+  inset-inline-start: var(--lane);
+  inset-block-start: 0;
+  inline-size: calc(100% - var(--lane));
+  block-size: 100%;
+  overflow: visible;
+  stroke: var(--purple-solid);
+  stroke-width: var(--focus-width);
+  fill: none;
+  pointer-events: none;
+}
+.vx-time-detail {
+  display: grid;
+  gap: var(--space-8);
+  justify-items: start;
+  margin-block: var(--space-12);
+  padding: var(--space-12);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.vx-time-detail h3 { margin: 0; font-size: var(--size-16); }

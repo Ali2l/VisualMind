@@ -142,7 +142,7 @@ function checkExpressions(tokens, fail, insideFunction = false) {
     if (prev === '.' || next?.text === ':') continue;
     if (next?.text === '(' && tokens[next.close + 1]?.text === '{') continue;
     if (text === 'import' && next?.text === '(') {
-      fail(start, 'Replace dynamic import() with a static import at the start of the module.');
+      fail(start, 'Replace the dynamic import with a static import at the start of the module.');
     }
     if (text === 'await' && !insideFunction && !scopes.length) {
       fail(start, 'Move top-level await into an async function.');

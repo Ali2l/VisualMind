@@ -56,7 +56,7 @@ function page(id, title = 'Example') {
 test('usage errors include usage on stderr and one error object on stdout', t => {
   const { cli } = fixture(t);
   for (const args of [
-    ['render'], ['new', '--unknown'], ['new', 'x', '--project=a', '--project', 'b'],
+    ['unknown'], ['new', '--unknown'], ['new', 'x', '--project=a', '--project', 'b'],
     ['new', '--json'], ['new', '--project']
   ]) {
     const { stdout, stderr } = cli(64, ...args, '--json');
@@ -67,10 +67,12 @@ test('usage errors include usage on stderr and one error object on stdout', t =>
   }
 });
 
-test('help lists check and shot with their command options', t => {
+test('help lists document and browser commands with their options', t => {
   const { cli, json } = fixture(t);
   const names = json(0, 'help').commands.map(command => command.name);
-  for (const name of ['check', 'shot']) assert.ok(names.includes(name));
+  for (const name of ['validate', 'fmt', 'i18n', 'render', 'outline', 'examples', 'evidence', 'check', 'shot']) {
+    assert.ok(names.includes(name));
+  }
   assert.match(cli(0, 'help', 'check').stdout, /check <html>.*--shots DIR.*--mobile.*--timeout/);
   assert.match(cli(0, 'help', 'shot').stdout, /shot <html> --out PNG.*--view ID.*--size WxH/);
 });
