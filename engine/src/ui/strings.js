@@ -271,6 +271,17 @@ word('search.placeholder', 'ابحث عن مكوّن، عرض أو مصطلح', 
 word('empty.search', 'ما فيه نتائج', 'No results');
 word('help.title', 'اختصارات لوحة المفاتيح', 'Keyboard shortcuts');
 word('help.keys', 'اختصارات بمفتاح واحد', 'Single-key shortcuts');
+word('help.close', 'إغلاق', 'Close');
+word('help.prevView', 'العرض السابق', 'Previous view');
+word('help.nextView', 'العرض التالي', 'Next view');
+word('help.status', 'حالة الدليل', 'Evidence status');
+word('help.basis', 'أساس الشرح', 'Basis');
+word('help.edges', 'أنواع الروابط', 'Edge styles');
+word('help.temporary', 'رابط مؤقت', 'Temporary connector');
+word('help.playback', 'شغّل المسار أو تنقّل خطوة بخطوة. الخطوات المتوازية تتحرك معاً. اختيار عنصر أو تغيير المدخلات يوقف التشغيل مؤقتاً.',
+  'Play the path or move one position at a time. Parallel steps advance together. Selecting an item or changing a flow input pauses playback.');
+word('doc.bytes', '{n} بايت', '{n} bytes');
+word('doc.files', 'ملفات الكود: {n}', 'Code files: {n}');
 word('export.png', 'تنزيل PNG', 'Download PNG');
 word('export.svg', 'تنزيل SVG', 'Download SVG');
 word('export.link', 'نسخ الرابط', 'Copy link');

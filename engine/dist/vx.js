@@ -5870,15 +5870,26 @@ function detour(a, b, boxes, initial) {
     xs.add(box.x + box.width + 14);
     ys.add(box.y - 14);
     ys.add(box.y + box.height + 14);
+    // A sibling can block the direct run to either side of the title.
+    // Turn in the gap above it and enter below it, in either direction.
+    if (box.expanded && crossesBox(initial, box, 4)) {
+      const above = box.y - 8, below = box.y + box.height + 8;
+      const [start, end] = p.y < q.y ? [above, below] : [below, above];
+      for (const x of [box.x - 14, box.x + box.width + 14]) {
+        candidates.push([{ x: p.x, y: start }, { x, y: start }, { x, y: q.y }]);
+        candidates.push([{ x, y: p.y }, { x, y: end }, { x: q.x, y: end }]);
+        candidates.push([{ x: p.x, y: start }, { x, y: start }, { x, y: end }, { x: q.x, y: end }]);
+      }
+    }
   }
   for (const x of xs) candidates.push([{ x, y: p.y }, { x, y: q.y }]);
   for (const y of ys) candidates.push([{ x: p.x, y }, { x: q.x, y }]);
-  const cost = v => distance(p, v[0]) + distance(v[0], v[1]) + distance(v[1], q);
+  const cost = v => v.reduce((sum, pt, i) => sum + distance(i ? v[i - 1] : p, pt), distance(v.at(-1), q));
   candidates.sort((u, v) => cost(u) - cost(v));
   for (const bends of candidates) {
-    if (inside(bends[0], a) || inside(bends[1], b)) continue;
+    if (inside(bends[0], a) || inside(bends.at(-1), b)) continue;
     const path = endpoints(a, b, bends);
-    if (path.length === 4 && !blocked(path)) return path;
+    if (path.length === bends.length + 2 && !blocked(path)) return path;
   }
   return initial;
 }
@@ -5914,6 +5925,15 @@ function pointAt(path, t) {
   return mix(points[i - 1], points[i], (s - lengths[i - 1]) / (lengths[i] - lengths[i - 1] || 1));
 }
 
+/** An unlabeled edge still has a focusable control at its midpoint.
+ * @param {object} path @returns {object}
+ */
+function edgeBox(path) {
+  if (path.label) return path.label;
+  const middle = pointAt(path, 0.5);
+  return { x: middle.x - 16, y: middle.y - 16, width: 32, height: 32 };
+}
+
 function plate(path, size, obstacles) {
   const { width, height } = size;
   function at(p) {
@@ -5937,13 +5957,20 @@ function plate(path, size, obstacles) {
   return at({ x: right + width / 2 + 4, y: p.y });
 }
 
+/** Only the title strip of an expanded group is an obstacle.
+ * @param {Map} boxes @returns {object[]}
+ */
+function obstaclesFor(boxes) {
+  return [...boxes.values()].map(b => b.expanded ? { ...b, height: b.title } : b);
+}
+
 /** @param {object} model @param {Map} boxes @param {Map} labels @param {Map} [hints] @param {boolean} [fallback]
  * @returns {Map}
  */
 function routes(model, boxes, labels, hints = new Map(), fallback = false) {
   const paths = new Map(), counts = new Map(), used = new Map();
-  const obstacles = [...boxes.values()].filter(b => !b.expanded);
-  const plates = obstacles.concat([...boxes.values()].filter(b => b.expanded).map(b => ({ ...b, height: b.title })));
+  const obstacles = obstaclesFor(boxes);
+  const plates = obstacles.slice();
   const pair = e => [e.from, e.to].sort().join('>');
   for (const e of model.edges) counts.set(pair(e), (counts.get(pair(e)) ?? 0) + 1);
   for (const edge of model.edges) {
@@ -5952,7 +5979,7 @@ function routes(model, boxes, labels, hints = new Map(), fallback = false) {
     const key = pair(edge), i = used.get(key) ?? 0;
     used.set(key, i + 1);
     const offset = a === b ? i * 16 : (i - (counts.get(key) - 1) / 2) * (edge.from < edge.to ? 36 : -36);
-    const path = fallback ? route(a, b, []) : route(a, b, obstacles, hints.get(edge.key), offset);
+    const path = route(a, b, obstacles, fallback ? [] : hints.get(edge.key), offset);
     const label = edge.count > 1 ? { width: 48, height: 28 } : labels.get(edge.key);
     if (label?.width && label?.height) {
       path.label = plate(path, label, plates);
@@ -5963,15 +5990,39 @@ function routes(model, boxes, labels, hints = new Map(), fallback = false) {
   return paths;
 }
 
-return { center, intersects, crossesBox, route, pointAt, routes };
+return { center, intersects, crossesBox, route, pointAt, edgeBox, obstaclesFor, routes };
 })();
 
 // engine/src/views/graph/layout.js
 const __vx_33 = (function () {
-const { intersects, routes } = __vx_32;
+const { edgeBox, intersects, routes } = __vx_32;
 
 const pad = 16;
 const gap = 40;
+
+/** Padded rectangle in stage coordinates, excluding the floating controls.
+ * @param {object} viewport @param {object} [insets] @returns {object}
+ */
+function fitArea(viewport, { top = 0, right = 0, bottom = 0, left = 0 } = {}) {
+  const padding = 32;
+  return {
+    x: left + padding, y: top + padding,
+    width: Math.max(1, viewport.width - left - right - 2 * padding),
+    height: Math.max(1, viewport.height - top - bottom - 2 * padding)
+  };
+}
+
+/** Fit can go below the manual zoom floor when the whole drawing requires it.
+ * @param {object} bounds @param {object} area @param {number} [maxScale] @returns {object}
+ */
+function fitBounds(bounds, area, maxScale = 2.5) {
+  const k = Math.min(maxScale, area.width / (bounds.width || 1), area.height / (bounds.height || 1));
+  return {
+    x: area.x + area.width / 2 - ((bounds.x ?? 0) + bounds.width / 2) * k,
+    y: area.y + area.height / 2 - ((bounds.y ?? 0) + bounds.height / 2) * k,
+    k
+  };
+}
 
 function bounds(items) {
   let x = Infinity, y = Infinity, right = -Infinity, bottom = -Infinity;
@@ -6203,8 +6254,7 @@ function project(model, source, sizes, hints = new Map(), fallback = false) {
   const paths = routes(model, boxes, sizes.edgeLabels ?? new Map(), hints, fallback);
   const items = [...boxes.values()];
   for (const path of paths.values()) {
-    items.push(...path.points);
-    if (path.label) items.push(path.label);
+    items.push(...path.points, edgeBox(path));
   }
   return { boxes, paths, bounds: bounds(items), fallback };
 }
@@ -6227,7 +6277,7 @@ function layout(model, sizes, dagre = globalThis.dagre) {
   return project(model, state.boxes, sizes, state.hints, fallback);
 }
 
-return { project, layout };
+return { fitArea, fitBounds, project, layout };
 })();
 
 // engine/src/views/graph/packets.js
@@ -6236,7 +6286,7 @@ const { h, icon } = __vx_0;
 const { renderLabel } = __vx_6;
 const { parseRich } = __vx_4;
 const { connection, resolveEndpoint } = __vx_29;
-const { pointAt, route } = __vx_32;
+const { obstaclesFor, pointAt, route } = __vx_32;
 
 function count(text) {
   let n = 0;
@@ -6356,7 +6406,7 @@ function marksAt(model, cursor, flow) {
 function travelPath(link, geometry) {
   if (link.edge) return geometry.paths.get(link.edge);
   const boxes = geometry.boxes;
-  return route(boxes.get(link.from), boxes.get(link.to), [...boxes.values()].filter(b => !b.expanded));
+  return route(boxes.get(link.from), boxes.get(link.to), obstaclesFor(boxes));
 }
 
 function short(text) {
@@ -6402,7 +6452,7 @@ return { beatPlayer, marksAt, travelPath, packet };
 const __vx_35 = (function () {
 const { h, svg, icon, on, clear } = __vx_0;
 const { createMeasure } = __vx_28;
-const { createPanZoom, fit, zoomStep } = __vx_19;
+const { createPanZoom, zoomStep } = __vx_19;
 const { renderLabel, sentence } = __vx_6;
 const { statusBadge } = __vx_21;
 const { defaultStatus, effectiveBasis } = __vx_15;
@@ -6411,8 +6461,8 @@ const { dirOf } = __vx_4;
 const { schema } = __vx_30;
 const { strings } = __vx_31;
 const { visibleModel, keyedEdges, filtersOf, zoomBand } = __vx_29;
-const { layout, project } = __vx_33;
-const { center, pointAt, intersects, crossesBox } = __vx_32;
+const { fitArea, fitBounds, layout, project } = __vx_33;
+const { center, edgeBox, pointAt, intersects, crossesBox } = __vx_32;
 const { marksAt, beatPlayer, packet, travelPath } = __vx_34;
 
 function hue(kind) {
@@ -6444,24 +6494,15 @@ function line(d, name) {
   return path;
 }
 
-// The two-line clamp reserves the height during measurement. For Arabic, make
-// the visible end of an overflowing name a word boundary, even for a long token.
-function shortenArabic(text, width, font, pen, words) {
-  pen.font = font;
-  const fits = s => pen.measureText(s).width <= width + 0.5;
-  if (fits(text)) return text;
-  let line = '', start = 0, row = 1, end = 0;
-  for (const part of words.segment(text)) {
-    if (!fits(line + part.segment)) {
-      if (row === 2 || !fits(part.segment)) return text.slice(0, end).trimEnd() + '…';
-      row++;
-      start = part.index;
-      line = '';
-    }
-    line += part.segment;
-    if (fits(line + '…')) end = start + line.length;
-  }
-  return text;
+// Use the same readability steps in both trees. Rounding down keeps
+// labels at or above the minimum between steps and bounds the fit loop.
+function labelScale(k) {
+  return Math.max(0.25, Math.min(1, Math.floor(k * 20) / 20));
+}
+
+function textScale(el, k) {
+  el.style.setProperty('--vg-min', 11 / k + 'px');
+  el.style.setProperty('--vg-ar-min', 13 / k + 'px');
 }
 
 // Arrowheads use local coordinates so instances need no shared SVG ids.
@@ -6530,15 +6571,14 @@ function create(host) {
   const initial = visibleModel(view);
   const collapsed = new Set(initial.collapsed), expandedRows = new Set(), filters = new Set();
   const controls = new Map(), marks = new Map(), lines = new Map(), wrappers = new Map();
-  const names = new Map();
   const travel = {}, movement = {}, fading = {};
   const cleanups = [];
   let stage, world, layer, overlay, decoration, toolbar, navigation, tooltip, pan, measure, outgoing;
-  let sizes, model, graph, base, cursor, context, lastPos, lastResolution, band = 'full';
+  let natural, sizes, model, graph, base, cursor, context, lastPos, lastResolution, band = 'full';
   let order = [], focused, selection = host.selection, spotlight = [], hovered, timer, tapped;
   let legendOpen = false, suppressStep = false, fitting = false, fitted = false, reported = false;
   let transform = { x: 0, y: 0, k: 1 }, adjustment = { x: 0, y: 0, k: 1 };
-  let firstScale = 1;
+  let firstScale = 1, syncing = false, fittedArea;
   const viewport = () => ({ width: stage.clientWidth, height: stage.clientHeight });
   const paused = () => actions.pause?.();
   const getCursor = () => key ? host.cursor(key) : null;
@@ -6582,7 +6622,7 @@ function create(host) {
     const name = tx(n.name).s;
     const kind = n.icon ?? custom?.icon ?? n.kind;
     const kindIcon = icon(kind === 'store' ? 'database' : kind);
-    const copy = h('span', { class: 'vg-copy' }, label(names.get(n.id) ?? n.name, 'vg-name'),
+    const copy = h('span', { class: 'vg-copy' }, label(n.name, 'vg-name'),
       n.sub && label(n.sub, 'vg-sub'), badge(n, own(doc.entities, n.id)?.refs));
     const el = button('graph-select', { class: 'vg-node', dir: context.dir, tabindex: -1, title: name,
       'aria-label': name + ' · ' + kindName(n.kind), dataset: { vxNode: n.id, kind: n.kind,
@@ -6623,10 +6663,13 @@ function create(host) {
       glyph, e.label && label(e.label, 'vg-edge-label'), status));
   }
 
-  function readSizes() {
-    const bin = h('div', { class: 'vg-sizing', 'aria-hidden': true });
-    names.clear();
-    const cards = new Map();
+  function tierAt(k) {
+    return host.mode !== 'full' && k >= 0.85 ? 'compact' : zoomBand(k);
+  }
+
+  function readSizes(k = 1) {
+    const bin = h('div', { class: 'vg-world vg-sizing', 'aria-hidden': true, dataset: { band: tierAt(k) } });
+    textScale(bin, k);
     const nodes = new Map(), labels = new Map(), entries = [];
     function add(table, key, el) {
       const serial = entries.length;
@@ -6636,11 +6679,7 @@ function create(host) {
     }
     for (const v of familyViews) {
       const index = visibleModel(v).index;
-      for (const n of v.nodes) {
-        const card = nodeCard(n);
-        if (v === view) cards.set(n, card);
-        add(nodes, n.id, card);
-      }
+      for (const n of v.nodes) add(nodes, n.id, nodeCard(n));
       for (const g of v.groups ?? []) add(nodes, g.id, groupTab({ ...g, collapsed: true, count: index.members.get(g.id) }));
       for (const e of keyedEdges(v)) {
         const plate = edgePlate(e);
@@ -6649,28 +6688,21 @@ function create(host) {
     }
     stage.append(bin);
     const measured = measure.read(nodes, labels);
-    const pen = h('canvas', null).getContext('2d');
-    const words = new Intl.Segmenter('ar', { granularity: 'word' });
-    for (const [n, card] of cards) {
-      const text = typeof n.name === 'string' ? n.name : n.name.ar;
-      if (dirOf(text) !== 'rtl') continue;
-      const el = card.querySelector('.vg-name bdi[dir="rtl"]');
-      if (!el) continue;
-      const short = shortenArabic(text, el.clientWidth, getComputedStyle(el).font, pen, words);
-      if (short !== text) names.set(n.id, typeof n.name === 'string' ? short : { ...n.name, ar: short });
-    }
     bin.remove();
-    function maxima(values) {
-      const result = new Map();
+    function maxima(values, baseline) {
+      const result = new Map(baseline);
       for (const [serial, size] of values) {
         const id = entries[serial], old = result.get(id);
         // offsetWidth rounds fractional advances, so reserve the pixel that
         // can otherwise push the last word or flex item onto another line.
-        result.set(id, { width: Math.max(old?.width ?? 0, size.width + 1), height: Math.max(old?.height ?? 0, size.height) });
+        result.set(id, { width: Math.max(old?.width ?? 0, size.width + 1), height: Math.max(old?.height ?? 0, size.height + 1) });
       }
       return result;
     }
-    sizes = { nodes: maxima(measured.nodes), edgeLabels: maxima(measured.edgeLabels) };
+    // Keep room for the full card when compact labels need a larger font.
+    const full = k < 1 ? natural : null;
+    sizes = { scale: k, nodes: maxima(measured.nodes, full?.nodes), edgeLabels: maxima(measured.edgeLabels, full?.edgeLabels) };
+    if (k === 1) natural = sizes;
   }
 
   function geometry(set) {
@@ -6717,11 +6749,9 @@ function create(host) {
     layer.append(group);
     lines.set(edge.key, group);
     const control = edgePlate(edge);
-    const middle = pointAt(path, 0.5);
-    const box = path.label ?? { x: middle.x - 16, y: middle.y - 16, width: 32, height: 32 };
     const wrap = h('div', { class: 'vg-edge', dataset: { element: edge.key } });
     const badges = h('span', { class: 'vg-marks', dir: context.dir });
-    position(wrap, box);
+    position(wrap, edgeBox(path));
     wrap.append(control, badges);
     controls.set(edge.key, control);
     wrappers.set(edge.key, wrap);
@@ -6933,9 +6963,8 @@ function create(host) {
     world.style.transform = `translate(${x}px, ${y}px) scale(${k})`;
     stage.style.backgroundPosition = `${x}px ${y}px`;
     stage.style.backgroundSize = `${24 * k}px ${24 * k}px`;
-    stage.style.setProperty('--vg-min', 11 / k + 'px');
-    stage.style.setProperty('--vg-ar-min', 13 / k + 'px');
-    const tier = host.mode !== 'full' && k >= 0.85 ? 'compact' : zoomBand(k);
+    textScale(stage, labelScale(k));
+    const tier = tierAt(k);
     if (tier !== band) {
       const restore = world.contains(stage.ownerDocument.activeElement);
       const prior = world;
@@ -6959,51 +6988,79 @@ function create(host) {
     if (outgoing) outgoing.style.transform = world.style.transform;
   }
 
-  // PanZoom owns pointer-space deltas. Apply a world-space correction after
-  // a reveal or toggle, keeping pointer-centred zoom invariant.
+  // The shared controller caps fit at 1. Rebase its pointer coordinates
+  // at a supported scale and carry any extra magnification in the view.
   function placeViewport(next) {
-    const raw = pan.transform;
-    if (next.k !== transform.k && next.k <= 1) {
-      const prior = fitting;
-      fitting = true;
-      adjustment = { x: 0, y: 0, k: 1 };
-      const { x, y, k } = next;
+    if (next.k !== transform.k || fitting) {
       const { width, height } = viewport();
-      if (!pan.fit({ x: -x / k, y: -y / k, width: width / k, height: height / k }, 0)) change(raw);
-      fitting = prior;
-      return;
+      const k = Math.max(0.25, Math.min(1, next.k));
+      syncing = true;
+      pan.fit({ x: 0, y: 0, width: width / k, height: height / k }, 0);
+      syncing = false;
     }
+    const raw = pan.transform;
     adjustment = { x: (next.x - raw.x) / raw.k, y: (next.y - raw.y) / raw.k, k: next.k / raw.k };
     applyTransform(next);
   }
 
   function change(raw) {
-    if (!fitting) {
-      paused();
-      fitted = false;
+    if (syncing) return;
+    paused();
+    fitted = false;
+    const requested = raw.k * adjustment.k;
+    const k = Math.min(2.5, Math.max(Math.min(0.25, transform.k), requested));
+    const next = { x: raw.x + raw.k * adjustment.x, y: raw.y + raw.k * adjustment.y, k };
+    if (requested !== k) {
+      // Clamp the pointer-centred translation by the same fraction as zoom.
+      const fraction = (k - transform.k) / (requested - transform.k);
+      next.x = transform.x + (next.x - transform.x) * fraction;
+      next.y = transform.y + (next.y - transform.y) * fraction;
     }
-    applyTransform({ x: raw.x + raw.k * adjustment.x, y: raw.y + raw.k * adjustment.y,
-      k: Math.min(2.5, Math.max(0.25, raw.k * adjustment.k)) });
+    if (requested !== k || adjustment.k !== 1 && k <= 1) placeViewport(next);
+    else applyTransform(next);
+  }
+
+  function availableArea(rect = stage.getBoundingClientRect(), size = rect) {
+    const top = toolbar.getBoundingClientRect(), bottom = navigation.getBoundingClientRect();
+    return fitArea(size, {
+      top: top.height ? top.bottom - rect.top : 0,
+      bottom: bottom.height ? rect.bottom - bottom.top : 0
+    });
   }
 
   function fitGraph(first = false) {
     fitting = true;
-    adjustment = { x: 0, y: 0, k: 1 };
-    const size = viewport();
-    if (first && fit(base.bounds, size).k < 0.5) {
-      for (const g of view.groups ?? []) if (!g.parent) collapsed.add(g.id);
+    const area = availableArea(), old = base;
+    sizes = natural;
+    let next;
+    for (;;) {
       base = geometry(collapsed);
-      render();
+      next = fitBounds(base.bounds, area);
+      if (first && next.k < 0.5) {
+        const prior = collapsed.size;
+        for (const g of view.groups ?? []) if (!g.parent) collapsed.add(g.id);
+        if (collapsed.size !== prior) {
+          sizes = natural;
+          continue;
+        }
+      }
+      if (next.k < 0.5 && view.groups?.length) {
+        const blocks = visibleModel(view, { collapsed, band: 'blocks' });
+        const projected = project(blocks, base.boxes, sizes);
+        next = fitBounds(projected.bounds, area, next.k);
+      }
+      // Larger minimum fonts can wrap, changing the layout and its fit.
+      const scale = labelScale(next.k);
+      if (scale >= sizes.scale) break;
+      readSizes(scale);
     }
-    if (!pan.fit(base.bounds)) change(pan.transform);
-    const centered = first && transform.k < 0.5;
-    if (centered) {
-      const id = model.representative.get(view.nodes[0]?.id);
-      const p = center(base.boxes.get(id) ?? base.bounds);
-      placeViewport({ k: 0.5, x: size.width / 2 - p.x / 2, y: size.height / 2 - p.y / 2 });
+    if ((old !== base || !fitted && !first) && tierAt(next.k) === band) {
+      render(world.contains(stage.ownerDocument.activeElement));
     }
-    if (first) firstScale = transform.k;
-    fitted = !centered;
+    placeViewport(next);
+    if (first || fitted) firstScale = transform.k;
+    fittedArea = area;
+    fitted = true;
     fitting = false;
   }
 
@@ -7037,9 +7094,10 @@ function create(host) {
       collapsed.delete(id);
       base = geometry(collapsed);
       const rect = base.boxes.get(id);
-      const k = Math.max(0.5, fit(rect, viewport()).k);
+      const area = availableArea();
+      const k = Math.max(0.5, fitBounds(rect, area).k);
       const p = center(rect);
-      placeViewport({ k, x: stage.clientWidth / 2 - k * p.x, y: stage.clientHeight / 2 - k * p.y });
+      placeViewport({ k, x: area.x + area.width / 2 - k * p.x, y: area.y + area.height / 2 - k * p.y });
       rove(id, true);
       return;
     }
@@ -7267,17 +7325,19 @@ function create(host) {
       }
       plates.push([id, path.label]);
     }
-    const area = stage.getBoundingClientRect();
+    const stageRect = stage.getBoundingClientRect(), area = availableArea(stageRect);
+    const outside = (x, y, width, height) => x < area.x - 1 || y < area.y - 1 ||
+      x + width > area.x + area.width + 1 || y + height > area.y + area.height + 1;
     if (fitted) {
       const { x, y, width, height } = graph.bounds;
       const left = transform.x + x * transform.k, top = transform.y + y * transform.k;
-      if (left < -1 || top < -1 || left + width * transform.k > area.width + 1 ||
-          top + height * transform.k > area.height + 1) add('offstage', [], 'Graph extends beyond fitted stage');
+      if (outside(left, top, width * transform.k, height * transform.k)) {
+        add('offstage', [], 'Graph extends beyond fitted stage');
+      }
     }
     for (const [id, el] of controls) {
-      const box = el.getBoundingClientRect();
-      if (fitted && (box.left < area.left - 1 || box.top < area.top - 1 ||
-          box.right > area.right + 1 || box.bottom > area.bottom + 1)) {
+      const box = (graph.boxes.get(id)?.expanded ? wrappers.get(id) : el).getBoundingClientRect();
+      if (fitted && outside(box.left - stageRect.left, box.top - stageRect.top, box.width, box.height)) {
         add('offstage', [id], 'Outside fitted bounds');
       }
       for (const label of el.querySelectorAll('bdi[lang]')) {
@@ -7294,7 +7354,7 @@ function create(host) {
       }
     }
     const all = collapsed.size ? geometry(new Set()) : base;
-    if (fit(all.bounds, { width: 1440, height: 900 }).k < 0.5) {
+    if (fitBounds(all.bounds, availableArea(stageRect, { width: 1440, height: 900 })).k < 0.5) {
       add('fit-scale', [], 'Expanded graph fits below half scale');
     }
     return findings;
@@ -7349,6 +7409,18 @@ function create(host) {
     base = geometry(collapsed);
     render();
     fitGraph(true);
+    document.fonts.ready.then(() => {
+      if (stage.isConnected) resizeLabels();
+    });
+    // The shell can finish laying out the caption and player after mount,
+    // without a window resize. Preserve a reader's manual viewport.
+    const observer = new ResizeObserver(() => {
+      if (!fitted) return;
+      const area = availableArea();
+      if (area.width !== fittedArea.width || area.height !== fittedArea.height || area.y !== fittedArea.y) fitGraph();
+    });
+    for (const target of [stage, toolbar, navigation]) observer.observe(target);
+    cleanups.push(() => observer.disconnect());
     lastPos = cursor?.pos;
     lastResolution = cursor?.resolution;
   }
@@ -7360,12 +7432,13 @@ function create(host) {
     if (changed.has('selection') && 'selection' in host) selection = host.selection;
     if (changed.has('cursor') || changed.has('pos')) suppressStep = false;
     const advance = changed.has('pos') && cursor?.resolution === lastResolution && cursor?.pos === lastPos + 1;
-    if (prior !== context.status) resizeLabels();
-    else if (changed.has('lang') || changed.has('theme')) {
+    if (prior !== context.status || changed.has('lang') || changed.has('size')) {
+      stage.setAttribute('aria-label', tx(view.title).s);
+      resizeLabels();
+    } else if (changed.has('theme')) {
       stage.setAttribute('aria-label', tx(view.title).s);
       render(world.contains(stage.ownerDocument.activeElement));
     } else draw(advance);
-    if (changed.has('size')) fitGraph();
     lastPos = cursor?.pos;
     lastResolution = cursor?.resolution;
   }
@@ -12363,7 +12436,10 @@ const maxInputs = 2000;
 function selectionFor(doc, view, ref) {
   const sel = parseSel(typeof ref === 'string' ? ref : formatSel(ref));
   if (!sel) return null;
-  if (sel.type === 'entity') return own(doc.entities, sel.id) ? sel : null;
+  if (sel.type === 'entity') {
+    if (own(doc.entities, sel.id)) return sel;
+    return viewInfo(doc, view).elements.some(e => e.type === 'entity' && e.id === sel.id) ? sel : null;
+  }
   if (viewInfo(doc, view).elements.some(e => e.type === sel.type && e.id === sel.id)) {
     return { ...sel, viewId: view.id };
   }
@@ -12446,7 +12522,7 @@ function decodeHash(hash, doc, state = {}) {
   if (sel) out.sel = sel;
   const g = fields.get('g');
   if (/^\d+$/.test(g) && Number(g) > 0) {
-    const count = (doc.tour ?? generatedTour(doc))?.stops.length;
+    const count = state.stops?.length ?? (doc.tour ?? generatedTour(doc)).stops.length;
     if (count) out.g = Math.min(count, Number(g));
   }
   return out;
@@ -12515,474 +12591,8 @@ function createHistory(store, apply) {
 return { selectionFor, checkedValues, decodeHash, encodeHash, createHistory };
 })();
 
-// engine/src/core/actions.js
-const __vx_72 = (function () {
-const { beatOfStep, expandScenario, pickScenario: pick, select: choose, startCursor } = __vx_14;
-const { defaultsOf, overlay } = __vx_13;
-const { generatedTour } = __vx_68;
-const { langsOf } = __vx_4;
-const { activate, beatItems, boundFlow, cursorAt, firstView, inputCursors, playerFor, recompute, reflow } = __vx_70;
-const { checkedValues, selectionFor } = __vx_71;
-const { speeds } = __vx_69;
-const { resolvePrefs, themes } = __vx_67;
-
-function put(state, cursor) {
-  return { ...state, cursors: new Map(state.cursors).set(cursor.key, cursor) };
-}
-
-function interrupt(state) {
-  return state.playing ? { ...state, playing: null, paused: true } : state;
-}
-
-function current(state) {
-  return state.doc.views.find(v => v.id === state.viewId);
-}
-
-/** @param {object} state */
-function closeSplit(state) {
-  if (!state.split) return state;
-  const cursors = new Map(state.cursors);
-  for (const key of state.paneKeys) cursors.delete(key);
-  cursors.delete(state.cursorKey);
-  return activate({ ...interrupt(state), split: null, cursors }, current(state));
-}
-
-/** @param {object} state @param {string} id */
-function go(state, id) {
-  const view = state.doc.views.find(v => v.id === id);
-  if (!view) return state;
-  const next = activate(interrupt(closeSplit(state)), view);
-  return { ...next, lastView: view.hidden ? state.lastView : overlay(state.lastView, { [view.level]: id }),
-    moved: next.cursorKey === state.cursorKey && state.moved,
-    selection: id === state.viewId || state.selection?.type === 'entity' ? state.selection : null,
-    overlay: null, filter: null, focusCleared: false, focusStep: null, pending: false, feedback: null };
-}
-
-/** @param {object} state @param {number} n */
-function level(state, n) {
-  const views = state.doc.views.filter(v => v.level === n && !v.hidden);
-  return go(state, (views.find(v => v.id === state.lastView[n]) ?? views[0])?.id);
-}
-
-/** @param {object} state @param {string} lang */
-function setLang(state, lang) {
-  return langsOf(state.doc).includes(lang) ? { ...interrupt(state), lang } : state;
-}
-
-/** @param {object} state @param {string} theme */
-function setTheme(state, theme) {
-  return themes.includes(theme) ? { ...interrupt(state), theme } : state;
-}
-
-function replaceFlow(state, cursor, changes) {
-  const result = reflow(cursor, changes, cursor.pos);
-  if (state.paneKeys.includes(cursor.key)) delete result.cursor.pos;
-  let next = put(interrupt(state), result.cursor);
-  if (result.changed && state.paneKeys.includes(cursor.key)) {
-    const global = cursorAt(next);
-    next = put(next, { ...global, pos: Math.min(global.pos, result.pos) });
-  }
-  return { ...next, moved: result.moved, paused: next.paused && !result.moved, focusCleared: false,
-    focusStep: null, pending: false, feedback: null };
-}
-
-/** @param {object} state @param {{key?:string,scenario:string}} payload */
-function pickScenario(state, { key, scenario }) {
-  const cursor = cursorAt(state, key);
-  if (!cursor?.flow || cursor.mode === 'fixed' || !cursor.flow.scenarios.some(s => s.id === scenario)) return state;
-  if (cursor.scenarioId === scenario) return interrupt(state);
-  return replaceFlow(state, cursor, { ...pick(cursor.flow, cursor, scenario), drafts: Object.create(null) });
-}
-
-/** @param {object} state @param {string} [key] */
-function followInputs(state, key) {
-  const cursor = cursorAt(state, key);
-  if (cursor?.mode !== 'manual') return state;
-  const match = choose(cursor.flow, cursor.inputs);
-  return match ? replaceFlow(state, cursor, { mode: 'auto', scenarioId: match.scenarioId }) : state;
-}
-
-function editable(state, key, id) {
-  const panes = state.paneKeys.length || !key ? inputCursors(state) : [cursorAt(state, key)];
-  return panes.filter(c => c?.list.some(i => i.id === id) && !Object.hasOwn(c.locked ?? {}, id));
-}
-
-function saveDraft(state, cursor, id, raw, error) {
-  const stored = state.cursors.get(cursor.key);
-  return put(state, { ...stored, drafts: overlay(cursor.drafts, { [id]: { raw, error } }) });
-}
-
-/** A typed edit first records the draft. Only a validated value may change the resolution.
- * @param {object} state @param {{id:string,raw:unknown,key?:string,draft?:boolean,immediate?:boolean}} payload */
-function input(state, { key, id, raw, draft, immediate }) {
-  const panes = editable(state, key, id);
-  if (!panes.length) return state;
-  const changes = panes.map(c => checkedValues(c.list, { [id]: raw }, c.inputs));
-  const error = changes.some(values => !Object.hasOwn(values, id)) ? 'input.invalid' : null;
-  let next = state;
-  for (const [i, cursor] of panes.entries()) {
-    if (error || draft || (cursor.kind === 'algorithm' && !immediate)) {
-      next = saveDraft(next, cursor, id, raw, error);
-      continue;
-    }
-    const inputs = overlay(cursor.inputs, changes[i]);
-    const drafts = overlay(cursor.drafts);
-    delete drafts[id];
-    if (cursor.flow) {
-      const scenarioId = cursor.mode === 'auto' ? choose(cursor.flow, inputs).scenarioId : cursor.scenarioId;
-      next = replaceFlow(next, cursor, { scenarioId, inputs, drafts });
-    } else if (cursor.kind === 'algorithm') {
-      next = put(interrupt(next), recompute(cursor, inputs));
-    } else {
-      const reset = cursor.list.find(item => item.id === id).apply === 'restart';
-      next = put(next, { ...cursor, inputs, drafts, generation: (cursor.generation ?? 0) + Number(reset) });
-    }
-  }
-  return next;
-}
-
-/** @param {object} state @param {string} [key] */
-function applyInputs(state, key) {
-  const cursor = cursorAt(state, key);
-  if (cursor?.kind !== 'algorithm') return state;
-  const raw = Object.create(null);
-  for (const [id, draft] of Object.entries(cursor.drafts)) raw[id] = draft.raw;
-  return setAlgorithmValues(state, { key, raw });
-}
-
-function setAlgorithmValues(state, { key, raw }) {
-  const cursor = cursorAt(state, key);
-  if (cursor?.kind !== 'algorithm') return state;
-  const values = checkedValues(cursor.list, raw, cursor.inputs);
-  if (Object.keys(values).length !== Object.keys(raw).length) return state;
-  return put(interrupt(state), recompute(cursor, overlay(cursor.inputs, values)));
-}
-
-/** @param {object} state @param {{key?:string,n:number}} payload */
-function applyPreset(state, { key, n }) {
-  const cursor = cursorAt(state, key);
-  const preset = cursor?.view?.presets?.[n];
-  if (cursor?.kind !== 'simulation' || !Number.isInteger(n) || !preset) return state;
-  return put(state, { ...cursor, inputs: overlay(defaultsOf(cursor.list), preset.values),
-    drafts: Object.create(null), generation: (cursor.generation ?? 0) + 1 });
-}
-
-function position(state, b) {
-  const player = playerFor(state);
-  if (!player || !Number.isFinite(b)) return state;
-  const pos = Math.min(player.count - 1, Math.max(player.minPos, Math.trunc(b)));
-  if (pos === player.pos) return state;
-  return put({ ...state, moved: false, paused: false, focusCleared: false, focusStep: null, pending: false,
-    feedback: null }, { ...cursorAt(state), pos });
-}
-
-/** @param {object} state @param {number} b */
-function seek(state, b) {
-  return Number.isFinite(b) && playerFor(state) ? position(interrupt(state), b) : state;
-}
-
-/** @param {object} state */
-function pause(state) {
-  return { ...state, playing: null, paused: false };
-}
-
-/** @param {object} state */
-function next(state) {
-  if (!playerFor(state) || state.pending) return state;
-  return prediction(state) ?? position(pause(state), cursorAt(state).pos + 1);
-}
-
-// Only Play and Next ask. An explicit seek always restores its exact target.
-function prediction(state) {
-  if (!state.predict || state.tour || state.paneKeys.length) return;
-  const cursor = cursorAt(state);
-  if (!cursor?.flow) return;
-  const item = beatItems(cursor, cursor.pos + 1).find(s => s.predict || s.decision?.options?.length);
-  if (!item) return;
-  const pending = { step: item.id, resume: Boolean(state.playing) };
-  return { ...interrupt(state), pending, feedback: null };
-}
-
-function answerPrediction(state, option) {
-  if (!state.pending || state.tour) return state;
-  const { step, resume } = state.pending;
-  const result = position(state, cursorAt(state).pos + 1);
-  const feedback = { step, option };
-  return { ...result, feedback, playing: resume && result.cursors.get(result.cursorKey).pos <
-    playerFor(result).count - 1 ? result.cursorKey : null };
-}
-
-/** @param {object} state */
-function prev(state) {
-  return playerFor(state) ? position(pause(state), cursorAt(state).pos - 1) : state;
-}
-
-/** @param {object} state */
-function restart(state) {
-  return playerFor(state) ? position({ ...pause(state), pending: false, feedback: null }, cursorAt(state).minPos) : state;
-}
-
-/** @param {object} state */
-function play(state) {
-  const player = playerFor(state);
-  if (!player || state.pending || player.count - 1 === player.minPos) return state;
-  const start = player.pos === player.count - 1 ? restart(state) : state;
-  return { ...start, playing: player.key, paused: false };
-}
-
-/** @param {object} state @param {string} key */
-function advance(state, key) {
-  if (!state.playing || state.playing !== key) return state;
-  const player = playerFor(state);
-  const question = prediction(state);
-  if (question) return question;
-  const advanced = position(state, player.pos + 1);
-  if (state.tour?.playInto) return { ...pause(advanced), tour: { ...state.tour, playInto: false } };
-  return player.pos + 1 >= player.count - 1 ? pause(advanced) : advanced;
-}
-
-/** @param {object} state @param {number} speed */
-function setSpeed(state, speed) {
-  return speeds.includes(speed) ? { ...state, speed } : state;
-}
-
-/** @param {object} state @param {{sel:string|object,origin?:string}} payload */
-function select(state, { sel, origin = 'reader' }) {
-  if (sel === null) return clearSelection(state);
-  const selection = selectionFor(state.doc, current(state), sel);
-  if (!selection) return state;
-  return { ...(origin === 'auto' ? state : interrupt(state)), selection, focusCleared: false,
-    inspector: { ...state.inspector, tab: 'item' } };
-}
-
-/** @param {object} state */
-function clearSelection(state) {
-  return { ...interrupt(state), selection: null, focusCleared: false };
-}
-
-/** @param {object} state @param {{flow:string,scenario:string,step?:string}} payload */
-function seekStep(state, { flow, scenario, step }) {
-  let target = state;
-  if (cursorAt(state)?.flowId !== flow || (cursorAt(state).mode === 'fixed' && cursorAt(state).scenarioId !== scenario)) {
-    const view = state.doc.views.find(v => boundFlow(state.doc, v) === flow && (!v.scenario || v.scenario === scenario));
-    if (!view) return state;
-    target = go(state, view.id);
-  }
-  const cursor = cursorAt(target);
-  if (!cursor?.flow?.scenarios.some(s => s.id === scenario)) return state;
-  const picked = pickScenario(target, { scenario });
-  if (!step) return picked;
-  const pos = beatOfStep(cursorAt(picked).resolution, expandScenario(cursor.flow, scenario), step);
-  return { ...seek(picked, pos), focusStep: step };
-}
-
-/** @param {object} state @param {{viewId:string,scenario:string}} payload */
-function compareWith(state, { viewId, scenario }) {
-  const cursor = cursorAt(state);
-  if (state.viewId !== viewId || !cursor?.flow || cursor.scenarioId === scenario ||
-      !cursor.flow.scenarios.some(s => s.id === scenario)) return state;
-  const split = { viewId, scenarios: [cursor.scenarioId, scenario] };
-  const next = activate({ ...interrupt(state), split }, current(state));
-  for (const key of next.paneKeys) {
-    const pane = next.cursors.get(key);
-    next.cursors.set(key, { ...pane, inputs: cursor.inputs,
-      resolution: reflow(pane, { inputs: cursor.inputs }, cursor.pos).cursor.resolution });
-  }
-  return put(next, { ...cursorAt(next), pos: cursor.pos });
-}
-
-/** @param {object} state */
-function focusOwner(state) {
-  if (state.tour && !state.tour.cleared && state.stops[state.tour.stop - 1]?.focus?.length) return 'tour';
-  if (state.selection) return 'selection';
-  if (!state.focusCleared && playerFor(state)?.pos >= 0) return 'step';
-  return state.filter?.length ? 'filter' : null;
-}
-
-function clearFocus(state) {
-  const next = interrupt(state);
-  switch (focusOwner(state)) {
-    case 'tour': return { ...next, tour: { ...state.tour, cleared: true } };
-    case 'selection': return clearSelection(state);
-    case 'step': return { ...next, focusCleared: true };
-    default: return { ...next, filter: null };
-  }
-}
-
-function toggleGroup(state, id) {
-  const group = new Set(state.collapsed[state.viewId]);
-  if (!group.delete(id)) group.add(id);
-  return { ...interrupt(state), collapsed: overlay(state.collapsed, { [state.viewId]: [...group].sort() }) };
-}
-
-function setViewport(state, { transform, origin }) {
-  return { ...(origin === 'auto' ? state : interrupt(state)),
-    viewport: overlay(state.viewport, { [state.viewId]: transform }) };
-}
-
-function setFocusPane(state, n) {
-  return { ...interrupt(state), focusPane: overlay(state.focusPane, { [state.viewId]: n }) };
-}
-
-function setTab(state, tab) {
-  if (!['step', 'item', 'doc'].includes(tab)) return state;
-  return { ...state, inspector: { ...state.inspector, tab } };
-}
-
-function toggleInspector(state, docked) {
-  const open = !state.inspector.open;
-  return { ...(open && !docked ? interrupt(state) : state), inspector: { ...state.inspector, open } };
-}
-
-function setOverlay(state, value) {
-  return { ...(value ? interrupt(state) : state), overlay: value };
-}
-
-function setFilter(state, filter) {
-  return { ...interrupt(state), filter };
-}
-
-function setPending(state, pending) {
-  return { ...(pending ? interrupt(state) : state), pending };
-}
-
-function configure(state, motion) {
-  return ['instant', 'full'].includes(motion) ? { ...state, motion } : state;
-}
-
-/** @param {object} state @param {number} n */
-function tourGo(state, n) {
-  const stop = state.stops[n - 1];
-  if (!stop) return state;
-  let result = go(state, stop.view);
-  const at = stop.at ?? {};
-  if (at.scenario) result = pickScenario(result, { scenario: at.scenario });
-  for (const [id, raw] of Object.entries(at.values ?? {})) result = input(result, { id, raw, immediate: true });
-  const cursor = cursorAt(result);
-  const answers = state.tour?.answers ?? Object.create(null);
-  const pending = Boolean(stop.predict && !Object.hasOwn(answers, n));
-  const playInto = Boolean(at.step && (stop.play || pending));
-  if (at.step && cursor?.flow) {
-    const pos = beatOfStep(cursor.resolution, expandScenario(cursor.flow, cursor.scenarioId), at.step);
-    result = seek(result, playInto ? pos - 1 : pos);
-  } else if (at.frame !== undefined && cursor?.items) {
-    let nth = at.frame.nth ?? 1;
-    const b = typeof at.frame === 'number' ? at.frame :
-      cursor.items.findIndex(frame => frame.event === at.frame.event && --nth === 0);
-    if (b >= 0) result = seek(result, b);
-  }
-  result = { ...result, tour: { stop: n, answers, playInto }, pending };
-  return stop.play && !result.pending ? play(result) : result;
-}
-
-function tourStart(state) {
-  return tourGo(state, 1);
-}
-
-function tourAnswer(state, { n, option }) {
-  if (state.tour?.stop !== n) return state;
-  const answers = overlay(state.tour.answers, { [n]: option });
-  const result = { ...interrupt(state), tour: { ...state.tour, answers }, pending: false };
-  return state.tour.playInto || state.stops[n - 1].play ? play(result) : result;
-}
-
-function tourExit(state) {
-  return { ...interrupt(state), tour: null, pending: false };
-}
-
-function restoreCursor(state, cursor, hash) {
-  const defaults = defaultsOf(cursor.list);
-  const values = checkedValues(cursor.list, hash.in ?? {}, defaults);
-  if (cursor.flow) {
-    const fixed = cursor.mode === 'fixed';
-    const first = startCursor(cursor.flow, fixed ? { scenario: cursor.scenarioId } : {});
-    const base = fixed || !hash.sc ? first.inputs : defaults;
-    const inputs = overlay(overlay(base, values), cursor.locked);
-    const match = choose(cursor.flow, inputs);
-    const scenarioId = fixed ? cursor.scenarioId : hash.sc ?? match?.scenarioId ?? first.scenarioId;
-    const mode = fixed ? 'fixed' :
-      hash.pk === 'm' || match?.scenarioId !== scenarioId ? 'manual' : 'auto';
-    return replaceFlow(state, cursor, { inputs, scenarioId, mode, drafts: Object.create(null) });
-  }
-  const inputs = overlay(overlay(cursor.tracer?.defaults, defaults), values);
-  return put(state, cursor.kind === 'algorithm' ? recompute(cursor, inputs) : { ...cursor, inputs });
-}
-
-/** Apply already decoded fields in link order. Motion is applied only by initialState.
- * @param {object} state @param {object} hash */
-function applyHash(state, hash) {
-  let result = interrupt(state);
-  if (hash.lang) result = setLang(result, hash.lang);
-  if (hash.theme) result = setTheme(result, hash.theme);
-  result = go(result, hash.v ?? state.viewId);
-  if (hash.in || hash.pk || hash.sc || (state.cursorKey !== undefined && (hash.v || hash.i !== undefined))) {
-    for (const c of inputCursors(result)) result = restoreCursor(result, c, hash);
-  }
-  if (hash.i !== undefined) result = seek(result, hash.i);
-  result = hash.sel ? select(result, { sel: hash.sel, origin: 'auto' }) : { ...result, selection: null };
-  if (hash.g) result = tourGo(result, hash.g);
-  else if (result.tour) result = tourExit(result);
-  return result;
-}
-
-/** @param {object} doc @param {object} [prefs] @param {object} [hash] @param {object} [options] */
-function initialState(doc, prefs = {}, hash = {}, options = {}) {
-  const viewId = firstView(doc).id;
-  const state = {
-    doc, findings: options.findings ?? [], tracers: options.tracers,
-    ...resolvePrefs(doc, prefs, hash, options.reduced), viewId, selection: null, cursors: new Map(),
-    playing: null, speed: 1, focusPane: Object.create(null), split: null, inspector: { tab: 'doc', open: true },
-    viewport: Object.create(null), collapsed: Object.create(null), lastView: Object.create(null),
-    tour: null, stops: (doc.tour ?? generatedTour(doc)).stops, overlay: null, pending: false, paused: false,
-    feedback: null, moved: false, focusStep: null
-  };
-  return applyHash(state, hash);
-}
-
-/** Pure action table shared by the dispatcher and Node.
- * @type {Record<string, Function>} */
-const transitions = {
-  go, level, setLang, setTheme, pickScenario, followInputs, input, applyInputs, applyPreset, setAlgorithmValues,
-  seek, next, prev, play, advance, pause, restart, setSpeed, select, clearSelection, seekStep,
-  compareWith, closeSplit, clearFocus, toggleGroup, setViewport, setFocusPane, setTab,
-  toggleInspector, setOverlay, setFilter, setPending, answerPrediction, configure, tourStart, tourGo, tourAnswer,
-  tourExit, applyHash, interrupt,
-  setPredict: (state, predict) => ({ ...state, predict }),
-  setKeys: (state, keys) => ({ ...state, keys }),
-  setStep: (state, focusStep) => ({ ...interrupt(state), focusStep }),
-  visit: go, restore: (state, snapshot) => snapshot
-};
-
-/** Only the dispatcher writes to the store. Commit the render before returning
- * from a seek, even though ordinary store subscriptions are batched.
- * @param {object} store @param {Function} commit */
-function createActions(store, commit) {
-  const actions = Object.create(null);
-  for (const [name, transition] of Object.entries(transitions)) {
-    actions[name] = payload => {
-      const old = store.get();
-      const result = transition(old, payload);
-      if (result === old) return false;
-      store.set(result);
-      commit(store.get(), old, name);
-      return true;
-    };
-  }
-  return actions;
-}
-
-return { closeSplit, go, level, setLang, setTheme, pickScenario, followInputs, input, applyInputs, applyPreset, seek, pause, next, prev, restart, play, advance, setSpeed, select, clearSelection, seekStep, compareWith, focusOwner, tourGo, applyHash, initialState, transitions, createActions };
-})();
-
-// engine/src/version.js
-const __vx_73 = (function () {
-const VERSION = '0.1.0';
-
-return { VERSION };
-})();
-
 // engine/src/shared/index.js
-const __vx_74 = (function () {
+const __vx_72 = (function () {
 const { detached, expandedPaths, viewInfo } = __vx_16;
 const { list, own, record } = __vx_12;
 const { MAX_VIEWS, MAX_FLOWS } = __vx_1;
@@ -13088,12 +12698,565 @@ function dependents(doc, id) {
 return { usageIndex, dependencies, dependents };
 })();
 
+// engine/src/core/actions.js
+const __vx_73 = (function () {
+const { beatOfStep, expandScenario, pickScenario: pick, select: choose, startCursor } = __vx_14;
+const { defaultsOf, overlay } = __vx_13;
+const { generatedTour } = __vx_68;
+const { dependencies, dependents, usageIndex } = __vx_72;
+const { langsOf } = __vx_4;
+const { activate, beatItems, boundFlow, cursorAt, firstView, inputCursors, playerFor, recompute, reflow } = __vx_70;
+const { checkedValues, selectionFor } = __vx_71;
+const { speeds } = __vx_69;
+const { resolvePrefs, themes } = __vx_67;
+
+function put(state, cursor) {
+  return { ...state, cursors: new Map(state.cursors).set(cursor.key, cursor) };
+}
+
+function interrupt(state) {
+  return state.playing ? { ...state, playing: null, paused: true } : state;
+}
+
+function current(state) {
+  return state.doc.views.find(v => v.id === state.viewId);
+}
+
+// Outside a tour predictions belong to one transition. A guided question
+// belongs to the stop, even if the reader explores another position first.
+function stopPending(state) {
+  return Boolean(state.tour && state.pending);
+}
+
+/** @param {object} state */
+function closeSplit(state) {
+  if (!state.split) return state;
+  const cursors = new Map(state.cursors);
+  for (const key of state.paneKeys) cursors.delete(key);
+  cursors.delete(state.cursorKey);
+  return activate({ ...interrupt(state), split: null, cursors }, current(state));
+}
+
+/** @param {object} state @param {string} id */
+function go(state, id) {
+  const view = state.doc.views.find(v => v.id === id);
+  if (!view) return state;
+  const next = activate(interrupt(closeSplit(state)), view);
+  return { ...next, lastView: view.hidden ? state.lastView : overlay(state.lastView, { [view.level]: id }),
+    moved: next.cursorKey === state.cursorKey && state.moved,
+    selection: id === state.viewId || state.selection?.type === 'entity' ? state.selection : null,
+    overlay: null, filter: null, focusCleared: false, focusStep: null, pending: stopPending(state), feedback: null };
+}
+
+/** @param {object} state @param {number} n */
+function level(state, n) {
+  const views = state.doc.views.filter(v => v.level === n && !v.hidden);
+  return go(state, (views.find(v => v.id === state.lastView[n]) ?? views[0])?.id);
+}
+
+/** @param {object} state @param {string} lang */
+function setLang(state, lang) {
+  return langsOf(state.doc).includes(lang) ? { ...interrupt(state), lang } : state;
+}
+
+/** @param {object} state @param {string} theme */
+function setTheme(state, theme) {
+  return themes.includes(theme) ? { ...interrupt(state), theme } : state;
+}
+
+function replaceFlow(state, cursor, changes) {
+  const result = reflow(cursor, changes, cursor.pos);
+  if (state.paneKeys.includes(cursor.key)) delete result.cursor.pos;
+  let next = put(interrupt(state), result.cursor);
+  if (result.changed && state.paneKeys.includes(cursor.key)) {
+    const global = cursorAt(next);
+    next = put(next, { ...global, pos: Math.min(global.pos, result.pos) });
+  }
+  return { ...next, moved: result.moved, paused: next.paused && !result.moved, focusCleared: false,
+    focusStep: null, pending: stopPending(state), feedback: null };
+}
+
+// Reset all editable fields together. Applying defaults one at a time would
+// land on intermediate paths and can move the cursor back unnecessarily.
+function resetInputs(state, target) {
+  let next = state;
+  for (const c of inputCursors(state)) {
+    const fields = c.list.filter(i => !Object.hasOwn(c.locked ?? {}, i.id) && (!target || i.target === target));
+    if (!fields.length) continue;
+    const defaults = checkedValues(c.list, defaultsOf(fields), c.inputs);
+    if (Object.keys(defaults).length !== fields.length) return state;
+    const inputs = overlay(c.inputs, defaults);
+    const drafts = overlay(c.drafts);
+    for (const field of fields) delete drafts[field.id];
+    if (c.flow) {
+      const scenarioId = c.mode === 'auto' ? choose(c.flow, inputs).scenarioId : c.scenarioId;
+      next = replaceFlow(next, c, { inputs, drafts, scenarioId });
+    } else if (c.kind === 'algorithm') next = put(interrupt(next), recompute(c, inputs));
+    else next = put(next, { ...c, inputs, drafts,
+      generation: (c.generation ?? 0) + Number(fields.some(i => i.apply === 'restart')) });
+  }
+  return next;
+}
+
+/** @param {object} state @param {{key?:string,scenario:string}} payload */
+function pickScenario(state, { key, scenario }) {
+  const cursor = cursorAt(state, key);
+  if (!cursor?.flow || cursor.mode === 'fixed' || !cursor.flow.scenarios.some(s => s.id === scenario)) return state;
+  if (cursor.scenarioId === scenario) return interrupt(state);
+  return replaceFlow(state, cursor, { ...pick(cursor.flow, cursor, scenario), drafts: Object.create(null) });
+}
+
+/** @param {object} state @param {string} [key] */
+function followInputs(state, key) {
+  const cursor = cursorAt(state, key);
+  if (cursor?.mode !== 'manual') return state;
+  const match = choose(cursor.flow, cursor.inputs);
+  return match ? replaceFlow(state, cursor, { mode: 'auto', scenarioId: match.scenarioId }) : state;
+}
+
+function editable(state, key, id) {
+  const panes = state.paneKeys.length || !key ? inputCursors(state) : [cursorAt(state, key)];
+  return panes.filter(c => c?.list.some(i => i.id === id) && !Object.hasOwn(c.locked ?? {}, id));
+}
+
+function saveDraft(state, cursor, id, raw, error) {
+  const stored = state.cursors.get(cursor.key);
+  return put(state, { ...stored, drafts: overlay(cursor.drafts, { [id]: { raw, error } }) });
+}
+
+/** A typed edit first records the draft. Only a validated value may change the resolution.
+ * @param {object} state @param {{id:string,raw:unknown,key?:string,draft?:boolean,immediate?:boolean}} payload */
+function input(state, { key, id, raw, draft, immediate }) {
+  const panes = editable(state, key, id);
+  if (!panes.length) return state;
+  const changes = panes.map(c => checkedValues(c.list, { [id]: raw }, c.inputs));
+  const error = changes.some(values => !Object.hasOwn(values, id)) ? 'input.invalid' : null;
+  let next = state;
+  for (const [i, cursor] of panes.entries()) {
+    if (error || draft || (cursor.kind === 'algorithm' && !immediate)) {
+      next = saveDraft(next, cursor, id, raw, error);
+      continue;
+    }
+    const inputs = overlay(cursor.inputs, changes[i]);
+    const drafts = overlay(cursor.drafts);
+    delete drafts[id];
+    if (cursor.flow) {
+      const scenarioId = cursor.mode === 'auto' ? choose(cursor.flow, inputs).scenarioId : cursor.scenarioId;
+      next = replaceFlow(next, cursor, { scenarioId, inputs, drafts });
+    } else if (cursor.kind === 'algorithm') {
+      next = put(interrupt(next), recompute(cursor, inputs));
+    } else {
+      const reset = cursor.list.find(item => item.id === id).apply === 'restart';
+      next = put(next, { ...cursor, inputs, drafts, generation: (cursor.generation ?? 0) + Number(reset) });
+    }
+  }
+  return next;
+}
+
+/** @param {object} state @param {string} [key] */
+function applyInputs(state, key) {
+  const cursor = cursorAt(state, key);
+  if (cursor?.kind !== 'algorithm') return state;
+  const raw = Object.create(null);
+  for (const [id, draft] of Object.entries(cursor.drafts)) raw[id] = draft.raw;
+  return setAlgorithmValues(state, { key, raw });
+}
+
+function setAlgorithmValues(state, { key, raw }) {
+  const cursor = cursorAt(state, key);
+  if (cursor?.kind !== 'algorithm') return state;
+  const values = checkedValues(cursor.list, raw, cursor.inputs);
+  if (Object.keys(values).length !== Object.keys(raw).length) return state;
+  return put(interrupt(state), recompute(cursor, overlay(cursor.inputs, values)));
+}
+
+/** @param {object} state @param {{key?:string,n:number}} payload */
+function applyPreset(state, { key, n }) {
+  const cursor = cursorAt(state, key);
+  const preset = cursor?.view?.presets?.[n];
+  if (cursor?.kind !== 'simulation' || !Number.isInteger(n) || !preset) return state;
+  return put(state, { ...cursor, inputs: overlay(defaultsOf(cursor.list), preset.values),
+    drafts: Object.create(null), generation: (cursor.generation ?? 0) + 1 });
+}
+
+function position(state, b) {
+  const player = playerFor(state);
+  if (!player || !Number.isFinite(b)) return state;
+  const pos = Math.min(player.count - 1, Math.max(player.minPos, Math.trunc(b)));
+  if (pos === player.pos) return state;
+  return put({ ...state, moved: false, paused: false, focusCleared: false, focusStep: null, pending: stopPending(state),
+    feedback: null }, { ...cursorAt(state), pos });
+}
+
+/** @param {object} state @param {number} b */
+function seek(state, b) {
+  return Number.isFinite(b) && playerFor(state) ? position(interrupt(state), b) : state;
+}
+
+/** @param {object} state */
+function pause(state) {
+  return { ...state, playing: null, paused: false };
+}
+
+/** @param {object} state */
+function next(state) {
+  if (!playerFor(state) || state.pending) return state;
+  const paused = pause(state);
+  return prediction(paused) ?? position(paused, cursorAt(state).pos + 1);
+}
+
+// Only Play and Next ask. An explicit seek always restores its exact target.
+function prediction(state) {
+  if (!state.predict || state.tour || state.paneKeys.length) return;
+  const cursor = cursorAt(state);
+  if (!cursor?.flow) return;
+  const items = beatItems(cursor, cursor.pos + 1);
+  const item = items.find(s => s.predict) ?? items.find(s => s.decision?.options?.length);
+  if (!item) return;
+  const pending = { step: item.id, resume: Boolean(state.playing) };
+  return { ...interrupt(state), pending, feedback: null };
+}
+
+function answerPrediction(state, option) {
+  if (!state.pending || state.tour) return state;
+  const { step, resume } = state.pending;
+  const result = position(state, cursorAt(state).pos + 1);
+  const feedback = { step, option };
+  return { ...result, pending: false, feedback, playing: resume && result.cursors.get(result.cursorKey).pos <
+    playerFor(result).count - 1 ? result.cursorKey : null };
+}
+
+/** @param {object} state */
+function prev(state) {
+  return playerFor(state) ? position(pause(state), cursorAt(state).pos - 1) : state;
+}
+
+/** @param {object} state */
+function restart(state) {
+  return playerFor(state) ? position({ ...pause(state), pending: stopPending(state), feedback: null }, cursorAt(state).minPos) : state;
+}
+
+/** @param {object} state */
+function play(state) {
+  const player = playerFor(state);
+  if (!player || state.pending || player.count - 1 === player.minPos) return state;
+  const start = player.pos === player.count - 1 ? restart(state) : state;
+  return { ...start, playing: player.key, paused: false };
+}
+
+/** @param {object} state @param {string} key */
+function advance(state, key) {
+  if (!state.playing || state.playing !== key) return state;
+  const player = playerFor(state);
+  const question = prediction(state);
+  if (question) return question;
+  const advanced = position(state, player.pos + 1);
+  if (state.tour?.playInto) return { ...pause(advanced), focusStep: state.stops[state.tour.stop - 1].at.step,
+    tour: { ...state.tour, playInto: false } };
+  return player.pos + 1 >= player.count - 1 ? pause(advanced) : advanced;
+}
+
+/** @param {object} state @param {number} speed */
+function setSpeed(state, speed) {
+  return speeds.includes(speed) ? { ...state, speed } : state;
+}
+
+/** @param {object} state @param {{sel:string|object,origin?:string}} payload */
+function select(state, { sel, origin = 'reader' }) {
+  if (sel === null) return clearSelection(state);
+  const selection = selectionFor(state.doc, current(state), sel);
+  if (!selection) return state;
+  return { ...(origin === 'auto' ? state : interrupt(state)), selection, focusCleared: false, reach: null,
+    inspector: { tab: 'item', open: state.docked } };
+}
+
+/** @param {object} state */
+function clearSelection(state) {
+  return { ...interrupt(state), selection: null, reach: null, focusCleared: false };
+}
+
+function showEntity(state, { id, origin }) {
+  if (!Object.hasOwn(state.doc.entities ?? {}, id)) return state;
+  const views = state.usage.get(id)?.views ?? [];
+  const target = views.includes(state.viewId) ? state : go(state, views[0]);
+  return select(target, { sel: { type: 'entity', id }, origin });
+}
+
+function showReach(state, reverse) {
+  if (state.selection?.type !== 'entity') return state;
+  const reach = (reverse ? dependents : dependencies)(state.doc, state.selection.id);
+  return { ...interrupt(state), reach };
+}
+
+function startPlayback(state, { view, scenario }) {
+  let target = go(state, view);
+  if (scenario) target = pickScenario(target, { scenario });
+  return play(restart(target));
+}
+
+/** @param {object} state @param {{flow:string,scenario:string,step?:string}} payload */
+function seekStep(state, { flow, scenario, step }) {
+  let target = state;
+  if (cursorAt(state)?.flowId !== flow || (cursorAt(state).mode === 'fixed' && cursorAt(state).scenarioId !== scenario)) {
+    const view = state.doc.views.find(v => boundFlow(state.doc, v) === flow && (!v.scenario || v.scenario === scenario));
+    if (!view) return state;
+    target = go(state, view.id);
+  }
+  const cursor = cursorAt(target);
+  if (!cursor?.flow?.scenarios.some(s => s.id === scenario)) return state;
+  const picked = pickScenario(target, { scenario });
+  if (!step) return picked;
+  const pos = beatOfStep(cursorAt(picked).resolution, expandScenario(cursor.flow, scenario), step);
+  return { ...seek(picked, pos), focusStep: step };
+}
+
+/** @param {object} state @param {{viewId:string,scenario:string}} payload */
+function compareWith(state, { viewId, scenario }) {
+  const cursor = cursorAt(state);
+  if (state.viewId !== viewId || !cursor?.flow || cursor.scenarioId === scenario ||
+      !cursor.flow.scenarios.some(s => s.id === scenario)) return state;
+  const split = { viewId, scenarios: [cursor.scenarioId, scenario] };
+  const next = activate({ ...interrupt(state), split, pending: stopPending(state), feedback: null }, current(state));
+  for (const key of next.paneKeys) {
+    const pane = next.cursors.get(key);
+    next.cursors.set(key, { ...pane, inputs: cursor.inputs,
+      resolution: reflow(pane, { inputs: cursor.inputs }, cursor.pos).cursor.resolution });
+  }
+  return put(next, { ...cursorAt(next), pos: cursor.pos });
+}
+
+/** @param {object} state */
+function focusOwner(state) {
+  if (state.tour && !state.tour.cleared && state.stops[state.tour.stop - 1]?.focus?.length) return 'tour';
+  if (state.selection) return 'selection';
+  if (!state.focusCleared && playerFor(state)?.pos >= 0) return 'step';
+  return state.filter?.length ? 'filter' : null;
+}
+
+function clearFocus(state) {
+  const next = interrupt(state);
+  switch (focusOwner(state)) {
+    case 'tour': return { ...next, tour: { ...state.tour, cleared: true } };
+    case 'selection': return clearSelection(state);
+    case 'step': return { ...next, focusCleared: true };
+    default: return { ...next, filter: null };
+  }
+}
+
+function toggleGroup(state, id) {
+  const group = new Set(state.collapsed[state.viewId]);
+  if (!group.delete(id)) group.add(id);
+  return { ...interrupt(state), collapsed: overlay(state.collapsed, { [state.viewId]: [...group].sort() }) };
+}
+
+function setViewport(state, { transform, origin }) {
+  return { ...(origin === 'auto' ? state : interrupt(state)),
+    viewport: overlay(state.viewport, { [state.viewId]: transform }) };
+}
+
+function setFocusPane(state, n) {
+  return { ...interrupt(state), focusPane: overlay(state.focusPane, { [state.viewId]: n }) };
+}
+
+function setTab(state, tab) {
+  if (!['step', 'item', 'doc'].includes(tab) || (tab === 'step' && !playerFor(state))) return state;
+  return { ...(state.docked ? state : interrupt(state)), inspector: { ...state.inspector, tab } };
+}
+
+function toggleInspector(state, docked = state.docked) {
+  const open = !state.inspector.open;
+  return { ...(open && !docked ? interrupt(state) : state), inspector: { ...state.inspector, open } };
+}
+
+function setDocked(state, docked) {
+  if (state.docked === docked) return state;
+  return { ...state, docked, inspector: { ...state.inspector, open: docked } };
+}
+
+function setInputsOpen(state, open) {
+  return { ...interrupt(state), disclosures: overlay(state.disclosures, { [state.viewId]: open }) };
+}
+
+function setOverlay(state, value) {
+  return { ...(value ? interrupt(state) : state), overlay: value };
+}
+
+function setFilter(state, filter) {
+  return { ...interrupt(state), filter };
+}
+
+function setPending(state, pending) {
+  return { ...(pending ? interrupt(state) : state), pending };
+}
+
+function configure(state, motion) {
+  return ['instant', 'full'].includes(motion) ? { ...state, motion } : state;
+}
+
+/** @param {object} state @param {number} n */
+function tourGo(state, n) {
+  const stop = state.stops[n - 1];
+  if (!Number.isInteger(n) || !stop) return state;
+  let result = go(state, stop.view);
+  const at = stop.at ?? {};
+  let scenario = at.scenario;
+  const start = cursorAt(result);
+  if (!scenario && at.step && start?.flow) {
+    const contains = id => expandScenario(start.flow, id).steps.some(s => s.id === at.step);
+    if (!contains(start.scenarioId)) scenario = start.flow.scenarios.find(s => contains(s.id))?.id;
+  }
+  if (scenario) result = pickScenario(result, { scenario });
+  for (const [id, raw] of Object.entries(at.values ?? {})) result = input(result, { id, raw, immediate: true });
+  const cursor = cursorAt(result);
+  const answers = state.tour?.answers ?? Object.create(null);
+  const pending = Boolean(stop.predict && !Object.hasOwn(answers, n));
+  let playInto = false;
+  if (at.step && cursor?.flow) {
+    const pos = beatOfStep(cursor.resolution, expandScenario(cursor.flow, cursor.scenarioId), at.step);
+    playInto = Boolean((stop.play || pending) && cursor.resolution.steps.some(s => s.id === at.step));
+    result = seek(result, playInto ? pos - 1 : pos);
+    if (!playInto) result = { ...result, focusStep: at.step };
+  } else if (at.frame !== undefined && cursor?.items) {
+    let nth = at.frame.nth ?? 1;
+    const b = typeof at.frame === 'number' ? at.frame :
+      cursor.items.findIndex(frame => frame.event === at.frame.event && --nth === 0);
+    if (b >= 0) result = seek(result, b);
+  }
+  result = { ...result, tour: { stop: n, answers, playInto }, pending };
+  return playInto && !pending ? play(result) : result;
+}
+
+function tourStart(state, resume = false) {
+  if (!state.stops.length) return state;
+  const tour = resume ? state.lastTour : null;
+  return tourGo({ ...state, tour }, tour?.stop ?? 1);
+}
+
+function tourAnswer(state, { n, option }) {
+  if (state.tour?.stop !== n || !state.pending) return state;
+  const question = state.stops[n - 1].predict;
+  if (!question || (option !== null && (!Number.isInteger(option) || !question.options[option]))) return state;
+  const stop = state.stops[n - 1];
+  const cursor = cursorAt(state);
+  if (stop.at?.step && (state.viewId !== stop.view ||
+      !cursor?.resolution || !beatItems(cursor, cursor.pos + 1).some(item => item.id === stop.at.step))) {
+    state = tourGo(state, n);
+  }
+  const answers = overlay(state.tour.answers, { [n]: option });
+  const result = { ...interrupt(state), tour: { ...state.tour, answers }, pending: false };
+  return state.tour.playInto ? play(result) : result;
+}
+
+function tourNext(state) {
+  if (!state.tour) return state;
+  const n = state.tour.stop;
+  if (state.pending) return tourAnswer(state, { n, option: null });
+  return n === state.stops.length ? tourExit(state) : tourGo(state, n + 1);
+}
+
+function tourExit(state) {
+  if (!state.tour) return state;
+  return { ...interrupt(state), lastTour: state.tour, tour: null, pending: false };
+}
+
+function restoreCursor(state, cursor, hash) {
+  const defaults = defaultsOf(cursor.list);
+  const values = checkedValues(cursor.list, hash.in ?? {}, defaults);
+  if (cursor.flow) {
+    const fixed = cursor.mode === 'fixed';
+    const first = startCursor(cursor.flow, fixed ? { scenario: cursor.scenarioId } : {});
+    const base = fixed || !hash.sc ? first.inputs : defaults;
+    const inputs = overlay(overlay(base, values), cursor.locked);
+    const match = choose(cursor.flow, inputs);
+    const scenarioId = fixed ? cursor.scenarioId : hash.sc ?? match?.scenarioId ?? first.scenarioId;
+    const mode = fixed ? 'fixed' :
+      hash.pk === 'm' || match?.scenarioId !== scenarioId ? 'manual' : 'auto';
+    return replaceFlow(state, cursor, { inputs, scenarioId, mode, drafts: Object.create(null) });
+  }
+  const inputs = overlay(overlay(cursor.tracer?.defaults, defaults), values);
+  return put(state, cursor.kind === 'algorithm' ? recompute(cursor, inputs) : { ...cursor, inputs });
+}
+
+/** Apply already decoded fields in link order. Motion is applied only by initialState.
+ * @param {object} state @param {object} hash */
+function applyHash(state, hash) {
+  let result = interrupt(state);
+  if (hash.lang) result = setLang(result, hash.lang);
+  if (hash.theme) result = setTheme(result, hash.theme);
+  result = go(result, hash.v ?? state.viewId);
+  if (hash.in || hash.pk || hash.sc || (state.cursorKey !== undefined && (hash.v || hash.i !== undefined))) {
+    for (const c of inputCursors(result)) result = restoreCursor(result, c, hash);
+  }
+  if (hash.i !== undefined) result = seek(result, hash.i);
+  result = hash.sel ? select(result, { sel: hash.sel, origin: 'auto' }) : { ...result, selection: null };
+  if (hash.g) result = tourGo(result, hash.g);
+  else if (result.tour) result = tourExit(result);
+  return result;
+}
+
+/** @param {object} doc @param {object} [prefs] @param {object} [hash] @param {object} [options] */
+function initialState(doc, prefs = {}, hash = {}, options = {}) {
+  const viewId = firstView(doc).id;
+  const state = {
+    doc, findings: options.findings ?? [], tracers: options.tracers,
+    ...resolvePrefs(doc, prefs, hash, options.reduced), viewId, selection: null, cursors: new Map(),
+    playing: null, speed: 1, focusPane: Object.create(null), split: null, inspector: { tab: 'doc', open: true },
+    viewport: Object.create(null), collapsed: Object.create(null), lastView: Object.create(null),
+    docked: true, disclosures: Object.create(null), reach: null, usage: usageIndex(doc), lastTour: null,
+    tour: null, stops: (doc.tour ?? generatedTour(doc)).stops, overlay: null, pending: false, paused: false,
+    feedback: null, moved: false, focusStep: null
+  };
+  const initial = applyHash(state, hash);
+  return !hash.v && !hash.g && doc.tour?.autostart ? tourStart(initial) : initial;
+}
+
+/** Pure action table shared by the dispatcher and Node.
+ * @type {Record<string, Function>} */
+const transitions = {
+  go, level, setLang, setTheme, pickScenario, followInputs, input, applyInputs, applyPreset, setAlgorithmValues,
+  seek, next, prev, play, advance, pause, restart, setSpeed, select, clearSelection, seekStep,
+  compareWith, closeSplit, clearFocus, toggleGroup, setViewport, setFocusPane, setTab,
+  toggleInspector, setOverlay, setFilter, setPending, answerPrediction, configure, tourStart, tourGo, tourAnswer,
+  tourExit, tourNext, applyHash, interrupt, setDocked, setInputsOpen, showEntity, showReach, startPlayback, resetInputs,
+  setPredict: (state, predict) => ({ ...state, predict, pending: predict || state.tour ? state.pending : false }),
+  setKeys: (state, keys) => ({ ...state, keys }),
+  setStep: (state, focusStep) => ({ ...interrupt(state), focusStep }),
+  visit: go, restore: (state, snapshot) => snapshot
+};
+
+/** Only the dispatcher writes to the store. Commit the render before returning
+ * from a seek, even though ordinary store subscriptions are batched.
+ * @param {object} store @param {Function} commit */
+function createActions(store, commit) {
+  const actions = Object.create(null);
+  for (const [name, transition] of Object.entries(transitions)) {
+    actions[name] = payload => {
+      const old = store.get();
+      const result = transition(old, payload);
+      if (result === old) return false;
+      store.set(result);
+      commit(store.get(), old, name);
+      return true;
+    };
+  }
+  return actions;
+}
+
+return { closeSplit, go, level, setLang, setTheme, pickScenario, followInputs, input, applyInputs, applyPreset, seek, pause, next, prev, restart, play, advance, setSpeed, select, clearSelection, seekStep, compareWith, focusOwner, tourGo, applyHash, initialState, transitions, createActions };
+})();
+
+// engine/src/version.js
+const __vx_74 = (function () {
+const VERSION = '0.1.0';
+
+return { VERSION };
+})();
+
 // engine/src/core/api.js
 const __vx_75 = (function () {
-const { VERSION } = __vx_73;
+const { VERSION } = __vx_74;
 const { cursorAt, playerFor } = __vx_70;
-const { focusOwner } = __vx_72;
-const { usageIndex } = __vx_74;
+const { focusOwner } = __vx_73;
 
 function plain(value) {
   return JSON.parse(JSON.stringify(value));
@@ -13118,7 +13281,8 @@ function snapshot(state) {
   const cursor = cursorAt(state);
   return plain({
     view: state.viewId, lang: state.lang, theme: state.theme, selection: state.selection,
-    tab: state.inspector.tab, playing: Boolean(state.playing), speed: state.speed,
+    tab: !player && state.inspector.tab === 'step' ? 'doc' : state.inspector.tab,
+    playing: Boolean(state.playing), speed: state.speed,
     position: player?.pos ?? null, count: player?.count ?? null, flow: flowState(cursor),
     panes: cursor?.kind === 'compare' ? state.paneKeys.map(key => flowState(cursorAt(state, key))) : undefined,
     tour: state.tour && { stop: state.tour.stop, count: state.stops.length },
@@ -13126,24 +13290,12 @@ function snapshot(state) {
   });
 }
 
-function describe(state, stage) {
-  const { doc, selection } = state;
-  if (!selection) return null;
-  if (selection.type !== 'entity') return stage.describe(selection) ?? null;
-  const entity = doc.entities[selection.id];
-  const usage = usageIndex(doc).get(selection.id);
-  return { title: entity.name, kind: entity.kind, status: entity.status, note: entity.note, refs: entity.refs,
-    sections: entity.details ? [{ title: entity.name, blocks: entity.details }] : [],
-    where: usage && { views: usage.views, files: usage.files, fails: usage.failures.map(f => f.scenarioId),
-      steps: usage.steps.map(item => ({ scenario: item.scenarioId, step: item.stepId })) } };
-}
-
 function frame() {
   return new Promise(resolve => requestAnimationFrame(resolve));
 }
 
 /** @param {object} store @param {object} runtime */
-function publicApi(store, { actions, stage, motion, sandbox, errors }) {
+function publicApi(store, { actions, stage, motion, sandbox, errors, describe }) {
   const state = () => snapshot(store.get());
   const call = fn => (...args) => {
     fn(...args);
@@ -13183,7 +13335,7 @@ function publicApi(store, { actions, stage, motion, sandbox, errors }) {
     views: () => plain(store.get().doc.views.map(({ id, title }) => ({ id, title }))),
     flows: () => plain(Object.entries(store.get().doc.flows ?? {}).map(([id, flow]) => ({ id, title: flow.title }))),
     configure: options => { actions.configure(options?.motion); },
-    describe: () => plain(describe(store.get(), stage)),
+    describe: () => plain(describe()),
     selfCheck: () => plain(stage.selfCheck()), selfCheckAll
   };
 }
@@ -13545,6 +13697,17 @@ word('search.placeholder', 'ابحث عن مكوّن، عرض أو مصطلح', 
 word('empty.search', 'ما فيه نتائج', 'No results');
 word('help.title', 'اختصارات لوحة المفاتيح', 'Keyboard shortcuts');
 word('help.keys', 'اختصارات بمفتاح واحد', 'Single-key shortcuts');
+word('help.close', 'إغلاق', 'Close');
+word('help.prevView', 'العرض السابق', 'Previous view');
+word('help.nextView', 'العرض التالي', 'Next view');
+word('help.status', 'حالة الدليل', 'Evidence status');
+word('help.basis', 'أساس الشرح', 'Basis');
+word('help.edges', 'أنواع الروابط', 'Edge styles');
+word('help.temporary', 'رابط مؤقت', 'Temporary connector');
+word('help.playback', 'شغّل المسار أو تنقّل خطوة بخطوة. الخطوات المتوازية تتحرك معاً. اختيار عنصر أو تغيير المدخلات يوقف التشغيل مؤقتاً.',
+  'Play the path or move one position at a time. Parallel steps advance together. Selecting an item or changing a flow input pauses playback.');
+word('doc.bytes', '{n} بايت', '{n} bytes');
+word('doc.files', 'ملفات الكود: {n}', 'Code files: {n}');
 word('export.png', 'تنزيل PNG', 'Download PNG');
 word('export.svg', 'تنزيل SVG', 'Download SVG');
 word('export.link', 'نسخ الرابط', 'Copy link');
@@ -13587,27 +13750,10 @@ const strings = { ar, en };
 return { strings };
 })();
 
-// engine/src/core/export.js
-const __vx_79 = (function () {
-/** Download the exact embedded document. @param {string} [subject] */
-function downloadDocument(subject = 'document') {
-  const text = document.getElementById('vx-doc').textContent;
-  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
-  const link = document.createElement('a');
-  link.download = subject + '.vx.json';
-  link.href = url;
-  try { link.click(); }
-  finally { setTimeout(() => URL.revokeObjectURL(url), 0); }
-}
-
-return { downloadDocument };
-})();
-
 // engine/src/ui/topbar.js
-const __vx_80 = (function () {
+const __vx_79 = (function () {
 const { h, icon } = __vx_0;
 const { renderLabel } = __vx_6;
-const { downloadDocument } = __vx_79;
 const { langsOf } = __vx_4;
 
 /** @param {string} action @param {string} name @param {Function} onclick @param {object} [props] */
@@ -13617,7 +13763,7 @@ function button(action, name, onclick, props = {}, ...children) {
 }
 
 /** @param {object} state @param {object} ui */
-function topbar(state, { ctx, actions, language, theme, phone, more }) {
+function topbar(state, { ctx, actions, language, theme, phone, more, startTour, openOverlay }) {
   const { meta, views } = state.doc;
   const { t } = ctx;
   const level = views.find(v => v.id === state.viewId).level;
@@ -13632,29 +13778,35 @@ function topbar(state, { ctx, actions, language, theme, phone, more }) {
   const lang = langsOf(state.doc).length > 1 && button('lang', t('top.lang'), language,
     { lang: ctx.lang === 'ar' ? 'en' : 'ar' }, icon('lang'), t('top.lang'));
   const name = t('top.theme') + ' · ' + t('theme.' + state.theme);
+  const search = button('search', t('top.search'), () => openOverlay('search'),
+    { 'aria-haspopup': 'dialog' }, icon('search'), phone && t('top.search'));
+  const tour = state.stops.length > 0 && button('tour', t('top.tour'), startTour,
+    { 'aria-pressed': !!state.tour }, icon('tour'), t('top.tour'));
   const menu = h('div', { class: 'vx-menu', hidden: !more },
-    phone && lang, button('theme', name, theme, {}, icon('theme'), name));
+    phone && search, phone && tour, phone && lang, button('theme', name, theme, {}, icon('theme'), name));
   if (document.fullscreenEnabled) menu.append(button('fullscreen', t('top.fullscreen'), () => {
     const change = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
     change.catch(() => { menu.querySelector('[data-vx-action="fullscreen"]')?.remove(); });
   }));
-  if (globalThis.URL?.createObjectURL) menu.append(button('download', t('export.doc'), () => downloadDocument(meta.subject)));
+  for (const key of ['help', 'export']) menu.append(button(key, t('top.' + key), () => openOverlay(key),
+    { 'aria-haspopup': 'dialog' }, icon(key), t('top.' + key)));
   return h('header', { class: 'vx-top' }, h('div', { class: 'vx-title' },
     h('h1', null, renderLabel(meta.title, ctx)), meta.subtitle && h('div', null, renderLabel(meta.subtitle, ctx))),
-  levels, !phone && lang, button('more', t('top.more'), actions.more, { 'aria-expanded': more }, icon('more')), menu);
+  levels, !phone && search, !phone && tour, !phone && lang,
+  button('more', t('top.more'), actions.more, { 'aria-expanded': more }, icon('more')), menu);
 }
 
 return { button, topbar };
 })();
 
 // engine/src/ui/viewbar.js
-const __vx_81 = (function () {
+const __vx_80 = (function () {
 const { h } = __vx_0;
 const { renderLabel } = __vx_6;
 const { cursorAt } = __vx_70;
 const { effectiveBasis, defaultStatus } = __vx_15;
 const { basisBadge } = __vx_21;
-const { button } = __vx_80;
+const { button } = __vx_79;
 
 /** @param {object} state @param {object} ui */
 function viewbar(state, { ctx, actions }) {
@@ -13693,7 +13845,7 @@ return { viewbar };
 })();
 
 // engine/src/ui/errors.js
-const __vx_82 = (function () {
+const __vx_81 = (function () {
 const { h } = __vx_0;
 const { plainText } = __vx_6;
 const { strings } = __vx_78;
@@ -13721,13 +13873,13 @@ return { documentError, viewError };
 })();
 
 // engine/src/ui/stage.js
-const __vx_83 = (function () {
+const __vx_82 = (function () {
 const { h } = __vx_0;
 const { colors } = __vx_77;
 const { renderRich } = __vx_6;
 const { cursorAt, cursorHandle, playerFor } = __vx_70;
-const { focusOwner } = __vx_72;
-const { viewError } = __vx_82;
+const { focusOwner } = __vx_73;
+const { viewError } = __vx_81;
 
 function checkDom(el, view) {
   const findings = new Map();
@@ -13865,17 +14017,32 @@ return { createStage };
 })();
 
 // engine/src/ui/legend.js
-const __vx_84 = (function () {
+const __vx_83 = (function () {
 const { h, icon } = __vx_0;
-const { focusOwner } = __vx_72;
+const { focusOwner } = __vx_73;
 const { cursorAt, inputCursors } = __vx_70;
 const { defaultStatus, effectiveBasis } = __vx_15;
-const { button } = __vx_80;
+const { button } = __vx_79;
 
 /** @param {object} state @param {object} ui */
 function legend(state, { ctx, actions, legendOpen, stage }) {
   const tools = h('div', { class: 'vx-tools' });
   const owner = focusOwner(state);
+  const reach = owner === 'selection' && state.reach;
+  for (const el of stage.el.querySelectorAll('[data-vx-hop]')) delete el.dataset.vxHop;
+  if (reach) {
+    const ids = [state.selection.id, ...reach.keys()];
+    for (const pane of stage.panes()) pane.invoke('focus', ids);
+    for (const node of stage.el.querySelectorAll('[data-vx-node]')) {
+      const hops = reach.get(node.dataset.vxNode);
+      if (hops) node.dataset.vxHop = String(hops);
+    }
+    tools.append(h('span', { class: 'vx-chip' }, ctx.t('item.reach')));
+  }
+  if (state.focusCleared && !owner) {
+    for (const node of stage.el.querySelectorAll('[data-dim="true"]')) node.dataset.dim = 'false';
+    for (const node of stage.el.querySelectorAll('[data-vx-dim="true"]')) node.dataset.vxDim = 'false';
+  }
   if (owner) {
     const label = ctx.t('focus.' + owner, { n: cursorAt(state)?.pos + 1 });
     const name = ctx.t('focus.chip', { owner: label });
@@ -13886,7 +14053,8 @@ function legend(state, { ctx, actions, legendOpen, stage }) {
   for (const c of inputCursors(state)) {
     const scenario = c.flow?.scenarios.find(s => s.id === c.scenarioId);
     const basis = effectiveBasis(state.doc, { view, flow: c.flow, scenario });
-    for (const step of c.resolution?.steps ?? []) {
+    for (const [i, step] of (c.resolution?.steps ?? []).entries()) {
+      if (state.pending && c.resolution.beatOf[i] > c.pos) break;
       if (step.outcome && step.outcome !== 'ok') entries.set(step.outcome, ctx.t('outcome.' + step.outcome));
       if (step.status && step.status !== defaultStatus(basis, true)) entries.set(step.status, ctx.t('status.' + step.status));
     }
@@ -13918,7 +14086,7 @@ return { legend };
 })();
 
 // engine/src/ui/caption.js
-const __vx_85 = (function () {
+const __vx_84 = (function () {
 const { h, icon } = __vx_0;
 const { dataText, renderLabel, renderRich, sentence } = __vx_6;
 const { beatItems } = __vx_70;
@@ -13927,7 +14095,7 @@ const { overlay } = __vx_13;
 const { effectiveBasis, defaultStatus } = __vx_15;
 const { viewInfo } = __vx_16;
 const { statusBadge, outcomeBadge } = __vx_21;
-const { button } = __vx_80;
+const { button } = __vx_79;
 
 function endpoint(id, state, { ctx, actions }) {
   const entity = state.doc.entities?.[id];
@@ -14089,7 +14257,7 @@ return { caption };
 })();
 
 // engine/src/ui/inputs.js
-const __vx_86 = (function () {
+const __vx_85 = (function () {
 const { h, on } = __vx_0;
 const { dataText, plainText, renderLabel, renderRich } = __vx_6;
 const { coerceInput, overlay } = __vx_13;
@@ -14234,7 +14402,7 @@ return { renderInput, renderInputs };
 })();
 
 // engine/src/ui/scenario-strip.js
-const __vx_87 = (function () {
+const __vx_86 = (function () {
 const { h, icon } = __vx_0;
 const { dataText, renderLabel, renderRich, sentence, plainText } = __vx_6;
 const { inputCursors } = __vx_70;
@@ -14243,8 +14411,8 @@ const { defaultsOf } = __vx_13;
 const { beatOfStep, expandScenario } = __vx_14;
 const { effectiveBasis } = __vx_15;
 const { basisBadge, outcomeBadge } = __vx_21;
-const { renderInputs } = __vx_86;
-const { button } = __vx_80;
+const { renderInputs } = __vx_85;
+const { button } = __vx_79;
 
 function why(cursor, { ctx, actions }) {
   const match = cursor.resolution.pick;
@@ -14385,7 +14553,7 @@ return { scenarioStrip };
 })();
 
 // engine/src/ui/playback.js
-const __vx_88 = (function () {
+const __vx_87 = (function () {
 const { h, icon, on } = __vx_0;
 const { cursorAt, inputCursors, beatItems } = __vx_70;
 const { speeds } = __vx_69;
@@ -14393,7 +14561,7 @@ const { beatOfStep, expandScenario } = __vx_14;
 const { defaultStatus, effectiveBasis } = __vx_15;
 const { dataText, renderLabel } = __vx_6;
 const { statusBadge } = __vx_21;
-const { button } = __vx_80;
+const { button } = __vx_79;
 
 function marks(player, cursor, pending, ctx) {
   const ticks = h('div', { class: 'vx-ticks', 'aria-hidden': true });
@@ -14605,8 +14773,1042 @@ function stepsList(state, player, { ctx, actions }) {
 return { createTransport, stepsList };
 })();
 
-// engine/src/ui/shell.js
+// engine/src/ui/landing.js
+const __vx_88 = (function () {
+const { h, icon } = __vx_0;
+const { renderLabel, renderRich, sentence } = __vx_6;
+const { boundFlow, playerFor, activate } = __vx_70;
+const { startCursor } = __vx_14;
+const { button } = __vx_79;
+const { renderBlock } = __vx_36;
+
+/** @param {object} state */
+function playTarget(state) {
+  const { doc } = state;
+  const views = doc.views.filter(v => !v.hidden);
+  for (const view of views) {
+    const id = boundFlow(doc, view);
+    const flow = id && doc.flows?.[id];
+    if (!flow) continue;
+    const scenario = view.scenario ?? flow.scenarios.find(s => s.outcome === 'success')?.id ?? startCursor(flow).scenarioId;
+    return { view: view.id, scenario, title: flow.scenarios.find(s => s.id === scenario).title };
+  }
+  const view = views.find(v => playerFor(activate({ ...state, split: null }, v)));
+  return view && { view: view.id, title: view.title };
+}
+
+/** @param {object} state @param {object} ui */
+function landing(state, { ctx, actions, stage, closeDrawer, startTour }) {
+  const { meta } = state.doc;
+  const card = h('section', { class: 'vx-start', dataset: { vxLanding: '' } },
+    h('h2', null, ctx.t('start.title')), h('h3', null, renderLabel(meta.title, ctx)));
+  if (meta.frame) {
+    for (const key of ['what', 'does', 'solves', 'why', 'fits']) {
+      if (meta.frame[key]) card.append(h('strong', null, ctx.t('frame.' + key)), renderRich(meta.frame[key], ctx));
+    }
+  } else if (meta.summary) card.append(renderRich(meta.summary, ctx));
+  if (meta.analogy) card.append(renderBlock({ t: 'callout', tone: 'analogy', ...meta.analogy }, ctx));
+  const target = playTarget(state);
+  if (target) {
+    const params = { title: ctx.tx(target.title).s };
+    card.append(button('start-play', ctx.t('start.play', params), () => {
+      closeDrawer();
+      actions.startPlayback(target);
+    }, { class: 'vx-button vx-primary' }, icon('play'), sentence('start.play', params, ctx)));
+  }
+  const n = state.stops.length;
+  card.append(h('div', { class: 'vx-choices' },
+    n > 0 && button('start-tour', ctx.t('start.tour', { n }), () => startTour(true),
+      { class: 'vx-link' }, sentence('start.tour', { n }, ctx)),
+    button('start-pick', ctx.t('start.pick'), () => {
+      actions.setTab('item');
+      closeDrawer();
+      const items = stage.el.querySelectorAll('button:enabled, a[href], input:enabled, [tabindex="0"]');
+      [...items].find(el => el.tabIndex >= 0 && el.getClientRects().length)?.focus();
+    }, { class: 'vx-link' })));
+  return card;
+}
+
+return { playTarget, landing };
+})();
+
+// engine/src/ui/tab-doc.js
 const __vx_89 = (function () {
+const { h } = __vx_0;
+const { renderLabel, renderRich, sentence, dataText } = __vx_6;
+const { evidenceCounts } = __vx_15;
+const { basisBadge, statusBadge } = __vx_21;
+const { renderBlocks } = __vx_36;
+const { landing } = __vx_88;
+const { button } = __vx_79;
+
+function embedded(doc, ctx) {
+  const { rendered, sources } = doc;
+  const rows = [];
+  for (const [id, source] of Object.entries(rendered.sources)) {
+    const path = sources?.[id]?.path;
+    if (!path) continue;
+    const name = dataText(path, ctx);
+    if (source.origin === 'missing') {
+      rows.push(h('li', null, name, ' · ', ctx.t('origin.missing')));
+      continue;
+    }
+    const bytes = new TextEncoder().encode(source.lines.map(line => line.s).join('\n')).length;
+    rows.push(h('li', null, name, ' ', h('bdi', { dir: 'ltr' }, source.startLine, '–', source.endLine),
+      ' · ', sentence('doc.bytes', { n: bytes }, ctx), ' · ', ctx.t('origin.' + source.origin)));
+  }
+  for (const diff of Object.values(rendered.diffs ?? {})) {
+    for (const file of diff.files) rows.push(h('li', null, dataText(file.path, ctx)));
+  }
+  const n = Object.keys(rendered.code ?? {}).length;
+  if (n || rows.length) rows.push(h('li', null, sentence('doc.files', { n }, ctx)));
+  return rows;
+}
+
+/** @param {HTMLElement} el @param {object} state @param {object} ui @param {Function} panels */
+function tabDoc(el, state, ui, panels) {
+  const { doc } = state;
+  const { ctx, view, basis } = ui;
+  const { meta, rendered } = doc;
+  el.append(landing(state, ui), h('section', null, h('h2', null, renderLabel(view.title, ctx)),
+    basisBadge(basis, ctx), view.intro && renderRich(view.intro, ctx),
+    view.notes && renderBlocks(view.notes, ctx, 'views[' + doc.views.indexOf(view) + '].notes')));
+  panels();
+  function section(key, rows) {
+    if (!rows?.length) return;
+    el.append(h('details', null, h('summary', { dataset: { vxAction: key } }, ctx.t('doc.' + key)),
+      h('ul', null, ...rows)));
+  }
+  for (const key of ['objectives', 'caveats']) {
+    section(key, meta[key]?.map(text => h('li', null, renderRich(text, ctx))));
+  }
+  section('evidence', Object.entries(evidenceCounts(doc)).map(([status, count]) =>
+    h('li', null, statusBadge(status, ctx), ' ', h('bdi', { dir: 'ltr' }, count))));
+  section('glossary', doc.glossary?.map(entry => h('li', null,
+    button('term', entry.term, () => ctx.actions.showTerm(entry.id ?? entry.term),
+      { class: 'vx-link' }, dataText(entry.term, ctx)), renderRich(entry.def, ctx))));
+  section('embedded', embedded(doc, ctx));
+  section('facts', [rendered.created, rendered.repo?.commit, rendered.generator].filter(Boolean)
+    .map(value => h('li', null, dataText(value, ctx))));
+}
+
+return { tabDoc };
+})();
+
+// engine/src/ui/tab-step.js
+const __vx_90 = (function () {
+const { h } = __vx_0;
+const { dataText, renderLabel, sentence } = __vx_6;
+const { beatItems } = __vx_70;
+const { expandScenario } = __vx_14;
+const { overlay } = __vx_13;
+const { renderBlocks } = __vx_36;
+const { renderJson } = __vx_9;
+const { renderCode } = __vx_11;
+const { button } = __vx_79;
+
+function valueText(value) {
+  return value === undefined ? '—' : JSON.stringify(value);
+}
+
+// Substitute variable tokens only, leaving strings, properties and calls intact.
+function substitute(expr, scope) {
+  return expr.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[a-zA-Z_]\w*/g, (word, offset) => {
+    if (!Object.hasOwn(scope, word) || /\.\s*$/.test(expr.slice(0, offset)) ||
+        /^\s*\(/.test(expr.slice(offset + word.length))) return word;
+    return valueText(scope[word]);
+  });
+}
+
+/** @param {object} cursor @param {object} ctx @param {string} [at] */
+function watchRows(cursor, ctx, at) {
+  if (!cursor?.resolution) return [];
+  const { resolution, pos, flow } = cursor;
+  const now = resolution.states[pos] ?? resolution.initial;
+  const before = resolution.states[pos - 1] ?? resolution.initial;
+  return (flow.watch ?? []).filter(v => !at || v.at === at).map(({ id, label, type, unit }) => {
+    const changed = now.changed.includes(id);
+    return h('div', { class: 'vx-watch', dataset: { vxChanged: changed } },
+      renderLabel(label ?? id, ctx), type && h('span', { class: 'vx-chip', dir: 'ltr' }, type),
+      changed && h('s', { dir: 'ltr' }, dataText(valueText(before.watch[id]), ctx)),
+      h('bdi', { dir: 'ltr' }, dataText(valueText(now.watch[id]), ctx), unit && ' ', unit));
+  });
+}
+
+function payload(step, cursor, { ctx, actions }) {
+  const { resolution } = cursor;
+  const columns = h('div', { class: 'vx-snapshots' });
+  for (const slot of ['data', 'in', 'out']) {
+    if (!Object.hasOwn(step, slot)) continue;
+    const base = step.base[slot];
+    const i = base ? resolution.steps.findIndex(s => s.id === base.stepId) : -1;
+    const prior = resolution.steps[i];
+    const cell = h('div');
+    if (prior) {
+      const pos = resolution.beatOf[i];
+      const params = { n: pos + 1, label: ctx.tx(prior.label).s };
+      cell.append(button('base', ctx.t('data.base', params), () => {
+        actions.seek(pos);
+        actions.setStep(prior.id);
+      }, { class: 'vx-link' }, sentence('data.base', params, ctx)));
+    }
+    cell.append(renderJson({ value: step[slot], format: step.format, marks: step.marks,
+      title: slot === 'data' ? undefined : ctx.t(slot === 'in' ? 'data.input' : 'data.output'),
+      before: prior && prior[base.slot] }, ctx));
+    columns.append(cell);
+  }
+  return columns.childElementCount ? columns : null;
+}
+
+function calculations(step, raw, cursor, before, after, ctx) {
+  const groups = [];
+  function add(item, scope) {
+    const { label, expr, show, value, unit } = item;
+    groups.push(h('div', { class: 'vx-calculation', dir: 'ltr' },
+      label && renderLabel(label, ctx), h('code', { dir: 'ltr' }, expr ?? show),
+      expr && h('code', { dir: 'ltr' }, substitute(expr, scope)),
+      h('output', { dir: 'ltr' }, dataText(valueText(value), ctx), unit && ' ', unit)));
+  }
+  for (const calc of step.calc ?? []) add(calc, after);
+  for (const [id, value] of Object.entries(raw.set ?? {})) {
+    if (typeof value !== 'string' || !/^\{\{(?!.*\}\}.*\{\{).+\}\}$/s.test(value)) continue;
+    const variable = cursor.flow.watch?.find(v => v.id === id);
+    add({ label: variable?.label ?? id, expr: value.slice(2, -2).trim(), value: step.set[id], unit: variable?.unit }, before);
+  }
+  return groups;
+}
+
+// Steps in a parallel beat still write in order. A set expression sees the
+// previous scope, whereas a calc sees the result of this step's writes.
+function stepScopes(cursor, items, step) {
+  const { resolution, pos } = cursor;
+  const scope = overlay(cursor.inputs, (resolution.states[pos - 1] ?? resolution.initial).watch);
+  const watch = resolution.states[pos].watch;
+  for (const item of items) {
+    const before = overlay(scope);
+    for (const id of Object.keys(item.set ?? {})) if (Object.hasOwn(watch, id)) scope[id] = watch[id];
+    for (const id of item.unset ?? []) delete scope[id];
+    if (item === step) return { before, after: scope };
+  }
+}
+
+function blocksPath(cursor, step) {
+  for (const [n, s] of cursor.flow.scenarios.entries()) {
+    const i = s.steps.findIndex(item => item.id === step.id);
+    if (i >= 0) return 'flows[' + JSON.stringify(cursor.flowId) + '].scenarios[' + n + '].steps[' + i + '].blocks';
+  }
+}
+
+/** @param {HTMLElement} el @param {object} state @param {object} ui @param {Function} panels */
+function tabStep(el, state, ui, panels) {
+  const { ctx, cursor, actions } = ui;
+  if (state.paneKeys.length) {
+    el.append(h('div', { class: 'vx-choices' }, ...state.paneKeys.map((key, i) => {
+      const pane = state.cursors.get(key);
+      const scenario = pane.flow.scenarios.find(s => s.id === pane.scenarioId);
+      const def = ui.view.panes?.[i];
+      const title = def?.title ?? scenario.title;
+      return button('pane', ctx.tx(title).s, () => actions.setFocusPane(i),
+        { 'aria-pressed': key === cursor.key, dataset: { vxAction: 'pane', vxHue: def?.hue ?? (i ? 'purple' : 'blue') } },
+        renderLabel(title, ctx));
+    })));
+  }
+  if (!cursor?.flow) return panels();
+  const items = beatItems(cursor);
+  const step = items.find(s => s.id === state.focusStep) ?? items[0];
+  const builtins = [];
+  function add(id, order, content) {
+    builtins.push({ id, order, render: section => section.append(...content) });
+  }
+  if (step) {
+    const raw = expandScenario(cursor.flow, cursor.scenarioId).steps.find(s => s.id === step.id);
+    const { before, after } = stepScopes(cursor, items, step);
+    if (items.length > 1) add('switcher', 10, [h('div', { class: 'vx-choices' }, ...items.map(item =>
+      button('focus-step', ctx.tx(item.label).s, () => actions.setStep(item.id),
+        { 'aria-pressed': step === item }, dataText(ctx.tx(item.label).s, ctx))))]);
+    if (step.when) add('condition', 20, [h('code', { dir: 'ltr' }, step.when), ' · ',
+      h('code', { dir: 'ltr' }, substitute(step.when, cursor.inputs))]);
+    const data = payload(step, cursor, ui);
+    if (data) add('data', 30, [data]);
+    add('calc', 40, calculations(step, raw, cursor, before, after, ctx));
+    add('code', 60, (step.refs ?? []).map(ref => renderCode({ ref }, ctx, { compact: true })));
+    if (step.blocks) add('blocks', 70, [renderBlocks(step.blocks, ctx, blocksPath(cursor, step))]);
+  }
+  add('watch', 50, watchRows(cursor, ctx));
+  panels(builtins);
+}
+
+return { watchRows, stepScopes, tabStep };
+})();
+
+// engine/src/ui/whatif.js
+const __vx_91 = (function () {
+const { on } = __vx_0;
+const { inputCursors } = __vx_70;
+const { renderInputs } = __vx_85;
+
+// Use the same validated draft and debounce for a control in either location.
+// A timer may only apply the exact draft it was created for.
+function createWhatIf(get, actions) {
+  const timers = new Map();
+  function clear() {
+    for (const timer of timers.values()) clearTimeout(timer);
+    timers.clear();
+  }
+  function draft(id) {
+    return inputCursors(get()).find(c => c.drafts[id])?.drafts[id];
+  }
+  function edit(id, raw, result) {
+    clearTimeout(timers.get(id));
+    timers.delete(id);
+    const flow = inputCursors(get()).some(c => c.flow);
+    actions.input({ id, raw, draft: flow });
+    const pending = draft(id);
+    if (!flow || !result.ok || !pending || pending.error) return;
+    timers.set(id, setTimeout(() => {
+      timers.delete(id);
+      if (draft(id) === pending) actions.input({ id, raw: pending.raw });
+    }, 150));
+  }
+  function bindReset(root, target) {
+    // renderInputs owns per-field resets. Batch its group reset into one reflow.
+    const reset = root.querySelector('[data-vx-action="inputs-reset"]');
+    if (reset) on(reset, 'click', event => {
+      event.stopImmediatePropagation();
+      actions.resetInputs(target);
+    }, true);
+  }
+  return { edit, clear, bindReset };
+}
+
+/** @param {string} target @param {object} ui */
+function targetInputs(target, { ctx, edit, get, whatif }) {
+  const list = new Map();
+  for (const cursor of inputCursors(get())) {
+    for (const input of cursor.list) {
+      if (input.target === target && !Object.hasOwn(cursor.locked ?? {}, input.id)) list.set(input.id, input);
+    }
+  }
+  if (!list.size) return null;
+  const values = () => {
+    const data = Object.create(null);
+    for (const cursor of inputCursors(get())) {
+      // A target's validate expression may reference inputs on other entities.
+      for (const input of cursor.list) {
+        if (Object.hasOwn(cursor.locked ?? {}, input.id)) continue;
+        data[input.id] = cursor.drafts[input.id]?.raw ?? cursor.inputs[input.id];
+      }
+    }
+    return data;
+  };
+  const fields = renderInputs([...list.values()], values, ctx, edit);
+  whatif.bindReset(fields, target);
+  return fields;
+}
+
+return { createWhatIf, targetInputs };
+})();
+
+// engine/src/ui/tab-item.js
+const __vx_92 = (function () {
+const { h, icon } = __vx_0;
+const { renderRich, renderLabel, dataText } = __vx_6;
+const { boundFlow, cursorAt } = __vx_70;
+const { seekStep } = __vx_73;
+const { pickText } = __vx_4;
+const { dependencies, dependents } = __vx_72;
+const { defaultStatus, effectiveBasis } = __vx_15;
+const { parseRef } = __vx_3;
+const { renderBlocks } = __vx_36;
+const { renderCode } = __vx_11;
+const { renderJson } = __vx_9;
+const { statusBadge } = __vx_21;
+const { strings } = __vx_78;
+const { button } = __vx_79;
+const { watchRows } = __vx_90;
+const { targetInputs } = __vx_91;
+
+function list(value) {
+  return Array.isArray(value) ? value : value == null ? [] : [value];
+}
+
+function evidence(item, doc, basis) {
+  const disk = list(item.refs).some(ref => doc.rendered?.sources?.[parseRef(ref)?.src]?.origin === 'disk');
+  return item.status ?? defaultStatus(basis, disk) ?? 'unknown';
+}
+
+function labels(cursor, key, id, lang) {
+  const seen = new Set();
+  const blocks = [];
+  for (const step of cursor?.resolution?.steps ?? []) {
+    if (step[key] !== id) continue;
+    const text = pickText(step.label, lang).s;
+    if (seen.has(text)) continue;
+    seen.add(text);
+    blocks.push({ t: 'h', text: step.label });
+  }
+  return blocks;
+}
+
+/** The shell and VX.describe share the same item description.
+ * @param {object} state @param {object} stage */
+function describeItem(state, stage) {
+  const { doc, selection, lang } = state;
+  if (!selection) return null;
+  const pane = state.paneKeys.length ? state.focusPane[state.viewId] ?? 0 : 0;
+  const cursor = cursorAt(state, state.paneKeys[pane]);
+  const view = doc.views.find(v => v.id === state.viewId);
+  const scenario = cursor?.flow?.scenarios.find(s => s.id === cursor.scenarioId);
+  const basis = effectiveBasis(doc, { scenario, flow: cursor?.flow, view });
+  if (selection.type !== 'entity') {
+    const desc = stage.panes()[pane]?.invoke('describe', selection);
+    if (desc && selection.type !== 'group') return { ...desc, status: evidence(desc, doc, basis) };
+    return desc ?? null;
+  }
+  const { id } = selection;
+  const entity = doc.entities?.[id] ?? view.nodes?.find(node => node.id === id);
+  if (!entity) return null;
+  const usage = state.usage.get(id);
+  const sections = [];
+  for (const [key, value, direction] of [['what', entity.summary], ['does', entity.does], ['why', entity.why],
+    ['receives', entity.receives, 'to'], ['produces', entity.produces, 'from']]) {
+    const blocks = value ? list(value).map(text => ({ t: 'p', text })) :
+      direction ? labels(cursor, direction, id, lang) : [];
+    if (blocks.length) sections.push({ title: strings[lang]['item.' + key], blocks });
+  }
+  for (const [key, closure] of [['depends', dependencies], ['usedby', dependents]]) {
+    const chips = [];
+    for (const [target, hops] of closure(doc, id)) {
+      if (hops === 1 && doc.entities?.[target]) chips.push({ label: doc.entities[target].name, action: target });
+    }
+    if (chips.length) sections.push({ title: strings[lang]['item.' + key], chips });
+  }
+  for (const [key, level] of [['details', 4], ['advanced', 5]]) {
+    if (entity[key]?.length) sections.push({ title: strings[lang][level === 4 ? 'item.internals' : 'item.advanced'],
+      blocks: entity[key], open: view.level === level });
+  }
+  return { title: entity.name, kind: entity.kind, status: evidence(entity, doc, basis), note: entity.note,
+    refs: entity.refs, sections, where: usage && { views: usage.views, files: usage.files,
+      fails: usage.failures.map(f => f.scenarioId),
+      steps: usage.steps.map(item => ({ scenario: item.scenarioId, step: item.stepId })) } };
+}
+
+function itemTitle(desc, { ctx }) {
+  const custom = ctx.doc.legend?.find(item => item.key === desc.kind);
+  const word = desc.kind && ctx.t('graph.' + desc.kind);
+  const kind = custom?.label ?? desc.kindLabel ?? (word === 'graph.' + desc.kind ? desc.kind : word);
+  const glyph = ctx.doc.entities?.[desc.id]?.icon ?? custom?.icon ?? desc.kind ?? 'entity';
+  return h('span', { class: 'vx-item-title' }, icon(glyph), renderLabel(desc.title, ctx),
+    kind && h('span', { class: 'vx-chip' }, renderLabel(kind, ctx)));
+}
+
+function excerpts(refs, ctx) {
+  return list(refs).flatMap((ref, i) => {
+    const parsed = parseRef(ref);
+    const source = ctx.doc.sources?.[parsed?.src];
+    if (!source) return [];
+    const { lines, src } = parsed;
+    const name = source.path ?? source.symbol ?? source.cite?.title ?? src;
+    const suffix = lines ? ':' + lines[0] + (lines[1] === lines[0] ? '' : '-' + lines[1]) : '';
+    const row = h('details', null, h('summary', { dataset: { vxAction: 'excerpt' } },
+      dataText(name + suffix, ctx)), renderCode({ ref }, ctx));
+    row.open = i === 0;
+    return [row];
+  });
+}
+
+function appearances(usage, views, state, ui) {
+  const { ctx, actions, closeDrawer } = ui;
+  const { doc } = ctx;
+  const links = [];
+  const paths = new Map();
+  function location(item, failure) {
+    const { flowId, scenarioId, stepId } = item;
+    const scenario = doc.flows[flowId].scenarios.find(s => s.id === scenarioId);
+    const key = flowId + '/' + scenarioId;
+    if (!paths.has(key)) {
+      const reachable = doc.views.some(view => boundFlow(doc, view) === flowId && (!view.scenario || view.scenario === scenarioId));
+      // Resolve once per scenario with the very pick the link will make.
+      const cursor = reachable && cursorAt(seekStep(state, { flow: flowId, scenario: scenarioId }));
+      const { steps, beatOf } = cursor?.resolution ?? {};
+      paths.set(key, steps && new Map(steps.map((s, i) => [s.id, { n: beatOf[i] + 1, label: s.label }])));
+    }
+    const path = paths.get(key);
+    const step = path?.get(stepId);
+    const label = step ? step.n + ' · ' + ctx.tx(step.label).s : stepId;
+    const title = ctx.tx(scenario.title).s + (label ? ' · ' + label : '');
+    const content = h('span', null, failure && icon('error'), renderLabel(scenario.title, ctx),
+      label && ' · ', label && dataText(label, ctx));
+    if (!path) return content;
+    return button('appearance', title, () => {
+      closeDrawer();
+      actions.seekStep({ flow: flowId, scenario: scenarioId, step: stepId });
+    }, {}, content);
+  }
+  for (const item of usage.steps) links.push(location(item, false));
+  for (const item of usage.failures) links.push(location(item, true));
+  links.push(...views());
+  for (const path of usage.files) links.push(dataText(path, ctx));
+  return links;
+}
+
+function renderSection(section, state, ui) {
+  const { ctx, actions } = ui;
+  const { selection } = state;
+  const title = renderLabel(section.title, ctx);
+  if (section.open !== undefined) {
+    const key = section.blocks === state.doc.entities?.[selection.id]?.details ? 'details' : 'advanced';
+    const details = h('details', null, h('summary', { dataset: { vxAction: key } }, title),
+      renderBlocks(section.blocks, ctx, 'entities[' + JSON.stringify(selection.id) + '].' + key));
+    details.open = section.open;
+    return details;
+  }
+  const group = h('section', null, h('h3', null, title));
+  if (section.blocks) group.append(renderBlocks(section.blocks, ctx));
+  if (section.chips) {
+    const chips = h('div', { class: 'vx-choices' });
+    for (const { label, action } of section.chips) {
+      if (selection.type === 'edge' && chips.childElementCount) chips.append(icon('arrow'));
+      const activate = typeof action === 'function' ? action : () => actions.select({ sel: action });
+      chips.append(button('chip', ctx.tx(label).s, activate, {}, renderLabel(label, ctx)));
+    }
+    if (selection.type === 'entity') {
+      const reverse = section.title === ctx.t('item.usedby');
+      chips.append(button('reach', ctx.t(reverse ? 'item.allusers' : 'item.alldeps'), () => actions.showReach(reverse)));
+    }
+    group.append(chips);
+  }
+  return group;
+}
+
+/** @param {HTMLElement} el @param {object} state @param {object} ui @param {object} desc */
+function tabItem(el, state, ui, desc) {
+  const { ctx, actions, cursor, closeDrawer } = ui;
+  if (!desc) return el.append(h('p', null, ctx.t('item.empty')));
+  const { doc, selection, reach } = state;
+  const { id, type } = selection;
+  const entity = type === 'entity' && doc.entities?.[id];
+  const usage = state.usage.get(id);
+  const jump = view => { closeDrawer(); actions.go(view); };
+  const views = () => doc.views.filter(v => !v.hidden && usage.views.includes(v.id)).map(v =>
+    button('appearance-view', ctx.tx(v.title).s, () => jump(v.id), {}, renderLabel(v.title, ctx)));
+  el.append(h('header', null, h('h2', null, itemTitle({ ...desc, id }, ui)),
+    statusBadge(desc.status, ctx, desc.refs), type !== 'edge' && desc.note && renderRich(desc.note, ctx),
+    entity?.drill && button('drill', ctx.t('item.open'), () => jump(entity.drill))));
+  if (usage && entity && !usage.views.includes(state.viewId)) {
+    const targets = views();
+    if (targets.length) el.append(h('div', { class: 'vx-choices' }, ctx.t('item.absent', { views: '' }), ...targets));
+  }
+  for (const section of desc.sections ?? []) {
+    if (section.open === undefined) el.append(renderSection(section, state, ui));
+  }
+  if (type === 'edge' && desc.note) el.append(renderRich(desc.note, ctx));
+  if (entity) {
+    if (reach) el.append(h('div', { class: 'vx-choices' }, ctx.t('item.reach'),
+      ...[...reach].map(([target, n]) => h('span', { class: 'vx-chip' },
+        renderLabel(doc.entities?.[target]?.name ?? target, ctx), ' ', h('bdi', { dir: 'ltr' }, n)))));
+    const watch = watchRows(cursor, ctx, id);
+    if (watch.length) el.append(h('h3', null, ctx.t('item.state')), ...watch);
+    const fields = targetInputs(id, ui);
+    if (fields) el.append(h('h3', null, ctx.t('item.controls')), fields);
+    for (const tag of entity.tags ?? []) el.append(h('span', { class: 'vx-chip' }, dataText(tag, ctx)));
+    for (const path of entity.files ?? []) el.append(h('div', null, dataText(path, ctx)));
+    if (usage) {
+      const links = appearances(usage, views, state, ui);
+      if (links.length) el.append(h('h3', null, ctx.t('item.elsewhere')), h('div', { class: 'vx-choices' }, ...links));
+    }
+  }
+  for (const section of desc.sections ?? []) {
+    if (section.open !== undefined) el.append(renderSection(section, state, ui));
+  }
+  for (const item of desc.data ?? []) el.append(renderJson(item, ctx));
+  for (const { label, action } of desc.actions ?? []) el.append(button('item-action', ctx.tx(label).s, action));
+  const code = excerpts(desc.refs, ctx);
+  if (code.length) el.append(h('h3', null, ctx.t('item.code')), ...code);
+}
+
+return { describeItem, itemTitle, tabItem };
+})();
+
+// engine/src/ui/inspector.js
+const __vx_93 = (function () {
+const { h, icon } = __vx_0;
+const { rovingTabindex } = __vx_20;
+const { cursorAt } = __vx_70;
+const { renderLabel } = __vx_6;
+const { effectiveBasis } = __vx_15;
+const { button } = __vx_79;
+const { tabDoc } = __vx_89;
+const { tabStep } = __vx_90;
+const { describeItem, itemTitle, tabItem } = __vx_92;
+
+function renderPanels(el, tab, pane, ctx, builtins = []) {
+  const panels = (pane?.invoke('panels') ?? []).filter(panel => panel.tab === tab);
+  const removed = new Set(panels.flatMap(panel => panel.replaces ?? []));
+  const sections = [...builtins.filter(panel => !removed.has(panel.id)), ...panels];
+  for (const panel of sections.sort((a, b) => a.order - b.order)) {
+    const body = h('div');
+    panel.render(body, ctx);
+    if (body.hasChildNodes()) el.append(h('section', { dataset: { vxPanel: panel.id } },
+      panel.title && h('h3', null, renderLabel(panel.title, ctx)), body));
+  }
+}
+
+/** @param {HTMLElement} aside @param {HTMLElement} peek @param {object} ui */
+function createInspector(aside, peek, ui) {
+  const { ctx, stage, actions, toggleDrawer } = ui;
+  const tabs = h('div', { role: 'tablist', class: 'vx-inspector-tabs' });
+  const body = h('div', { class: 'vx-inspector-body', role: 'tabpanel', tabindex: 0 });
+  const close = button('inspector-close', ctx.t('help.close'), () => toggleDrawer(), {}, icon('close'));
+  aside.append(h('div', { class: 'vx-inspector-header' }, tabs, close), body);
+  let previousTab, previousView, previousSelection, previousPane, previousBasis, previousPlayer;
+  function draw(state, old, player) {
+    const { open } = state.inspector;
+    const current = state.inspector.tab;
+    const tab = !player && current === 'step' ? 'doc' : current;
+    const paneIndex = state.paneKeys.length ? state.focusPane[state.viewId] ?? 0 : 0;
+    const pane = stage.panes()[paneIndex];
+    const cursor = cursorAt(state, state.paneKeys[paneIndex]);
+    const view = state.doc.views.find(v => v.id === state.viewId);
+    const scenario = cursor?.flow?.scenarios.find(s => s.id === cursor.scenarioId);
+    const basis = effectiveBasis(state.doc, { view, flow: cursor?.flow, scenario });
+    const changed = previousView !== view || previousTab !== tab || previousPane !== pane ||
+      previousSelection !== state.selection || previousPlayer !== Boolean(player);
+    const refresh = changed || old?.lang !== state.lang || old?.theme !== state.theme || previousBasis !== basis;
+    const showPeek = !state.docked && !open && state.selection;
+    aside.hidden = !open;
+    peek.hidden = !showPeek;
+    const trigger = ui.header.querySelector('[data-vx-action="inspector"]');
+    trigger.setAttribute('aria-expanded', String(open));
+    if (!open && !showPeek) return;
+    const detail = { ...ui, cursor, view, basis };
+    if (showPeek) {
+      const desc = describeItem(state, stage);
+      if (desc) peek.replaceChildren(button('details', ctx.t('item.details'), () => toggleDrawer('item'), {},
+        itemTitle({ ...desc, id: state.selection.id }, detail), h('strong', null, ctx.t('item.details'))));
+      else peek.hidden = true;
+      return;
+    }
+    if (refresh || !old?.inspector.open) {
+      const names = player ? ['step', 'item', 'doc'] : ['item', 'doc'];
+      const controls = names.map(name => button('tab-' + name, ctx.t('tab.' + name), () => actions.setTab(name),
+        { role: 'tab', 'aria-selected': tab === name, dataset: { vxAction: 'tab-' + name, vxTab: name } }));
+      rovingTabindex(controls, names.indexOf(tab));
+      tabs.replaceChildren(...controls);
+      aside.setAttribute('aria-label', ctx.t('top.inspector'));
+      close.title = ctx.t('help.close');
+      close.setAttribute('aria-label', close.title);
+      body.setAttribute('aria-label', ctx.t('tab.' + tab));
+    }
+    if (!refresh && old?.inspector.open && (tab === 'doc' && !pane?.supports('panels') ?
+      old.cursors.get(cursor?.key)?.resolution === cursor?.resolution :
+      old.cursors === state.cursors && old.focusStep === state.focusStep && old.reach === state.reach)) return;
+    const opened = changed ? [] : [...body.querySelectorAll('details')].map(item => item.open);
+    body.replaceChildren();
+    if (changed) body.scrollTop = 0;
+    const panels = builtins => renderPanels(body, tab, pane, ctx, builtins);
+    if (tab === 'doc') tabDoc(body, state, detail, panels);
+    if (tab === 'item') tabItem(body, state, detail, describeItem(state, stage));
+    if (tab === 'step') tabStep(body, state, detail, panels);
+    body.querySelectorAll('details').forEach((item, i) => { if (i < opened.length) item.open = opened[i]; });
+    previousTab = tab;
+    previousView = view;
+    previousPane = pane;
+    previousSelection = state.selection;
+    previousPlayer = Boolean(player);
+    previousBasis = basis;
+  }
+  return draw;
+}
+
+return { createInspector };
+})();
+
+// engine/src/ui/search.js
+const __vx_94 = (function () {
+const { h, icon, on } = __vx_0;
+const { pickText } = __vx_4;
+const { dataText } = __vx_6;
+const { button } = __vx_79;
+
+// Keep offsets into the original spelling for highlights across removed marks.
+function folded(text) {
+  let value = '';
+  const offsets = [];
+  for (let i = 0; i < text.length;) {
+    const ch = String.fromCodePoint(text.codePointAt(i));
+    const part = ch.toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي')
+      .replace(/ة/g, 'ه').replace(/[ـ\u064b-\u0652]/g, '');
+    for (let j = 0; j < part.length; j++) offsets.push(i);
+    value += part;
+    i += ch.length;
+  }
+  offsets.push(text.length);
+  return { value, offsets };
+}
+
+/** @param {object} doc @param {string} query @param {string} [lang] */
+function searchResults(doc, query, lang = doc.meta.lang) {
+  const needle = folded(query.trim()).value;
+  const results = [];
+  function add(type, id, title, aliases = []) {
+    const names = [lang, lang === 'en' ? 'ar' : 'en'].map(l => pickText(title, l).s.replace(/`([^`]+)`/g, '$1'));
+    for (const name of new Set([...names, ...aliases])) {
+      const { value, offsets } = folded(name);
+      const at = value.indexOf(needle);
+      if (at < 0) continue;
+      results.push({ type, id, name: names[0], match: name, start: offsets[at], end: offsets[at + needle.length] });
+      break;
+    }
+  }
+  for (const [id, entity] of Object.entries(doc.entities ?? {})) add('entity', id, entity.name);
+  for (const view of doc.views) if (!view.hidden) add('view', view.id, view.title);
+  for (const entry of doc.glossary ?? []) add('term', entry.id ?? entry.term, entry.term, entry.aka);
+  return results;
+}
+
+/** @param {object} ui */
+function search({ ctx, actions, close }) {
+  const field = h('input', { type: 'search', dir: 'auto', 'aria-label': ctx.t('top.search'),
+    dataset: { vxAction: 'query' } });
+  field.placeholder = ctx.t('search.placeholder');
+  const list = h('div', { class: 'vx-results' });
+  function activate({ type, id }) {
+    if (type === 'term') return ctx.actions.showTerm(id);
+    close();
+    if (type === 'entity') actions.showEntity({ id, origin: 'reader' });
+    else actions.go(id);
+  }
+  function draw() {
+    const results = searchResults(ctx.doc, field.value, ctx.lang);
+    list.replaceChildren();
+    if (!results.length) list.append(h('p', { role: 'status' }, ctx.t('empty.search')));
+    for (const result of results) {
+      const { type, name, match, start, end } = result;
+      const label = h('bdi', { dir: ctx.tx(match).dir }, match.slice(0, start),
+        end > start && h('mark', null, match.slice(start, end)), match.slice(end));
+      list.append(button('result', name, () => activate(result),
+        { dataset: { vxAction: 'result', vxType: type } }, icon(type),
+        name !== match && dataText(name, ctx), label));
+    }
+  }
+  on(field, 'input', draw);
+  const section = h('section', { class: 'vx-search' }, h('h2', null, ctx.t('top.search')), field, list);
+  on(section, 'keydown', event => {
+    if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+    const { code, target } = event;
+    if (target === field && (code === 'Enter' || code === 'NumpadEnter')) {
+      event.preventDefault();
+      list.querySelector('button')?.click();
+    } else if (code === 'ArrowDown' || code === 'ArrowUp') {
+      event.preventDefault();
+      const items = [field, ...list.querySelectorAll('button')];
+      items[(items.indexOf(target) + (code === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
+    }
+  });
+  draw();
+  return section;
+}
+
+return { searchResults, search };
+})();
+
+// engine/src/ui/help.js
+const __vx_95 = (function () {
+const { h, icon } = __vx_0;
+const { createKeys } = __vx_18;
+const { strings } = __vx_78;
+const { basisBadge, statusBadge } = __vx_21;
+
+// Probe physical positions through the real dispatcher, including its modifier
+// and guided-mode rules. No separate key-to-command mapping lives in Help.
+function bindings() {
+  const rows = new Map();
+  let cap;
+  const handlers = Object.create(null);
+  for (const action of [...Object.keys(labels), 'level', 'playPause']) {
+    handlers[action] = n => {
+      const name = action === 'level' ? 'level.' + n : action;
+      if (!rows.has(name)) rows.set(name, []);
+      rows.get(name).push(cap);
+    };
+  }
+  const keys = createKeys(handlers, { guided: () => true });
+  const positions = ['Space', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Enter', 'NumpadEnter',
+    'PageDown', 'PageUp', 'Home', 'End', 'Escape', 'Tab', 'Backspace', 'Delete', 'Minus', 'Equal',
+    'BracketLeft', 'BracketRight', 'Slash', 'Backslash', 'Backquote', 'Quote', 'Period', 'Comma',
+    'Semicolon', 'NumpadAdd', 'NumpadSubtract', 'NumpadMultiply', 'NumpadDivide',
+    ...[...'0123456789'].map(n => 'Digit' + n), ...[...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(c => 'Key' + c)];
+  for (const code of positions) {
+    const key = keycaps[code] ?? code.replace(/^(Key|Digit)/, '');
+    for (const [prefix, mod] of [['', {}], ['Shift + ', { shiftKey: true }],
+      ['Ctrl + ', { ctrlKey: true }], ['Cmd + ', { metaKey: true }]]) {
+      cap = prefix + key;
+      keys.dispatch({ code, ...mod, preventDefault() {} });
+    }
+  }
+  return rows;
+}
+
+const keycaps = {
+  ArrowRight: '→', ArrowLeft: '←', Equal: '=', Minus: '-', Slash: '/', BracketLeft: '[', BracketRight: ']',
+  NumpadAdd: 'Num +', NumpadSubtract: 'Num −', NumpadEnter: 'Num Enter'
+};
+
+const labels = {
+  next: 'play.next', prev: 'play.prev', restart: 'play.restart', fit: 'tool.fit', zoomIn: 'tool.zoomin',
+  zoomOut: 'tool.zoomout', prevView: 'help.prevView', nextView: 'help.nextView', search: 'top.search',
+  help: 'top.help', tour: 'top.tour', language: 'top.lang', theme: 'top.theme', nextStop: 'tour.next',
+  prevStop: 'tour.prev', closeOverlay: 'help.close'
+};
+
+function edges(ctx) {
+  const list = h('div', { class: 'vx-choices' });
+  for (const kind of ['flow', 'async', 'return', 'data', 'event', 'dependency', 'contains', 'inherits',
+    'implements', 'relation', 'transition', 'temporary']) {
+    const head = ['inherits', 'implements'].includes(kind) ? '▷' :
+      ['flow', 'data', 'transition'].includes(kind) ? '▶' : ['async', 'return', 'event', 'dependency'].includes(kind) ? '›' : '';
+    list.append(h('span', { class: 'vx-chip' }, h('span', { class: 'vx-edge-key', dir: 'ltr' },
+      kind === 'contains' && '◇', h('i', { dataset: { vxLineStyle: kind } }), head,
+      kind === 'data' && icon('database'), kind === 'event' && 'ϟ', kind === 'temporary' && icon('unknown')),
+    ctx.t(kind === 'temporary' ? 'help.temporary' : 'graph.' + kind)));
+  }
+  return list;
+}
+
+/** @param {object} ui */
+function help({ ctx, actions, get }) {
+  const { t } = ctx;
+  const table = h('dl', { class: 'vx-shortcuts' });
+  for (const [command, caps] of bindings()) {
+    const label = command === 'playPause' ? t('play.play') + ' / ' + t('play.pause') : t(labels[command] ?? command);
+    table.append(h('dt', null, label), h('dd', { dir: 'ltr' }, ...caps.map(cap => h('kbd', null, cap))));
+  }
+  const badges = prefix => Object.keys(strings.en).filter(key => key.startsWith(prefix + '.')).map(key => {
+    const value = key.split('.')[1];
+    return prefix === 'basis' ? basisBadge(value, ctx) : statusBadge(value, ctx);
+  });
+  return h('section', { class: 'vx-help' }, h('h2', null, t('help.title')),
+    h('label', { class: 'vx-check' }, h('input', { role: 'switch', type: 'checkbox', checked: get().keys,
+      dataset: { vxAction: 'keys' }, onchange: e => actions.setKeys(e.target.checked) }), t('help.keys')),
+    table, h('p', null, t('help.playback')),
+    h('h3', null, t('help.status')), h('div', { class: 'vx-choices' }, ...badges('status')),
+    h('h3', null, t('help.basis')), h('div', { class: 'vx-choices' }, ...badges('basis')),
+    h('h3', null, t('help.edges')), edges(ctx));
+}
+
+return { help };
+})();
+
+// engine/src/core/export.js
+const __vx_96 = (function () {
+const { encodeHash } = __vx_71;
+
+/** @param {Blob} blob @param {string} name */
+function download(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.download = name;
+  link.href = url;
+  try { link.click(); }
+  finally { setTimeout(() => URL.revokeObjectURL(url), 0); }
+}
+
+/** Download the exact embedded document. @param {string} [subject] */
+function downloadDocument(subject = 'document') {
+  const text = document.getElementById('vx-doc').textContent;
+  download(new Blob([text], { type: 'application/json' }), subject + '.vx.json');
+}
+
+/** Use the current state even inside the history debounce interval. @param {object} state */
+function copyLink(state) {
+  return navigator.clipboard.writeText(location.href.split('#')[0] + encodeHash(state));
+}
+
+return { download, downloadDocument, copyLink };
+})();
+
+// engine/src/ui/export.js
+const __vx_97 = (function () {
+const { h } = __vx_0;
+const { copyLink, download, downloadDocument } = __vx_96;
+const { button } = __vx_79;
+
+/** @param {object} ui */
+function exportMenu({ ctx, stage, get }) {
+  const { doc, t } = ctx;
+  const view = doc.views.find(v => v.id === get().viewId);
+  const subject = doc.meta.subject ?? 'document';
+  const menu = h('section', { class: 'vx-exports' }, h('h2', null, t('top.export')));
+  function entry(kind, run) {
+    const control = button('export-' + kind, t('export.' + kind), async () => {
+      try {
+        await run();
+        if (kind === 'link') control.replaceChildren(t('code.copied'));
+      } catch { control.remove(); }
+    });
+    menu.append(control);
+  }
+  const canvas = view.type === 'simulation' && stage.el.querySelector('canvas');
+  if (canvas?.toBlob || (canvas && stage.supports('exportImage'))) entry('png', async () => {
+    const blob = stage.supports('exportImage') ? await stage.invoke('exportImage') :
+      await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    if (blob) download(blob, subject + '.png');
+  });
+  const chart = view.type === 'chart' && stage.el.querySelector('svg:not(.vx-icon, .vx-arrow)');
+  if (chart && globalThis.XMLSerializer) entry('svg', () => {
+    const text = new XMLSerializer().serializeToString(chart);
+    download(new Blob([text], { type: 'image/svg+xml' }), subject + '.svg');
+  });
+  if (navigator.clipboard?.writeText) entry('link', () => copyLink(get()));
+  entry('doc', () => downloadDocument(subject));
+  return menu;
+}
+
+return { exportMenu };
+})();
+
+// engine/src/ui/tour.js
+const __vx_98 = (function () {
+const { h, icon } = __vx_0;
+const { renderLabel, renderRich, sentence } = __vx_6;
+const { beatItems } = __vx_70;
+const { expandScenario } = __vx_14;
+const { renderBlock } = __vx_36;
+const { button } = __vx_79;
+const { stepScopes } = __vx_90;
+
+function chapters(state) {
+  let previous;
+  return state.stops.map((stop, i) => {
+    if (!state.doc.tour) {
+      if (stop.at) return stop.play || stop.at.frame != null ? 4 : 5;
+      if (stop.focus) return 3;
+      if (state.doc.meta.summary && i === state.stops.length - 1) return 6;
+      return !i && state.doc.meta.summary ? 1 : 2;
+    }
+    const start = stop.view !== previous;
+    previous = stop.view;
+    return start ? i : null;
+  });
+}
+
+function progress(state, n) {
+  const count = state.stops.length;
+  const bar = h('div', { class: 'vx-tour-progress', dir: 'ltr', role: 'progressbar', 'aria-valuemin': 1,
+    'aria-valuemax': count, 'aria-valuenow': n }, h('bdi', { dir: 'ltr' }, n, ' / ', count));
+  let segment, chapter;
+  for (const [i, id] of chapters(state).entries()) {
+    if (id != null && chapter !== id) {
+      chapter = id;
+      segment = h('span');
+      bar.append(segment);
+    }
+    segment.append(h('i', { dataset: { vxDone: i < n } }));
+    segment.style.flexGrow = String(segment.childElementCount);
+  }
+  return bar;
+}
+
+function quiz(question, choice, respond, ctx, scope, decision = false) {
+  const answered = choice !== undefined;
+  const el = h('div', { class: 'vx-prediction', dataset: { vxPrediction: answered ? 'answered' : 'pending' } },
+    decision ? renderLabel(question.q, ctx, scope) : renderRich(question.q, ctx, scope));
+  const options = h('div', { class: 'vx-choices' });
+  for (const [i, option] of question.options.entries()) {
+    const correct = i === question.answer;
+    const chosen = i === choice;
+    const mark = answered && (chosen || correct);
+    const label = decision ? renderLabel(option, ctx, scope) : renderRich(option, ctx, scope);
+    const content = h('span', null, label);
+    const row = h('div', { class: 'vx-option', dataset: { vxChosen: chosen } });
+    if (answered) {
+      row.append(content);
+      if (mark) row.append(h('strong', { dataset: { vxStatus: correct ? 'ok' : 'error' } },
+        icon(correct ? 'check' : 'cross'), ctx.t(correct ? 'quiz.right' : 'quiz.wrong')));
+    } else {
+      const control = button('answer', content.textContent, () => respond(i),
+        { dataset: { vxAction: 'answer', vxOption: i } }, icon('question'));
+      // Rich options can themselves contain links. Keep those outside buttons.
+      if (content.querySelector('button,a')) row.append(control, content);
+      else { control.append(content); row.append(control); }
+    }
+    options.append(row);
+  }
+  el.append(options);
+  if (answered && question.why) el.append(renderRich(question.why, ctx, scope));
+  return el;
+}
+
+/** Resolve the correct decision branch before interpolating either language.
+ * @param {object} state @param {object} cursor @param {object} ui */
+function predictionCard(state, cursor, { ctx, actions }) {
+  const { step, option } = state.pending || state.feedback;
+  const pos = cursor.pos + Number(Boolean(state.pending));
+  const items = beatItems(cursor, pos);
+  const focused = items.find(s => s.id === step);
+  const raw = expandScenario(cursor.flow, cursor.scenarioId).steps.find(s => s.id === step);
+  const { after } = stepScopes({ ...cursor, pos }, items, focused);
+  let question = raw.predict;
+  if (!question) {
+    const { q, a, options } = raw.decision;
+    const labels = options.map(o => o.label ?? o);
+    const answer = labels.findIndex(label => typeof label === 'string' ? label === a :
+      typeof a === 'object' && label.ar === a.ar && label.en === a.en);
+    question = { q, options: labels, answer };
+  }
+  const card = quiz(question, option, actions.answerPrediction, ctx, after, !raw.predict);
+  if (state.pending) card.append(button('reveal', ctx.t('tour.reveal'), () => actions.answerPrediction(null)));
+  return card;
+}
+
+function recap(doc, { ctx, actions }) {
+  const el = h('div');
+  for (const [i, objective] of (doc.meta.objectives ?? []).entries()) {
+    el.append(h('label', { class: 'vx-check' }, h('input', { type: 'checkbox',
+      dataset: { vxAction: 'objective', vxObjective: i } }),
+    sentence('tour.can', { objective: ctx.tx(objective).s }, ctx)));
+  }
+  const deeper = doc.views.filter(v => !v.hidden && v.level >= 4);
+  if (deeper.length) el.append(h('h3', null, ctx.t('tour.deeper')), h('div', { class: 'vx-choices' },
+    ...deeper.map(view => button('deeper', ctx.tx(view.title).s, () => actions.go(view.id),
+      { class: 'vx-link' }, renderLabel(view.title, ctx)))));
+  return el;
+}
+
+/** @param {object} state @param {object} ui */
+function tourCard(state, ui) {
+  const { ctx, actions } = ui;
+  const { stop: n, answers, playInto } = state.tour;
+  const stop = state.stops[n - 1];
+  const el = h('section', { class: 'vx-caption vx-tour', dataset: { vxTour: n, vxCaption: '' } },
+    progress(state, n), h('h2', null, renderLabel(stop.title, ctx)),
+    stop.example && renderBlock(stop.example, ctx, 'tour.stops[' + (n - 1) + '].example'),
+    renderRich(stop.text, ctx));
+  if (stop.predict && (state.pending || (!playInto && Object.hasOwn(answers, n)))) {
+    el.append(quiz(stop.predict, answers[n], option => actions.tourAnswer({ n, option }), ctx));
+  }
+  if (!state.doc.tour && state.doc.meta.summary && n === state.stops.length) el.append(recap(state.doc, ui));
+  el.append(h('div', { class: 'vx-choices' },
+    button('tour-prev', ctx.t('tour.prev'), () => actions.tourGo(n - 1), { disabled: n === 1 }),
+    button('tour-next', ctx.t(state.pending ? 'tour.reveal' : 'tour.next'), actions.tourNext),
+    button('tour-exit', ctx.t('tour.exit'), actions.tourExit)));
+  return el;
+}
+
+/** @param {object} ui */
+function resumeTour({ ctx, actions, get }) {
+  const { stop: n } = get().lastTour;
+  return h('div', { class: 'vx-choices' },
+    button('resume', ctx.t('tour.resume', { n }), () => actions.tourStart(true), {}, sentence('tour.resume', { n }, ctx)),
+    button('from-start', ctx.t('tour.start'), () => actions.tourStart()));
+}
+
+return { predictionCard, tourCard, resumeTour };
+})();
+
+// engine/src/ui/shell.js
+const __vx_99 = (function () {
 const { h, icon, on } = __vx_0;
 const { createI18n } = __vx_76;
 const { renderRich, dataText } = __vx_6;
@@ -14615,19 +15817,25 @@ const { createKeys } = __vx_18;
 const { createHistory } = __vx_71;
 const { themes } = __vx_67;
 const { cursorAt, inputCursors, beatItems } = __vx_70;
-const { createActions } = __vx_72;
+const { createActions } = __vx_73;
 const { createPlayback } = __vx_69;
 const { liveRegion, saveFocus } = __vx_20;
-const { usageIndex } = __vx_74;
 const { strings } = __vx_78;
-const { button, topbar } = __vx_80;
-const { viewbar } = __vx_81;
-const { createStage } = __vx_83;
-const { legend } = __vx_84;
-const { caption } = __vx_85;
-const { scenarioStrip } = __vx_87;
-const { createTransport, stepsList } = __vx_88;
+const { button, topbar } = __vx_79;
+const { viewbar } = __vx_80;
+const { createStage } = __vx_82;
+const { legend } = __vx_83;
+const { caption } = __vx_84;
+const { scenarioStrip } = __vx_86;
+const { createTransport, stepsList } = __vx_87;
 const { renderCode } = __vx_11;
+const { createInspector } = __vx_93;
+const { describeItem } = __vx_92;
+const { search } = __vx_94;
+const { help } = __vx_95;
+const { exportMenu } = __vx_97;
+const { tourCard, resumeTour, predictionCard } = __vx_98;
+const { createWhatIf } = __vx_91;
 
 function dictionary(views) {
   const tables = { ar: Object.create(null), en: Object.create(null) };
@@ -14646,7 +15854,7 @@ function preserveFocus(root, render) {
   const controls = () => [...root.querySelectorAll('[data-vx-action]')].filter(el => el.dataset.vxAction === action);
   const index = action ? controls().indexOf(active) : -1;
   render();
-  if (index < 0 || active.isConnected) return;
+  if (index < 0 || active.isConnected || document.activeElement !== document.body) return;
   const replacement = controls()[index];
   replacement?.focus({ preventScroll: true });
   if (active.selectionStart != null && replacement?.setSelectionRange) {
@@ -14665,11 +15873,12 @@ function shortcuts(ui) {
   const keymap = {
     playPause: actions.playPause, next: actions.next, prev: actions.prev, restart: actions.restart,
     level: actions.level, prevView: () => walk(-1), nextView: () => walk(1),
-    language: ui.language, theme: ui.theme, closeOverlay: ui.close,
+    language: ui.language, theme: ui.theme, closeOverlay: ui.close, closeDrawer: ui.closeDrawer,
+    search: () => ui.openOverlay('search'), help: () => ui.openOverlay('help'),
     closeSplit: actions.closeSplit, clearSelection: () => get().selection ? actions.clearSelection() : false,
     tourExit: () => get().tour ? actions.tourExit() : false,
-    nextStop: () => actions.tourGo(get().tour.stop + 1), prevStop: () => actions.tourGo(get().tour.stop - 1),
-    tour: () => get().tour ? actions.tourExit() : actions.tourStart()
+    nextStop: actions.tourNext, prevStop: () => actions.tourGo(get().tour.stop - 1),
+    tour: ui.startTour
   };
   for (const name of ['fit', 'zoomIn', 'zoomOut']) keymap[name] = () => {
     if (!ui.stage.supports(name)) return false;
@@ -14679,16 +15888,36 @@ function shortcuts(ui) {
   return createKeys(keymap, { single: get().keys, guided: () => Boolean(get().tour) });
 }
 
+// View instances read these live values when drawing selection, sequence
+// masks and playback effects. The registry itself is shared with figures.
+function shellViews(views, get, ctx, errors) {
+  const result = Object.create(null);
+  for (const [type, entry] of Object.entries(views)) {
+    result[type] = { ...entry, view: { create(host) {
+      return entry.view.create({ ...host, fmt: ctx.fmt, errors,
+        actions: { ...host.actions, openView: ctx.actions.openView, showTerm: ctx.actions.showTerm,
+          openSource: ctx.actions.openSource, seekStep: ctx.actions.seekStep },
+        get speed() { return get().speed; },
+        get selection() { return get().selection; },
+        get pendingPrediction() { return Boolean(get().pending); }
+      });
+    } } };
+  }
+  return result;
+}
+
 /** @param {HTMLElement} root @param {object} store @param {object} runtime */
 function mountShell(root, store, runtime) {
   const { get } = store;
   const { doc } = get();
   const { prefs, errors, motion } = runtime;
   const phone = matchMedia('(width < 700px)');
+  const wide = matchMedia('(width >= 1100px)');
   const header = h('div', { class: 'vx-header' });
   const work = h('main', { class: 'vx-work' });
   const stageEl = h('div', { class: 'vx-stage' });
   const inspector = h('aside', { class: 'vx-inspector', hidden: true });
+  const peek = h('div', { class: 'vx-peek', hidden: true });
   const panel = h('div', { class: 'vx-strip-panel' });
   const tools = h('div');
   const zoom = h('div', { class: 'vx-zoom' });
@@ -14702,25 +15931,22 @@ function mountShell(root, store, runtime) {
   work.append(canvas, inspector);
   root.className = 'vx-shell';
   root.dataset.vxSide = get().lang === 'ar' ? 'left' : 'right';
-  root.replaceChildren(header, work, narration, bar, live, modal);
+  root.replaceChildren(header, work, peek, narration, bar, live, modal);
   const clock = createPlayback(key => actions.advance(key));
-  const draftTimers = new Map();
   const history = createHistory(store, hash => actions.applyHash(hash));
   const actions = createActions(store, commit);
+  let booting = true;
+  const whatif = createWhatIf(get, actions);
   const ctx = {
     doc, externalLinks: doc.rendered.externalLinks !== false, checks: prefs.checks,
     get lang() { return get().lang; }, get dir() { return get().lang === 'ar' ? 'rtl' : 'ltr'; },
     ...createI18n({ strings: dictionary(runtime.views), getLang: () => get().lang }),
     mountFigure: (el, id) => stage.mountFigure(el, id),
     actions: {
-      openView: actions.go,
-      select(sel) {
-        const views = usageIndex(doc).get(sel.id)?.views ?? [];
-        if (views.length && !views.includes(get().viewId)) actions.go(views[0]);
-        actions.select({ sel, origin: 'auto' });
-      },
-      pickScenario: (flow, scenario) => actions.seekStep({ flow, scenario }),
-      seekStep: (flow, scenario, step) => actions.seekStep({ flow, scenario, step }),
+      openView(id) { leavePopup(); closeDrawer(); actions.go(id); },
+      select(sel) { leavePopup(); actions.showEntity({ id: sel.id, origin: 'auto' }); },
+      pickScenario: (flow, scenario) => ctx.actions.seekStep(flow, scenario),
+      seekStep(flow, scenario, step) { leavePopup(); closeDrawer(); actions.seekStep({ flow, scenario, step }); },
       openSource: ref => popup(renderCode({ ref }, ctx), ctx.t('item.code')),
       showTerm(id) {
         const term = doc.glossary?.find(g => (g.id ?? g.term) === id);
@@ -14729,11 +15955,35 @@ function mountShell(root, store, runtime) {
       }
     }
   };
-  const stage = createStage(stageEl, store, { ...runtime, actions, ctx });
+  const stage = createStage(stageEl, store, { ...runtime, actions, ctx,
+    views: shellViews(runtime.views, get, ctx, errors) });
+  function playerForTransport() {
+    const player = stage.player();
+    if (!player || !get().pending) return player;
+    return { ...player, marks: player.marks.map((mark, i) =>
+      i > player.pos ? { label: '', outcome: 'neutral' } : mark) };
+  }
+  function stepsForOverlay(state, player) {
+    // Conditional omissions after the playhead would reveal future conditions.
+    if (!state.pending) return stepsList(state, player, ui);
+    const cursors = new Map(state.cursors);
+    for (const key of state.paneKeys.length ? state.paneKeys : [state.cursorKey]) {
+      const cursor = cursors.get(key);
+      const r = cursor.resolution;
+      if (!r?.off.length) continue;
+      const off = r.off.filter(step => (r.beatOf[step.after] ?? -1) < player.pos);
+      cursors.set(key, { ...cursor, resolution: { ...r, off } });
+    }
+    return stepsList({ ...state, cursors }, player, ui);
+  }
   const ui = {
-    actions, get, ctx, stage, panel, edit, close,
+    actions, get, ctx, stage, header, panel, whatif, edit: whatif.edit, close,
+    startTour, openOverlay, closeDrawer, toggleDrawer,
     get phone() { return phone.matches; },
-    more: false, options: false, legendOpen: false, inputsOpen: false,
+    more: false, options: false, legendOpen: false,
+    get inputsOpen() {
+      return get().disclosures[get().viewId] ?? ['algorithm', 'simulation', 'chart'].includes(cursorAt(get())?.kind);
+    },
     theme: () => actions.setTheme(themes[(themes.indexOf(get().theme) + 1) % themes.length]),
     language: () => actions.setLang(get().lang === 'ar' ? 'en' : 'ar')
   };
@@ -14742,51 +15992,93 @@ function mountShell(root, store, runtime) {
   }
   Object.assign(actions, {
     more() { ui.more = !ui.more; actions.interrupt(); refresh(); },
-    options() { ui.options = !ui.options; refresh(); },
+    options() { closeDrawer(); ui.options = !ui.options; refresh(); },
     legend() { ui.legendOpen = !ui.legendOpen; actions.interrupt(); refresh(); },
-    disclose() { ui.inputsOpen = !ui.inputsOpen; actions.interrupt(); refresh(); },
-    openInputs() { ui.inputsOpen = true; ui.options = true; actions.interrupt(); refresh(); },
-    steps() { actions.setOverlay('steps'); },
+    disclose() { actions.setInputsOpen(!ui.inputsOpen); },
+    openInputs() { closeDrawer(); ui.options = ui.phone; actions.setInputsOpen(true); },
+    steps() { openOverlay('steps'); },
     playPause() { return get().playing ? actions.pause() : actions.play(); }
   });
-  const transport = createTransport(bar, ui);
+  const transport = createTransport(bar, { actions, ctx, panel, get, stage: { player: playerForTransport },
+    get phone() { return phone.matches; }, get options() { return ui.options; } });
+  const inspect = createInspector(inspector, peek, ui);
   const keys = shortcuts(ui);
-  let restoreFocus;
+  let restoreFocus, drawerOpener;
+
+  function closeDrawer() {
+    if (get().docked || !get().inspector.open) return false;
+    toggleDrawer();
+    return true;
+  }
+
+  function toggleDrawer(tab) {
+    const opening = !get().inspector.open;
+    const trigger = () => header.querySelector('[data-vx-action="inspector"]');
+    if (opening) {
+      drawerOpener = document.activeElement;
+      if (ui.options) { ui.options = false; refresh(); }
+      if (tab) actions.setTab(tab);
+    }
+    actions.toggleInspector();
+    if (opening) inspector.querySelector('[aria-selected="true"]')?.focus();
+    else {
+      const key = drawerOpener?.dataset.vxAction;
+      const opener = key === 'details' ? peek.firstElementChild : key === 'sheet' ? narration.firstElementChild : trigger();
+      (opener?.getClientRects().length ? opener : trigger())?.focus();
+    }
+  }
+
+  function openOverlay(name) {
+    if (ui.more) {
+      ui.more = false;
+      refresh();
+      header.querySelector('[data-vx-action="more"]').focus();
+    }
+    actions.setOverlay(name);
+  }
+
+  function startTour(fromStart) {
+    if (ui.more) { ui.more = false; refresh(); }
+    closeDrawer();
+    if (fromStart !== true && get().tour) return actions.tourExit();
+    if (!get().stops.length) return false;
+    if (fromStart !== true && get().lastTour?.stop > 1) return openOverlay('resume');
+    return actions.tourStart();
+  }
 
   function popup(content, label) {
-    actions.interrupt();
-    if (!modal.open) restoreFocus = saveFocus(stageEl.firstElementChild);
+    if (!modal.open) {
+      restoreFocus = saveFocus(stageEl.firstElementChild);
+      actions.interrupt();
+    }
     modal.setAttribute('aria-label', label);
-    modal.replaceChildren(button('close', ctx.t('data.collapse'), close, {}, icon('close')), content);
+    modal.replaceChildren(button('close', ctx.t('help.close'), close, {}, icon('close')), content);
     if (!modal.open) modal.showModal();
+    (modal.querySelector('[type="search"]') ?? modal.firstElementChild).focus();
+  }
+  function leavePopup() {
+    if (!modal.open) return;
+    if (get().overlay) actions.setOverlay(null);
+    else modal.close();
   }
   function close() {
     if (modal.open) {
-      if (get().overlay) actions.setOverlay(null);
-      else modal.close();
-    } else if (ui.more) ui.more = false;
+      leavePopup();
+      return true;
+    } else if (ui.more) {
+      ui.more = false;
+      refresh();
+      header.querySelector('[data-vx-action="more"]').focus();
+      return true;
+    }
     else if (ui.legendOpen) ui.legendOpen = false;
     else if (panel.querySelector('.vx-menu:not([hidden])')) {
       for (const menu of panel.querySelectorAll('.vx-menu')) menu.hidden = true;
     } else if (ui.options) ui.options = false;
+    else if (!ui.phone && ui.inputsOpen && panel.querySelector('.vx-input-panel')) return actions.setInputsOpen(false);
     else return false;
     refresh();
     return true;
-  }
-
-  function edit(id, raw, result) {
-    clearTimeout(draftTimers.get(id));
-    draftTimers.delete(id);
-    const flow = inputCursors(get()).some(c => c.flow);
-    actions.input({ id, raw, draft: flow });
-    if (!flow || !result.ok) return;
-    const key = get().cursorKey;
-    const pending = inputCursors(get()).find(c => c.drafts[id])?.drafts[id];
-    draftTimers.set(id, setTimeout(() => {
-      draftTimers.delete(id);
-      const draft = inputCursors(get()).find(c => c.drafts[id])?.drafts[id];
-      if (get().cursorKey === key && draft && draft === pending && !draft.error) actions.input({ id, raw: draft.raw });
-    }, 150));
   }
 
   function draw(state, old, name) {
@@ -14800,27 +16092,40 @@ function mountShell(root, store, runtime) {
     }
     if (theme) applyTheme(state.theme);
     const cursor = cursorAt(state);
-    const rebuild = viewChanged || language || theme || name === 'ui' || name === 'input' ||
+    const rebuild = viewChanged || language || theme || name === 'ui' || name === 'input' || name === 'resetInputs' ||
+      Boolean(state.tour) !== Boolean(old?.tour) || state.disclosures !== old.disclosures ||
       old.pending !== state.pending ||
       inputCursors(state).some(c => {
         const before = old.cursors.get(c.key);
         return c.resolution !== before?.resolution || c.items !== before?.items || c.inputs !== before?.inputs;
       });
     if (viewChanged) {
-      ui.inputsOpen = ['algorithm', 'simulation', 'chart'].includes(cursor?.kind);
       ui.options = false;
       ui.legendOpen = false;
       ui.more = false;
     }
     if (name === 'setLang') ui.more = false;
     if (rebuild) {
-      header.replaceChildren(topbar(state, ui), viewbar(state, ui));
+      const views = viewbar(state, ui);
+      views.append(button('inspector', ctx.t('top.inspector'), () => toggleDrawer(), {}, icon('inspector')));
+      header.replaceChildren(topbar(state, ui), views);
       panel.querySelector('.vx-strip')?.remove();
       panel.append(scenarioStrip(state, ui));
+      if (cursor?.kind !== 'algorithm') whatif.bindReset(panel);
       panel.hidden = ui.phone && !ui.options;
       hud.classList.toggle('vx-options-open', ui.phone && ui.options);
     }
-    stage.update(state, old, name);
+    inspector.hidden = !state.inspector.open;
+    canvas.inert = !state.docked && state.inspector.open;
+    root.dataset.vxGuided = String(Boolean(state.tour));
+    stage.update(state, old, name === 'showEntity' ? 'select' : name);
+    if (!viewChanged && state.docked && state.inspector.open !== old.inspector.open) stage.resize();
+    if (Boolean(state.pending) !== Boolean(old?.pending) && !viewChanged) {
+      for (const pane of stage.panes()) pane.invoke('update', new Set(['focus']));
+    }
+    if (state.selection && name === 'seekStep') {
+      for (const pane of stage.panes()) pane.invoke('reveal', state.selection.id);
+    }
     tools.replaceChildren(legend(state, ui));
     if (rebuild) {
       zoom.replaceChildren();
@@ -14831,10 +16136,37 @@ function mountShell(root, store, runtime) {
         }, {}, icon(method.toLowerCase())));
       }
     }
-    const player = stage.player();
+    const player = playerForTransport();
     transport(state, player, rebuild);
-    if (player && !state.paneKeys.length) {
-      narration.replaceChildren(caption(state, cursor, ui));
+    if (state.pending) {
+      for (const pin of bar.querySelectorAll('.vx-marker')) pin.hidden = true;
+    }
+    inspect(state, old, player);
+    if (state.tour) {
+      if (old?.tour !== state.tour || language || theme || old?.pending !== state.pending) {
+        narration.replaceChildren(tourCard(state, ui));
+        narration.scrollTop = 0;
+      }
+      for (const pane of stage.panes()) pane.caption.replaceChildren();
+    } else if (player && !state.paneKeys.length) {
+      const question = state.pending || state.feedback;
+      const line = state.pending ? h('section', { class: 'vx-caption', dataset: { vxCaption: '' } }) :
+        caption(question ? { ...state, feedback: null } : state, cursor, ui);
+      if (question) line.prepend(predictionCard(state, cursor, ui));
+      if (ui.phone) {
+        line.tabIndex = 0;
+        line.setAttribute('aria-label', ctx.t('tab.step'));
+        line.dataset.vxAction = 'sheet';
+        const activate = event => {
+          if (event.target.closest('button, a, input, select')) return;
+          if (event.type === 'keydown' && !['Enter', 'Space'].includes(event.code)) return;
+          event.preventDefault();
+          toggleDrawer('step');
+        };
+        on(line, 'click', activate);
+        on(line, 'keydown', activate);
+      }
+      narration.replaceChildren(line);
       if (cursor.pos !== (old && cursorAt(old)?.pos) && name !== 'advance') {
         const label = beatItems(cursor).map(item => ctx.tx(item.label ?? item.title ?? item.text).s).join(' · ');
         announce((cursor.pos + 1) + ' / ' + player.count + ' ' + label, { playing: !!state.playing });
@@ -14845,14 +16177,22 @@ function mountShell(root, store, runtime) {
         pane.caption.replaceChildren(caption(state, cursorAt(state, pane.key), ui));
       }
     }
-    if (state.overlay === 'steps' && player && old?.overlay !== 'steps') {
-      popup(stepsList(state, player, ui), ctx.t('play.steps'));
-    } else if (!state.overlay && old?.overlay && modal.open) modal.close();
+    if (state.overlay !== old?.overlay) {
+      switch (state.overlay) {
+        case 'steps': if (player) popup(stepsForOverlay(state, player), ctx.t('play.steps')); break;
+        case 'search': popup(search(ui), ctx.t('top.search')); break;
+        case 'help': popup(help(ui), ctx.t('help.title')); break;
+        case 'export': popup(exportMenu(ui), ctx.t('top.export')); break;
+        case 'resume': popup(resumeTour(ui), ctx.t('top.tour')); break;
+        default: if (modal.open) modal.close();
+      }
+    }
     keys.setSingle(state.keys);
     clock.sync(player, state);
   }
 
   function commit(state, old, name) {
+    if (booting) return;
     const field = { setLang: 'lang', setTheme: 'theme', setPredict: 'predict', setKeys: 'keys' }[name];
     if (field) prefs.persist(field, state[field]);
     if (state.motion !== old?.motion) {
@@ -14860,8 +16200,7 @@ function mountShell(root, store, runtime) {
       motion.setInstant(state.motion === 'instant');
     }
     if (state.cursorKey !== old?.cursorKey || name === 'applyHash' || name === 'restore') {
-      for (const timer of draftTimers.values()) clearTimeout(timer);
-      draftTimers.clear();
+      whatif.clear();
     }
     for (const cursor of inputCursors(state)) {
       if (!cursor.resolution || cursor.resolution === old?.cursors.get(cursor.key)?.resolution) continue;
@@ -14873,7 +16212,23 @@ function mountShell(root, store, runtime) {
     if (old && !draft && name !== 'restore') history(state, old, name);
   }
 
-  on(document, 'keydown', event => keys.dispatch(event));
+  on(document, 'keydown', event => {
+    if (event.isComposing || event.defaultPrevented) return;
+    if (modal.open) {
+      if (event.code === 'Escape') { event.preventDefault(); close(); }
+      if (event.code === 'Tab') {
+        const controls = [...modal.querySelectorAll('button:enabled, input:enabled, select:enabled, a[href], summary')]
+          .filter(el => el.tabIndex >= 0 && el.getClientRects().length);
+        const first = controls[0], last = controls.at(-1);
+        if (event.target === (event.shiftKey ? first : last)) {
+          event.preventDefault();
+          (event.shiftKey ? last : first).focus();
+        }
+      }
+      return;
+    }
+    keys.dispatch(event);
+  });
   on(stageEl, 'click', event => {
     const control = event.target.closest('[data-vx-action]');
     if (control && !['entity', 'view', 'scenario', 'step', 'input'].includes(control.dataset.vxAction)) {
@@ -14882,18 +16237,29 @@ function mountShell(root, store, runtime) {
   });
   on(document, 'visibilitychange', () => { if (document.hidden) actions.interrupt(); });
   on(modal, 'cancel', event => { event.preventDefault(); close(); });
-  on(modal, 'close', () => restoreFocus?.());
+  on(modal, 'close', () => {
+    if (!modal.open) { modal.replaceChildren(); restoreFocus?.(); }
+  });
   on(phone, 'change', refresh);
+  on(wide, 'change', () => actions.setDocked(wide.matches));
+  function sizeTour() {
+    const height = root.clientHeight - header.offsetHeight - peek.offsetHeight - bar.offsetHeight;
+    root.style.setProperty('--tour-height', Math.max(0, height * 0.45) + 'px');
+  }
+  const sizes = new ResizeObserver(sizeTour);
+  for (const region of [root, header, bar, peek]) sizes.observe(region);
   on(globalThis, 'resize', () => stage.resize());
+  if (!wide.matches) actions.setDocked(false);
+  booting = false;
   commit(get(), null, 'boot');
-  return { actions, stage, inspector, ctx };
+  return { actions, stage, inspector, ctx, describe: () => describeItem(get(), stage) };
 }
 
 return { mountShell };
 })();
 
 // engine/src/main.js
-const __vx_90 = (function () {
+const __vx_100 = (function () {
 const { VIEWS, SCHEMAS, TRACERS } = __vx_61;
 const { normalize } = __vx_16;
 const { validate } = __vx_63;
@@ -14903,10 +16269,10 @@ const { createMeasure } = __vx_28;
 const { createMotion } = __vx_66;
 const { createPrefs } = __vx_67;
 const { decodeHash } = __vx_71;
-const { initialState } = __vx_72;
+const { initialState } = __vx_73;
 const { publicApi } = __vx_75;
-const { mountShell } = __vx_89;
-const { documentError } = __vx_82;
+const { mountShell } = __vx_99;
+const { documentError } = __vx_81;
 
 function codeFiles(doc) {
   const files = [];

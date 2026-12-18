@@ -2,13 +2,15 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { bundle } from '../../scripts/lib/bundle.mjs';
 
-async function load({ repoRoot, fixture, outDir, newPage }, lang, theme, width, height) {
+async function load({ repoRoot, fixture, outDir, newPage }, lang, theme, width, height, customize) {
   const { code } = bundle({ rootDir: repoRoot, entry: 'tests/fixtures/graph-entry.js' });
   const styles = ['tokens', 'shell', 'components', 'views/graph'].map(name =>
     readFileSync(join(repoRoot, 'engine/styles', name + '.css'), 'utf8')).join('\n');
   const dagre = readFileSync(join(repoRoot, 'engine/vendor/dagre/dagre.min.js'), 'utf8');
-  const doc = readFileSync(fixture('graph.doc.json'), 'utf8').replaceAll('<', '\\u003c');
-  const file = join(outDir, `graph-${lang}-${theme}-${width}.html`);
+  const data = JSON.parse(readFileSync(fixture('graph.doc.json'), 'utf8'));
+  customize?.(data.views[0]);
+  const doc = JSON.stringify(data).replaceAll('<', '\\u003c');
+  const file = join(outDir, `graph-${lang}-${theme}-${width}${customize ? '-detail' : ''}.html`);
   writeFileSync(file, `<!doctype html>
 <html lang="${lang}" dir="${lang === 'ar' ? 'rtl' : 'ltr'}" data-theme="${theme}">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -102,3 +104,59 @@ function scenario(lang, theme, width, height) {
 export const tests = ['ar', 'en'].flatMap(lang => ['light', 'dark'].flatMap(theme => [
   scenario(lang, theme, 1440, 900), scenario(lang, theme, 390, 844)
 ]));
+
+for (const [width, height] of [[1440, 900], [390, 844]]) {
+  tests.push({
+    name: `graph Arabic labels and fitted groups ${width}x${height}`,
+    async run(context) {
+      const { assert } = context;
+      const page = await load(context, 'ar', 'light', width, height, view => {
+        view.nodes = [
+          { id: 'web', name: { ar: 'تطبيق المتجر', en: 'Shop app' }, sub: 'Web', kind: 'ui' },
+          'api', 'cache', { id: 'orders', name: 'Order service' }, 'db', { id: 'queue', name: 'Event queue', kind: 'queue' }
+        ];
+        view.groups = [
+          { id: 'services', label: 'الخدمات الخلفية', nodes: ['api', 'cache', 'orders'] },
+          { id: 'data', label: 'التخزين والأحداث', nodes: ['db', 'queue'] }
+        ];
+        view.edges = [
+          { from: 'web', to: 'api', label: 'HTTPS' }, { from: 'api', to: 'cache' },
+          { from: 'api', to: 'orders' }, { from: 'orders', to: 'db', kind: 'data' },
+          { from: 'orders', to: 'queue', kind: 'async' }
+        ];
+      });
+      const result = await page.evaluate(async () => {
+        await document.fonts.ready;
+        // Leave room for shell regions added after the graph mounts.
+        document.querySelector('main').style.blockSize = 'calc(100dvh - 210px)';
+        globalThis.fixture.fit();
+        const stage = document.querySelector('.vg-stage').getBoundingClientRect();
+        const top = document.querySelector('.vg-tools').getBoundingClientRect().bottom;
+        const bottom = document.querySelector('.vg-navigation').getBoundingClientRect().top;
+        const outside = [], clipped = [], names = {};
+        for (const wrap of document.querySelectorAll('.vg-object')) {
+          const box = wrap.getBoundingClientRect();
+          if (box.left < stage.left + 31 || box.right > stage.right - 31 ||
+              box.top < top + 31 || box.bottom > bottom - 31) outside.push(wrap.dataset.element);
+          const node = wrap.querySelector('[data-vx-node]');
+          if (!node) continue;
+          names[node.dataset.vxNode] = node.querySelector('.vg-name bdi[lang]').textContent;
+          for (const label of node.querySelectorAll(':is(.vg-name, .vg-sub) bdi[lang]')) {
+            const style = getComputedStyle(label);
+            if (!label.getClientRects().length || style.visibility === 'hidden') continue;
+            if (!label.clientWidth || label.scrollWidth > label.clientWidth || label.scrollHeight > label.clientHeight ||
+                style.textOverflow === 'ellipsis' || parseInt(style.webkitLineClamp, 10) > 0 ||
+                label.textContent.includes('…')) clipped.push(node.dataset.vxNode);
+          }
+        }
+        return { names, outside, clipped, findings: globalThis.fixture.check() };
+      });
+      assert.equal(result.names.web, 'تطبيق المتجر');
+      assert.deepEqual(Object.keys(result.names).sort(), ['api', 'cache', 'db', 'orders', 'queue', 'web']);
+      assert.deepEqual(result.clipped, []);
+      assert.deepEqual(result.outside, []);
+      assert.deepEqual(result.findings, []);
+      assert.deepEqual(page.errors, []);
+    }
+  });
+}

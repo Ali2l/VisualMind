@@ -9,7 +9,6 @@ import { cursorAt, inputCursors, beatItems } from '../core/cursors.js';
 import { createActions } from '../core/actions.js';
 import { createPlayback } from '../core/playback.js';
 import { liveRegion, saveFocus } from '../core/a11y.js';
-import { usageIndex } from '../shared/index.js';
 import { strings } from './strings.js';
 import { button, topbar } from './topbar.js';
 import { viewbar } from './viewbar.js';
@@ -19,6 +18,13 @@ import { caption } from './caption.js';
 import { scenarioStrip } from './scenario-strip.js';
 import { createTransport, stepsList } from './playback.js';
 import { renderCode } from './code-view.js';
+import { createInspector } from './inspector.js';
+import { describeItem } from './tab-item.js';
+import { search } from './search.js';
+import { help } from './help.js';
+import { exportMenu } from './export.js';
+import { tourCard, resumeTour, predictionCard } from './tour.js';
+import { createWhatIf } from './whatif.js';
 
 function dictionary(views) {
   const tables = { ar: Object.create(null), en: Object.create(null) };
@@ -37,7 +43,7 @@ function preserveFocus(root, render) {
   const controls = () => [...root.querySelectorAll('[data-vx-action]')].filter(el => el.dataset.vxAction === action);
   const index = action ? controls().indexOf(active) : -1;
   render();
-  if (index < 0 || active.isConnected) return;
+  if (index < 0 || active.isConnected || document.activeElement !== document.body) return;
   const replacement = controls()[index];
   replacement?.focus({ preventScroll: true });
   if (active.selectionStart != null && replacement?.setSelectionRange) {
@@ -56,11 +62,12 @@ function shortcuts(ui) {
   const keymap = {
     playPause: actions.playPause, next: actions.next, prev: actions.prev, restart: actions.restart,
     level: actions.level, prevView: () => walk(-1), nextView: () => walk(1),
-    language: ui.language, theme: ui.theme, closeOverlay: ui.close,
+    language: ui.language, theme: ui.theme, closeOverlay: ui.close, closeDrawer: ui.closeDrawer,
+    search: () => ui.openOverlay('search'), help: () => ui.openOverlay('help'),
     closeSplit: actions.closeSplit, clearSelection: () => get().selection ? actions.clearSelection() : false,
     tourExit: () => get().tour ? actions.tourExit() : false,
-    nextStop: () => actions.tourGo(get().tour.stop + 1), prevStop: () => actions.tourGo(get().tour.stop - 1),
-    tour: () => get().tour ? actions.tourExit() : actions.tourStart()
+    nextStop: actions.tourNext, prevStop: () => actions.tourGo(get().tour.stop - 1),
+    tour: ui.startTour
   };
   for (const name of ['fit', 'zoomIn', 'zoomOut']) keymap[name] = () => {
     if (!ui.stage.supports(name)) return false;
@@ -70,16 +77,36 @@ function shortcuts(ui) {
   return createKeys(keymap, { single: get().keys, guided: () => Boolean(get().tour) });
 }
 
+// View instances read these live values when drawing selection, sequence
+// masks and playback effects. The registry itself is shared with figures.
+function shellViews(views, get, ctx, errors) {
+  const result = Object.create(null);
+  for (const [type, entry] of Object.entries(views)) {
+    result[type] = { ...entry, view: { create(host) {
+      return entry.view.create({ ...host, fmt: ctx.fmt, errors,
+        actions: { ...host.actions, openView: ctx.actions.openView, showTerm: ctx.actions.showTerm,
+          openSource: ctx.actions.openSource, seekStep: ctx.actions.seekStep },
+        get speed() { return get().speed; },
+        get selection() { return get().selection; },
+        get pendingPrediction() { return Boolean(get().pending); }
+      });
+    } } };
+  }
+  return result;
+}
+
 /** @param {HTMLElement} root @param {object} store @param {object} runtime */
 export function mountShell(root, store, runtime) {
   const { get } = store;
   const { doc } = get();
   const { prefs, errors, motion } = runtime;
   const phone = matchMedia('(width < 700px)');
+  const wide = matchMedia('(width >= 1100px)');
   const header = h('div', { class: 'vx-header' });
   const work = h('main', { class: 'vx-work' });
   const stageEl = h('div', { class: 'vx-stage' });
   const inspector = h('aside', { class: 'vx-inspector', hidden: true });
+  const peek = h('div', { class: 'vx-peek', hidden: true });
   const panel = h('div', { class: 'vx-strip-panel' });
   const tools = h('div');
   const zoom = h('div', { class: 'vx-zoom' });
@@ -93,25 +120,22 @@ export function mountShell(root, store, runtime) {
   work.append(canvas, inspector);
   root.className = 'vx-shell';
   root.dataset.vxSide = get().lang === 'ar' ? 'left' : 'right';
-  root.replaceChildren(header, work, narration, bar, live, modal);
+  root.replaceChildren(header, work, peek, narration, bar, live, modal);
   const clock = createPlayback(key => actions.advance(key));
-  const draftTimers = new Map();
   const history = createHistory(store, hash => actions.applyHash(hash));
   const actions = createActions(store, commit);
+  let booting = true;
+  const whatif = createWhatIf(get, actions);
   const ctx = {
     doc, externalLinks: doc.rendered.externalLinks !== false, checks: prefs.checks,
     get lang() { return get().lang; }, get dir() { return get().lang === 'ar' ? 'rtl' : 'ltr'; },
     ...createI18n({ strings: dictionary(runtime.views), getLang: () => get().lang }),
     mountFigure: (el, id) => stage.mountFigure(el, id),
     actions: {
-      openView: actions.go,
-      select(sel) {
-        const views = usageIndex(doc).get(sel.id)?.views ?? [];
-        if (views.length && !views.includes(get().viewId)) actions.go(views[0]);
-        actions.select({ sel, origin: 'auto' });
-      },
-      pickScenario: (flow, scenario) => actions.seekStep({ flow, scenario }),
-      seekStep: (flow, scenario, step) => actions.seekStep({ flow, scenario, step }),
+      openView(id) { leavePopup(); closeDrawer(); actions.go(id); },
+      select(sel) { leavePopup(); actions.showEntity({ id: sel.id, origin: 'auto' }); },
+      pickScenario: (flow, scenario) => ctx.actions.seekStep(flow, scenario),
+      seekStep(flow, scenario, step) { leavePopup(); closeDrawer(); actions.seekStep({ flow, scenario, step }); },
       openSource: ref => popup(renderCode({ ref }, ctx), ctx.t('item.code')),
       showTerm(id) {
         const term = doc.glossary?.find(g => (g.id ?? g.term) === id);
@@ -120,11 +144,35 @@ export function mountShell(root, store, runtime) {
       }
     }
   };
-  const stage = createStage(stageEl, store, { ...runtime, actions, ctx });
+  const stage = createStage(stageEl, store, { ...runtime, actions, ctx,
+    views: shellViews(runtime.views, get, ctx, errors) });
+  function playerForTransport() {
+    const player = stage.player();
+    if (!player || !get().pending) return player;
+    return { ...player, marks: player.marks.map((mark, i) =>
+      i > player.pos ? { label: '', outcome: 'neutral' } : mark) };
+  }
+  function stepsForOverlay(state, player) {
+    // Conditional omissions after the playhead would reveal future conditions.
+    if (!state.pending) return stepsList(state, player, ui);
+    const cursors = new Map(state.cursors);
+    for (const key of state.paneKeys.length ? state.paneKeys : [state.cursorKey]) {
+      const cursor = cursors.get(key);
+      const r = cursor.resolution;
+      if (!r?.off.length) continue;
+      const off = r.off.filter(step => (r.beatOf[step.after] ?? -1) < player.pos);
+      cursors.set(key, { ...cursor, resolution: { ...r, off } });
+    }
+    return stepsList({ ...state, cursors }, player, ui);
+  }
   const ui = {
-    actions, get, ctx, stage, panel, edit, close,
+    actions, get, ctx, stage, header, panel, whatif, edit: whatif.edit, close,
+    startTour, openOverlay, closeDrawer, toggleDrawer,
     get phone() { return phone.matches; },
-    more: false, options: false, legendOpen: false, inputsOpen: false,
+    more: false, options: false, legendOpen: false,
+    get inputsOpen() {
+      return get().disclosures[get().viewId] ?? ['algorithm', 'simulation', 'chart'].includes(cursorAt(get())?.kind);
+    },
     theme: () => actions.setTheme(themes[(themes.indexOf(get().theme) + 1) % themes.length]),
     language: () => actions.setLang(get().lang === 'ar' ? 'en' : 'ar')
   };
@@ -133,51 +181,93 @@ export function mountShell(root, store, runtime) {
   }
   Object.assign(actions, {
     more() { ui.more = !ui.more; actions.interrupt(); refresh(); },
-    options() { ui.options = !ui.options; refresh(); },
+    options() { closeDrawer(); ui.options = !ui.options; refresh(); },
     legend() { ui.legendOpen = !ui.legendOpen; actions.interrupt(); refresh(); },
-    disclose() { ui.inputsOpen = !ui.inputsOpen; actions.interrupt(); refresh(); },
-    openInputs() { ui.inputsOpen = true; ui.options = true; actions.interrupt(); refresh(); },
-    steps() { actions.setOverlay('steps'); },
+    disclose() { actions.setInputsOpen(!ui.inputsOpen); },
+    openInputs() { closeDrawer(); ui.options = ui.phone; actions.setInputsOpen(true); },
+    steps() { openOverlay('steps'); },
     playPause() { return get().playing ? actions.pause() : actions.play(); }
   });
-  const transport = createTransport(bar, ui);
+  const transport = createTransport(bar, { actions, ctx, panel, get, stage: { player: playerForTransport },
+    get phone() { return phone.matches; }, get options() { return ui.options; } });
+  const inspect = createInspector(inspector, peek, ui);
   const keys = shortcuts(ui);
-  let restoreFocus;
+  let restoreFocus, drawerOpener;
+
+  function closeDrawer() {
+    if (get().docked || !get().inspector.open) return false;
+    toggleDrawer();
+    return true;
+  }
+
+  function toggleDrawer(tab) {
+    const opening = !get().inspector.open;
+    const trigger = () => header.querySelector('[data-vx-action="inspector"]');
+    if (opening) {
+      drawerOpener = document.activeElement;
+      if (ui.options) { ui.options = false; refresh(); }
+      if (tab) actions.setTab(tab);
+    }
+    actions.toggleInspector();
+    if (opening) inspector.querySelector('[aria-selected="true"]')?.focus();
+    else {
+      const key = drawerOpener?.dataset.vxAction;
+      const opener = key === 'details' ? peek.firstElementChild : key === 'sheet' ? narration.firstElementChild : trigger();
+      (opener?.getClientRects().length ? opener : trigger())?.focus();
+    }
+  }
+
+  function openOverlay(name) {
+    if (ui.more) {
+      ui.more = false;
+      refresh();
+      header.querySelector('[data-vx-action="more"]').focus();
+    }
+    actions.setOverlay(name);
+  }
+
+  function startTour(fromStart) {
+    if (ui.more) { ui.more = false; refresh(); }
+    closeDrawer();
+    if (fromStart !== true && get().tour) return actions.tourExit();
+    if (!get().stops.length) return false;
+    if (fromStart !== true && get().lastTour?.stop > 1) return openOverlay('resume');
+    return actions.tourStart();
+  }
 
   function popup(content, label) {
-    actions.interrupt();
-    if (!modal.open) restoreFocus = saveFocus(stageEl.firstElementChild);
+    if (!modal.open) {
+      restoreFocus = saveFocus(stageEl.firstElementChild);
+      actions.interrupt();
+    }
     modal.setAttribute('aria-label', label);
-    modal.replaceChildren(button('close', ctx.t('data.collapse'), close, {}, icon('close')), content);
+    modal.replaceChildren(button('close', ctx.t('help.close'), close, {}, icon('close')), content);
     if (!modal.open) modal.showModal();
+    (modal.querySelector('[type="search"]') ?? modal.firstElementChild).focus();
+  }
+  function leavePopup() {
+    if (!modal.open) return;
+    if (get().overlay) actions.setOverlay(null);
+    else modal.close();
   }
   function close() {
     if (modal.open) {
-      if (get().overlay) actions.setOverlay(null);
-      else modal.close();
-    } else if (ui.more) ui.more = false;
+      leavePopup();
+      return true;
+    } else if (ui.more) {
+      ui.more = false;
+      refresh();
+      header.querySelector('[data-vx-action="more"]').focus();
+      return true;
+    }
     else if (ui.legendOpen) ui.legendOpen = false;
     else if (panel.querySelector('.vx-menu:not([hidden])')) {
       for (const menu of panel.querySelectorAll('.vx-menu')) menu.hidden = true;
     } else if (ui.options) ui.options = false;
+    else if (!ui.phone && ui.inputsOpen && panel.querySelector('.vx-input-panel')) return actions.setInputsOpen(false);
     else return false;
     refresh();
     return true;
-  }
-
-  function edit(id, raw, result) {
-    clearTimeout(draftTimers.get(id));
-    draftTimers.delete(id);
-    const flow = inputCursors(get()).some(c => c.flow);
-    actions.input({ id, raw, draft: flow });
-    if (!flow || !result.ok) return;
-    const key = get().cursorKey;
-    const pending = inputCursors(get()).find(c => c.drafts[id])?.drafts[id];
-    draftTimers.set(id, setTimeout(() => {
-      draftTimers.delete(id);
-      const draft = inputCursors(get()).find(c => c.drafts[id])?.drafts[id];
-      if (get().cursorKey === key && draft && draft === pending && !draft.error) actions.input({ id, raw: draft.raw });
-    }, 150));
   }
 
   function draw(state, old, name) {
@@ -191,27 +281,40 @@ export function mountShell(root, store, runtime) {
     }
     if (theme) applyTheme(state.theme);
     const cursor = cursorAt(state);
-    const rebuild = viewChanged || language || theme || name === 'ui' || name === 'input' ||
+    const rebuild = viewChanged || language || theme || name === 'ui' || name === 'input' || name === 'resetInputs' ||
+      Boolean(state.tour) !== Boolean(old?.tour) || state.disclosures !== old.disclosures ||
       old.pending !== state.pending ||
       inputCursors(state).some(c => {
         const before = old.cursors.get(c.key);
         return c.resolution !== before?.resolution || c.items !== before?.items || c.inputs !== before?.inputs;
       });
     if (viewChanged) {
-      ui.inputsOpen = ['algorithm', 'simulation', 'chart'].includes(cursor?.kind);
       ui.options = false;
       ui.legendOpen = false;
       ui.more = false;
     }
     if (name === 'setLang') ui.more = false;
     if (rebuild) {
-      header.replaceChildren(topbar(state, ui), viewbar(state, ui));
+      const views = viewbar(state, ui);
+      views.append(button('inspector', ctx.t('top.inspector'), () => toggleDrawer(), {}, icon('inspector')));
+      header.replaceChildren(topbar(state, ui), views);
       panel.querySelector('.vx-strip')?.remove();
       panel.append(scenarioStrip(state, ui));
+      if (cursor?.kind !== 'algorithm') whatif.bindReset(panel);
       panel.hidden = ui.phone && !ui.options;
       hud.classList.toggle('vx-options-open', ui.phone && ui.options);
     }
-    stage.update(state, old, name);
+    inspector.hidden = !state.inspector.open;
+    canvas.inert = !state.docked && state.inspector.open;
+    root.dataset.vxGuided = String(Boolean(state.tour));
+    stage.update(state, old, name === 'showEntity' ? 'select' : name);
+    if (!viewChanged && state.docked && state.inspector.open !== old.inspector.open) stage.resize();
+    if (Boolean(state.pending) !== Boolean(old?.pending) && !viewChanged) {
+      for (const pane of stage.panes()) pane.invoke('update', new Set(['focus']));
+    }
+    if (state.selection && name === 'seekStep') {
+      for (const pane of stage.panes()) pane.invoke('reveal', state.selection.id);
+    }
     tools.replaceChildren(legend(state, ui));
     if (rebuild) {
       zoom.replaceChildren();
@@ -222,10 +325,37 @@ export function mountShell(root, store, runtime) {
         }, {}, icon(method.toLowerCase())));
       }
     }
-    const player = stage.player();
+    const player = playerForTransport();
     transport(state, player, rebuild);
-    if (player && !state.paneKeys.length) {
-      narration.replaceChildren(caption(state, cursor, ui));
+    if (state.pending) {
+      for (const pin of bar.querySelectorAll('.vx-marker')) pin.hidden = true;
+    }
+    inspect(state, old, player);
+    if (state.tour) {
+      if (old?.tour !== state.tour || language || theme || old?.pending !== state.pending) {
+        narration.replaceChildren(tourCard(state, ui));
+        narration.scrollTop = 0;
+      }
+      for (const pane of stage.panes()) pane.caption.replaceChildren();
+    } else if (player && !state.paneKeys.length) {
+      const question = state.pending || state.feedback;
+      const line = state.pending ? h('section', { class: 'vx-caption', dataset: { vxCaption: '' } }) :
+        caption(question ? { ...state, feedback: null } : state, cursor, ui);
+      if (question) line.prepend(predictionCard(state, cursor, ui));
+      if (ui.phone) {
+        line.tabIndex = 0;
+        line.setAttribute('aria-label', ctx.t('tab.step'));
+        line.dataset.vxAction = 'sheet';
+        const activate = event => {
+          if (event.target.closest('button, a, input, select')) return;
+          if (event.type === 'keydown' && !['Enter', 'Space'].includes(event.code)) return;
+          event.preventDefault();
+          toggleDrawer('step');
+        };
+        on(line, 'click', activate);
+        on(line, 'keydown', activate);
+      }
+      narration.replaceChildren(line);
       if (cursor.pos !== (old && cursorAt(old)?.pos) && name !== 'advance') {
         const label = beatItems(cursor).map(item => ctx.tx(item.label ?? item.title ?? item.text).s).join(' · ');
         announce((cursor.pos + 1) + ' / ' + player.count + ' ' + label, { playing: !!state.playing });
@@ -236,14 +366,22 @@ export function mountShell(root, store, runtime) {
         pane.caption.replaceChildren(caption(state, cursorAt(state, pane.key), ui));
       }
     }
-    if (state.overlay === 'steps' && player && old?.overlay !== 'steps') {
-      popup(stepsList(state, player, ui), ctx.t('play.steps'));
-    } else if (!state.overlay && old?.overlay && modal.open) modal.close();
+    if (state.overlay !== old?.overlay) {
+      switch (state.overlay) {
+        case 'steps': if (player) popup(stepsForOverlay(state, player), ctx.t('play.steps')); break;
+        case 'search': popup(search(ui), ctx.t('top.search')); break;
+        case 'help': popup(help(ui), ctx.t('help.title')); break;
+        case 'export': popup(exportMenu(ui), ctx.t('top.export')); break;
+        case 'resume': popup(resumeTour(ui), ctx.t('top.tour')); break;
+        default: if (modal.open) modal.close();
+      }
+    }
     keys.setSingle(state.keys);
     clock.sync(player, state);
   }
 
   function commit(state, old, name) {
+    if (booting) return;
     const field = { setLang: 'lang', setTheme: 'theme', setPredict: 'predict', setKeys: 'keys' }[name];
     if (field) prefs.persist(field, state[field]);
     if (state.motion !== old?.motion) {
@@ -251,8 +389,7 @@ export function mountShell(root, store, runtime) {
       motion.setInstant(state.motion === 'instant');
     }
     if (state.cursorKey !== old?.cursorKey || name === 'applyHash' || name === 'restore') {
-      for (const timer of draftTimers.values()) clearTimeout(timer);
-      draftTimers.clear();
+      whatif.clear();
     }
     for (const cursor of inputCursors(state)) {
       if (!cursor.resolution || cursor.resolution === old?.cursors.get(cursor.key)?.resolution) continue;
@@ -264,7 +401,23 @@ export function mountShell(root, store, runtime) {
     if (old && !draft && name !== 'restore') history(state, old, name);
   }
 
-  on(document, 'keydown', event => keys.dispatch(event));
+  on(document, 'keydown', event => {
+    if (event.isComposing || event.defaultPrevented) return;
+    if (modal.open) {
+      if (event.code === 'Escape') { event.preventDefault(); close(); }
+      if (event.code === 'Tab') {
+        const controls = [...modal.querySelectorAll('button:enabled, input:enabled, select:enabled, a[href], summary')]
+          .filter(el => el.tabIndex >= 0 && el.getClientRects().length);
+        const first = controls[0], last = controls.at(-1);
+        if (event.target === (event.shiftKey ? first : last)) {
+          event.preventDefault();
+          (event.shiftKey ? last : first).focus();
+        }
+      }
+      return;
+    }
+    keys.dispatch(event);
+  });
   on(stageEl, 'click', event => {
     const control = event.target.closest('[data-vx-action]');
     if (control && !['entity', 'view', 'scenario', 'step', 'input'].includes(control.dataset.vxAction)) {
@@ -273,9 +426,20 @@ export function mountShell(root, store, runtime) {
   });
   on(document, 'visibilitychange', () => { if (document.hidden) actions.interrupt(); });
   on(modal, 'cancel', event => { event.preventDefault(); close(); });
-  on(modal, 'close', () => restoreFocus?.());
+  on(modal, 'close', () => {
+    if (!modal.open) { modal.replaceChildren(); restoreFocus?.(); }
+  });
   on(phone, 'change', refresh);
+  on(wide, 'change', () => actions.setDocked(wide.matches));
+  function sizeTour() {
+    const height = root.clientHeight - header.offsetHeight - peek.offsetHeight - bar.offsetHeight;
+    root.style.setProperty('--tour-height', Math.max(0, height * 0.45) + 'px');
+  }
+  const sizes = new ResizeObserver(sizeTour);
+  for (const region of [root, header, bar, peek]) sizes.observe(region);
   on(globalThis, 'resize', () => stage.resize());
+  if (!wide.matches) actions.setDocked(false);
+  booting = false;
   commit(get(), null, 'boot');
-  return { actions, stage, inspector, ctx };
+  return { actions, stage, inspector, ctx, describe: () => describeItem(get(), stage) };
 }

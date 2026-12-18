@@ -1,0 +1,21 @@
+{
+  "vx": 1,
+  "meta": {
+    "title": { "ar": "وين ينحفظ الحجز؟", "en": "Where is a booking saved?" },
+    "basis": "illustrative", "modes": ["architecture"]
+  },
+  "entities": {
+    "app": { "name": { "ar": "تطبيق الحجز", "en": "Booking app" }, "kind": "client" },
+    "api": { "name": "Booking API", "kind": "service" },
+    "db": { "name": { "ar": "سجل الحجوزات", "en": "Booking ledger" }, "kind": "store" }
+  },
+  "views": [{
+    "id": "system", "type": "graph",
+    "title": { "ar": "من التطبيق للسجل", "en": "From app to ledger" },
+    "nodes": ["app", "api", "db"],
+    "edges": [
+      { "from": "app", "to": "api", "label": { "ar": "يطلب مقعد", "en": "Requests a seat" } },
+      { "from": "api", "to": "db", "kind": "data", "label": { "ar": "يحفظ الحجز", "en": "Saves booking" } }
+    ]
+  }]
+}
