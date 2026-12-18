@@ -238,8 +238,158 @@ function icon(name) {
 return { setDomReporter, on, h, svg, clear, mml, icon };
 })();
 
-// engine/src/shared/caps.js
+// engine/src/core/keys.js
 const __vx_1 = (function () {
+const shortcuts = new Map([
+  ['Space', 'playPause'], ['ArrowRight', 'next'], ['ArrowLeft', 'prev'],
+  ['KeyR', 'restart'], ['KeyF', 'fit'], ['Equal', 'zoomIn'], ['NumpadAdd', 'zoomIn'],
+  ['Minus', 'zoomOut'], ['NumpadSubtract', 'zoomOut'],
+  ['BracketLeft', 'prevView'], ['BracketRight', 'nextView'], ['Slash', 'search'],
+  ['KeyG', 'tour'], ['KeyL', 'language'], ['KeyT', 'theme'],
+  ['Enter', 'nextStop'], ['NumpadEnter', 'nextStop'], ['PageDown', 'nextStop'],
+  ['PageUp', 'prevStop'], ['Escape', 'escape']
+]);
+const shifted = new Map([
+  ['Equal', 'zoomIn'], ['NumpadAdd', 'zoomIn'], ['Slash', 'help'],
+  ['Enter', 'prevStop'], ['NumpadEnter', 'prevStop']
+]);
+const always = new Set(['Space', 'ArrowRight', 'ArrowLeft', 'Escape']);
+const controlKeys = new Set(['Space', 'Enter', 'NumpadEnter', 'ArrowRight', 'ArrowLeft']);
+const controls = 'button, a[href], summary, [role="tab"], [role="slider"], [role="menuitem"], [role="option"], [role="switch"]';
+
+function shortcut(event, single) {
+  const { code, key, target, ctrlKey, metaKey, shiftKey } = event;
+  if (event.defaultPrevented || event.isComposing || event.altKey) return;
+  if (target?.isContentEditable || /^(input|textarea|select)$/i.test(target?.tagName)) return;
+  if (ctrlKey || metaKey) {
+    if (code === 'KeyK' && !shiftKey && !(ctrlKey && metaKey)) return 'search';
+    return;
+  }
+  if (!single && !always.has(code)) return;
+  if (controlKeys.has(code) && target?.closest?.(controls)) return;
+  if (single && (key === '?' || key === '؟')) return 'help';
+  if (shiftKey) return shifted.get(code);
+  if (/^Digit[1-5]$/.test(code)) return 'level';
+  return shortcuts.get(code);
+}
+
+/**
+ * Handlers dispatch actions. Return false to leave the key to the browser.
+ * Tab and native control activation always stay with the focused element.
+ * @param {Record<string, Function>} actions
+ * @param {{single?: boolean, guided?: () => boolean}} [options]
+ */
+function createKeys(actions, { single = true, guided = () => false } = {}) {
+  function dispatch(event) {
+    const action = shortcut(event, single);
+    if (!action) return false;
+    if ((action === 'nextStop' || action === 'prevStop') && !guided()) return false;
+    if (action === 'escape') {
+      // Each layer returns false when there is nothing to close.
+      for (const name of ['closeOverlay', 'closeDrawer', 'closeSplit', 'clearSelection', 'tourExit']) {
+        if (actions[name] && actions[name]() !== false) {
+          event.preventDefault();
+          return true;
+        }
+      }
+    }
+    const handler = actions[action];
+    if (!handler) return false;
+    const handled = action === 'level' ? handler(Number(event.code.at(-1))) : handler();
+    if (handled === false) return false;
+    event.preventDefault();
+    return true;
+  }
+
+  return { dispatch, setSingle(value) { single = value; } };
+}
+
+return { createKeys };
+})();
+
+// engine/src/core/a11y.js
+const __vx_2 = (function () {
+const { on } = __vx_0;
+
+/**
+ * Use a dedicated text node in the caption strip for announcements.
+ * @param {HTMLElement} el
+ */
+function liveRegion(el) {
+  el.setAttribute('role', 'status');
+  el.setAttribute('aria-live', 'polite');
+  el.setAttribute('aria-atomic', 'true');
+  return function announce(text, { playing = false, manual = false } = {}) {
+    if (!playing || manual) el.textContent = text;
+  };
+}
+
+/** @param {HTMLElement} [fallback] @returns {() => void} */
+function saveFocus(fallback) {
+  const previous = document.activeElement;
+  return () => {
+    const target = previous?.isConnected && previous !== document.body ? previous : fallback;
+    target?.focus({ preventScroll: true });
+  };
+}
+
+/**
+ * Supply the controls in reading order. Stage nodes use native Tab order.
+ * @param {HTMLElement[]} items
+ * @param {number} [initial]
+ * @returns {() => void} Remove listeners and restore the original tab stops.
+ */
+function rovingTabindex(items, initial = 0) {
+  const original = items.map(el => el.getAttribute('tabindex'));
+  const enabled = el => !el.hidden && !el.disabled && el.getAttribute('aria-disabled') !== 'true';
+
+  function activate(item) {
+    for (const el of items) el.tabIndex = el === item ? 0 : -1;
+  }
+  activate(items[initial] && enabled(items[initial]) ? items[initial] : items.find(enabled));
+
+  function move(event) {
+    if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey ||
+        event.metaKey || event.shiftKey) return;
+    const active = event.currentTarget;
+    const choices = items.filter(enabled);
+    if (!choices.length) return;
+    let index = choices.indexOf(active);
+    switch (event.code) {
+      case 'Home': index = 0; break;
+      case 'End': index = choices.length - 1; break;
+      case 'ArrowUp': index--; break;
+      case 'ArrowDown': index++; break;
+      case 'ArrowLeft':
+      case 'ArrowRight': {
+        const rtl = getComputedStyle(active).direction === 'rtl';
+        index += (event.code === 'ArrowLeft') === rtl ? 1 : -1;
+        break;
+      }
+      default: return;
+    }
+    event.preventDefault();
+    choices[(index + choices.length) % choices.length].focus();
+  }
+
+  const remove = items.flatMap(el => [
+    on(el, 'focus', () => activate(el)),
+    on(el, 'keydown', move)
+  ]);
+  return () => {
+    for (const off of remove) off();
+    items.forEach((el, i) => {
+      if (original[i] === null) el.removeAttribute('tabindex');
+      else el.setAttribute('tabindex', original[i]);
+    });
+  };
+}
+
+return { liveRegion, saveFocus, rovingTabindex };
+})();
+
+// engine/src/shared/caps.js
+const __vx_3 = (function () {
 // Identifiers, prose and links
 const MAX_ID = 64;
 const MAX_SCENARIO_ID = 48;
@@ -407,8 +557,8 @@ return { MAX_ID, MAX_SCENARIO_ID, MAX_VIEW_ID, FIRST_ORDINAL, MAX_VARIABLE, MIN_
 })();
 
 // engine/src/shared/ids.js
-const __vx_2 = (function () {
-const { MAX_ID, MAX_SCENARIO_ID, FIRST_ORDINAL } = __vx_1;
+const __vx_4 = (function () {
+const { MAX_ID, MAX_SCENARIO_ID, FIRST_ORDINAL } = __vx_3;
 
 const ID_RE = new RegExp(`^[A-Za-z][A-Za-z0-9_.-]{0,${MAX_ID - 1}}$`);
 const reserved = new Set(['constructor', 'prototype', 'toString', 'valueOf', 'hasOwnProperty']);
@@ -476,9 +626,9 @@ return { ID_RE, isId, slug, stepId, edgeKey, parseEdgeKey, formatSel, parseSel }
 })();
 
 // engine/src/shared/refs.js
-const __vx_3 = (function () {
-const { FIRST_LINE, DEFAULT_SOURCE_LINES } = __vx_1;
-const { isId } = __vx_2;
+const __vx_5 = (function () {
+const { FIRST_LINE, DEFAULT_SOURCE_LINES } = __vx_3;
+const { isId } = __vx_4;
 
 function range(lines) {
   if (typeof lines === 'number') lines = [lines, lines];
@@ -528,10 +678,10 @@ return { parseRef, refLines };
 })();
 
 // engine/src/shared/text.js
-const __vx_4 = (function () {
-const { MAX_LINK, MAX_QUERY_FRAGMENT, MAX_SCENARIO_ID, MAX_VIEW_ID } = __vx_1;
-const { isId } = __vx_2;
-const { parseRef } = __vx_3;
+const __vx_6 = (function () {
+const { MAX_LINK, MAX_QUERY_FRAGMENT, MAX_SCENARIO_ID, MAX_VIEW_ID } = __vx_3;
+const { isId } = __vx_4;
+const { parseRef } = __vx_5;
 
 function own(value, key) {
   return value != null && Object.hasOwn(value, key) ? value[key] : undefined;
@@ -663,9 +813,77 @@ function parseRich(str) {
 return { dirOf, pickText, langsOf, classifyLink, parseRich };
 })();
 
+// engine/src/core/playback.js
+const __vx_7 = (function () {
+const { parseRich, pickText } = __vx_6;
+
+const speeds = [0.5, 1, 1.5, 2, 4];
+
+function length(tokens) {
+  let count = 0;
+  for (const token of tokens) {
+    if (token.text) count += [...token.text].length;
+    if (token.children) count += length(token.children);
+    if (token.items) for (const row of token.items) count += length(row);
+  }
+  return count;
+}
+
+/** Position duration in milliseconds. Steps already contain evaluated text.
+ * @param {object[]} steps @param {string} lang @param {number} [speed] @param {string} [kind] */
+function beatDuration(steps, lang, speed = 1, kind = 'flow') {
+  if (kind === 'algorithm') return 450 / speed;
+  const sync = steps.filter(step => !step.async);
+  const durations = (sync.length ? sync : steps).map(step => step.dur ?? 1);
+  const travel = kind === 'flow' ? Math.min(4, Math.max(0.5, ...durations)) : 1;
+  let count = 0;
+  for (const step of steps) {
+    for (const field of [step.label ?? step.title, step.text, kind === 'data' && step.op]) {
+      if (field) count += length(parseRich(pickText(field, lang).s));
+    }
+  }
+  return (900 * travel + Math.min(12000, Math.max(1200, 60 * count))) / speed;
+}
+
+/** One timer for the active player. Remaining time is measured at speed one,
+ * independently of decorative animation and reduced motion.
+ * @param {Function} advance */
+function createPlayback(advance) {
+  let timer, started, remaining, speed, key, pos;
+
+  function stop() {
+    clearTimeout(timer);
+    timer = undefined;
+  }
+
+  function sync(player, state) {
+    if (!state.playing || player?.key !== state.playing) return stop();
+    const now = performance.now();
+    if (timer !== undefined && key === player.key && pos === player.pos) {
+      if (speed === state.speed) return;
+      remaining = Math.max(0, remaining - (now - started) * speed);
+    } else {
+      key = player.key;
+      pos = player.pos;
+      remaining = pos < 0 || state.tour?.playInto ? 0 : player.ms(pos);
+    }
+    stop();
+    started = now;
+    speed = state.speed;
+    timer = setTimeout(() => {
+      timer = undefined;
+      advance(key);
+    }, remaining / speed);
+  }
+  return { sync, stop };
+}
+
+return { speeds, beatDuration, createPlayback };
+})();
+
 // engine/src/shared/expr.js
-const __vx_5 = (function () {
-const { MAX_EXPR, MAX_EXPR_DEPTH, MAX_MATCH_INPUT, MAX_PATTERN, MAX_VISITS, MAX_STRING_RESULT, MIN_DIGITS, MAX_DIGITS, MAX_JSON_DEPTH } = __vx_1;
+const __vx_8 = (function () {
+const { MAX_EXPR, MAX_EXPR_DEPTH, MAX_MATCH_INPUT, MAX_PATTERN, MAX_VISITS, MAX_STRING_RESULT, MIN_DIGITS, MAX_DIGITS, MAX_JSON_DEPTH } = __vx_3;
 
 const forbidden = new Set(['__proto__', 'constructor', 'prototype']);
 const constants = new Map([
@@ -1176,13 +1394,13 @@ return { parseExpr, namesOf, evalExpr, renderTemplates };
 })();
 
 // engine/src/core/rich.js
-const __vx_6 = (function () {
+const __vx_9 = (function () {
 const { h, icon } = __vx_0;
-const { classifyLink, dirOf, parseRich, pickText } = __vx_4;
-const { parseRef, refLines } = __vx_3;
-const { renderTemplates } = __vx_5;
-const { stepId } = __vx_2;
-const { MAX_STEPS } = __vx_1;
+const { classifyLink, dirOf, parseRich, pickText } = __vx_6;
+const { parseRef, refLines } = __vx_5;
+const { renderTemplates } = __vx_8;
+const { stepId } = __vx_4;
+const { MAX_STEPS } = __vx_3;
 
 /** @typedef {import('../ui/blocks.js').ComponentContext} ComponentContext */
 
@@ -1482,8 +1700,4307 @@ function renderRich(text, ctx, scope) {
 return { plainText, visibleText, dataText, sentence, renderLabel, renderLink, renderRich };
 })();
 
+// engine/src/shared/langmap.js
+const __vx_10 = (function () {
+// Keys include the leading dot. An absent extension defaults to "text".
+// A null grammar means plain text, as does an unknown language.
+const LANG_BY_EXT = new Map();
+const GRAMMAR_BY_LANG = new Map();
+
+function language(lang, extensions, aliases = [], grammar = lang) {
+  for (const ext of extensions) LANG_BY_EXT.set('.' + ext, lang);
+  GRAMMAR_BY_LANG.set(lang, grammar);
+  for (const alias of aliases) GRAMMAR_BY_LANG.set(alias, grammar);
+}
+
+language('markup', ['html', 'htm', 'xml', 'svg'], ['html', 'xml', 'svg']);
+language('css', ['css']);
+language('javascript', ['js', 'mjs', 'cjs', 'jsx'], ['js', 'jsx', 'mjs', 'cjs']);
+language('typescript', ['ts', 'tsx', 'mts', 'cts'], ['ts', 'tsx']);
+language('python', ['py'], ['py']);
+language('bash', ['sh', 'bash', 'zsh'], ['sh', 'shell', 'zsh']);
+language('json', ['json']);
+language('sql', ['sql']);
+language('go', ['go']);
+language('rust', ['rs'], ['rs']);
+language('java', ['java']);
+language('c', ['c', 'h']);
+language('cpp', ['cpp', 'cc', 'cxx', 'hpp', 'hh'], ['c++']);
+language('yaml', ['yaml', 'yml'], ['yml']);
+language('markdown', ['md'], ['md']);
+language('diff', ['diff', 'patch'], ['patch']);
+language('dart', ['dart'], [], 'clike');
+language('kotlin', ['kt', 'kts'], ['kt'], 'clike');
+language('swift', ['swift'], [], 'clike');
+language('csharp', ['cs'], ['cs', 'c#'], 'clike');
+language('php', ['php'], [], 'clike');
+language('ruby', ['rb'], ['rb'], 'clike');
+language('clike', []);
+language('pseudo', []);
+language('text', ['txt'], ['plain', 'txt'], null);
+
+return { LANG_BY_EXT, GRAMMAR_BY_LANG };
+})();
+
+// engine/src/ui/code-view.js
+const __vx_11 = (function () {
+const { h, icon } = __vx_0;
+const { dataText, renderLabel, renderLink, sentence, visibleText } = __vx_9;
+const { GRAMMAR_BY_LANG, LANG_BY_EXT } = __vx_10;
+const { MAX_SOURCE_LINE } = __vx_3;
+const { parseRef, refLines } = __vx_5;
+
+/** @typedef {import('./blocks.js').ComponentContext} ComponentContext */
+
+const pseudo = {
+  comment: /(?:\/\/|#).*/,
+  string: /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/,
+  keyword: /\b(?:if|then|else|elif|end|for|each|in|to|downto|step|while|do|repeat|until|return|function|procedure|algorithm|input|output|let|set|swap|and|or|not|break|continue)\b/i,
+  boolean: /\b(?:true|false|null|nil|none)\b/i,
+  number: /\b\d+(?:\.\d+)?\b/,
+  function: /\b[A-Za-z_]\w*(?=\s*\()/,
+  operator: /<-|:=|==|!=|<=|>=|[-+*\/%=<>]/,
+  punctuation: /[()[\]{},;:.]/
+};
+
+const classes = new Map();
+for (const group of [
+  'comment prolog doctype cdata shebang hashbang',
+  'string char template-string triple-quoted-string raw-string attr-value url regex',
+  'number', 'keyword atrule directive important', 'literal boolean null constant symbol',
+  'function function-definition function-name macro decorator annotation',
+  'type class-name builtin tag namespace type-definition',
+  'property attr-name key variable parameter selector', 'punctuation operator'
+]) {
+  const [name, ...types] = group.split(' ');
+  if (name !== 'literal' && name !== 'type') classes.set(name, name);
+  for (const type of types) classes.set(type, name);
+}
+
+function grammarName(lang, path) {
+  const language = lang ?? LANG_BY_EXT.get(path?.match(/\.[^./]+$/)?.[0].toLowerCase());
+  return GRAMMAR_BY_LANG.get(language);
+}
+
+// Split after tokenization so multiline comments and nested tokens retain their scopes.
+function tokenLines(stream, ctx) {
+  const lines = [[]];
+  for (const token of stream) {
+    if (typeof token === 'string') {
+      token.split('\n').forEach((s, i) => {
+        if (i) lines.push([]);
+        lines.at(-1).push(...visibleText(s, ctx));
+      });
+      continue;
+    }
+    const aliases = Array.isArray(token.alias) ? token.alias : [token.alias];
+    const color = classes.get(token.type) ?? classes.get(aliases.find(name => classes.has(name)));
+    const props = { dataset: { vxToken: color ?? token.type } };
+    if (color) props.class = 'vx-tok-' + color;
+    if (color === 'comment' || color === 'string') props.dir = 'ltr';
+    const children = tokenLines(Array.isArray(token.content) ? token.content : [token.content], ctx);
+    children.forEach((line, i) => {
+      if (i) lines.push([]);
+      lines.at(-1).push(h('span', props, ...line));
+    });
+  }
+  return lines;
+}
+
+/** Tokenize contiguous lines from an excerpt or a diff hunk.
+ * @param {string[]} lines @param {string} lang @param {string} path
+ * @param {ComponentContext} ctx @returns {Array<Array<Node|string>>}
+ */
+function colorLines(lines, lang, path, ctx) {
+  const prism = globalThis.Prism;
+  const name = grammarName(lang, path);
+  if (prism) prism.manual = true;
+  const grammar = name === 'pseudo' ? pseudo : name && prism?.languages?.[name];
+  if (grammar && prism?.tokenize && lines.length && lines.every(s => s.length <= MAX_SOURCE_LINE)) {
+    try {
+      const rows = tokenLines(prism.tokenize(lines.join('\n'), grammar), ctx);
+      if (rows.length === lines.length) return rows;
+    } catch {
+      // A failed tokenizer must never take the underlying excerpt away.
+    }
+  }
+  return lines.map(s => visibleText(s, ctx));
+}
+
+function excerpt(block, ctx) {
+  const ref = parseRef(block.ref);
+  const { sources, rendered } = ctx.doc;
+  const source = ref && sources && Object.hasOwn(sources, ref.src) ? sources[ref.src] : block;
+  const { path, cite } = source;
+  const record = ref && path && Object.hasOwn(rendered.sources, ref.src) ? rendered.sources[ref.src] : null;
+  let origin, lines = [];
+  if (cite) origin = 'cite';
+  else if (path || (ref && source === block)) {
+    origin = record?.origin ?? 'missing';
+    if (origin === 'disk' || origin === 'snapshot') lines = record.lines;
+  } else {
+    origin = 'inline';
+    lines = source.code.replace(/\r?\n$/, '').split(/\r?\n/).map((s, i) => ({ n: i + 1, s }));
+  }
+  const range = ref && (ref.lines || source.lines) && refLines(block.ref, source);
+  const highlights = new Set(block.highlight);
+  return {
+    lines, origin, path, cite, lang: source.lang, truncated: record?.truncated,
+    highlight: n => highlights.has(n) || Boolean(range && n >= range[0] && n <= range[1])
+  };
+}
+
+function header(data, ctx) {
+  const { path, origin, cite, lang } = data;
+  const el = h('header', { class: 'vx-toolbar', dir: ctx.dir });
+  if (path) {
+    const copy = h('button', {
+      type: 'button', dataset: { vxAction: 'copy-path' },
+      async onclick() {
+        try {
+          await copy.ownerDocument.defaultView.navigator.clipboard.writeText(path);
+          copy.textContent = ctx.t('code.copied');
+        } catch {
+          const selection = copy.ownerDocument.getSelection();
+          selection?.selectAllChildren(label);
+        }
+      }
+    }, ctx.t('code.copy'));
+    const label = h('bdi', { dir: 'ltr' }, ...visibleText(path, ctx));
+    el.append(label, copy);
+  }
+  const sha = ctx.doc.rendered?.repo?.commit;
+  el.append(origin === 'disk' && sha
+    ? sentence('origin.disk.commit', { sha: sha.slice(0, 7) }, ctx)
+    : h('span', null, ctx.t('origin.' + origin)));
+  if (cite) {
+    const title = dataText(cite.title, ctx);
+    el.append(cite.url ? renderLink(cite.url, title, ctx, true) : title);
+    for (const field of [cite.author, cite.year, cite.section]) {
+      if (field != null) el.append(dataText(String(field), ctx));
+    }
+  } else if (grammarName(lang, path) === 'clike' && lang !== 'clike') {
+    el.append(h('span', null, ctx.t('origin.approx')));
+  }
+  return el;
+}
+
+function gap() {
+  return h('div', { class: 'vx-gap', dataset: { vxGap: '' } }, icon('more'));
+}
+
+/** @param {object} block Inline code or a source reference
+ * @param {ComponentContext} ctx @param {{compact?:boolean,reference?:boolean}} [options]
+ * @returns {HTMLElement}
+ */
+function renderCode(block, ctx, { compact = false, reference = false } = {}) {
+  const data = excerpt(block, ctx);
+  const { lines, path, highlight } = data;
+  const root = h('section', { class: 'vx-code', dir: 'ltr', dataset: { vxCode: data.origin } });
+  if (reference) root.append(h('h3', { dir: ctx.dir }, ctx.t('origin.reference')));
+  else {
+    if (block.title) root.append(h('h3', { dir: ctx.dir }, renderLabel(block.title, ctx)));
+    root.append(header(data, ctx));
+  }
+  if (!lines.length) return root;
+  const body = h('div', { class: 'vx-scroll', dir: 'ltr' });
+  root.append(body);
+  const lang = lines.some(line => line.s.length > MAX_SOURCE_LINE) ? 'text' : data.lang;
+  const diff = grammarName(data.lang, path) === 'diff';
+  function draw(rows) {
+    const pre = h('pre', { dir: 'ltr' });
+    let i = 0;
+    while (i < rows.length) {
+      const first = i++;
+      while (i < rows.length && rows[i].n === rows[i - 1].n + 1) i++;
+      if (first) pre.append(gap());
+      const group = rows.slice(first, i);
+      const texts = group.map(({ n, s }) => n === 1 ? s.replace(/^\ufeff/, '') : s);
+      const colored = colorLines(texts, lang, path, ctx);
+      group.forEach(({ n }, index) => {
+        const change = diff && !/^(\+\+\+|---)(\s|$)/.test(texts[index]) ? texts[index][0] : '';
+        const mark = change === '+' ? 'added' : change === '-' ? 'removed' : '';
+        pre.append(h('div', {
+          class: 'vx-code-line', dataset: { vxLine: n, vxActive: highlight(n), vxChange: mark }
+        }, h('bdi', { dir: 'ltr', class: 'vx-gutter' }, n, mark && icon(mark)),
+        h('bdi', { dir: 'ltr' }, ...colored[index])));
+      });
+    }
+    if (data.truncated) pre.append(gap());
+    body.replaceChildren(pre);
+  }
+  const short = compact ? lines.filter(({ n }) => [-2, -1, 0, 1, 2].some(d => highlight(n + d))) : [];
+  if (short.length && short.length < lines.length) {
+    const expand = h('button', {
+      type: 'button', dataset: { vxAction: 'code-expand' },
+      onclick() {
+        draw(lines);
+        expand.remove();
+        body.tabIndex = -1;
+        body.focus();
+      }
+    }, ctx.t('code.expand'));
+    root.append(expand);
+    draw(short);
+  } else draw(lines);
+  return root;
+}
+
+return { colorLines, renderCode };
+})();
+
+// engine/src/tracers/strings.js
+const __vx_12 = (function () {
+const strings = { ar: Object.create(null), en: Object.create(null) };
+
+function wording(key, ar, en) {
+  strings.ar[key] = ar;
+  strings.en[key] = en;
+}
+
+wording('input.array', 'المصفوفة', 'Array');
+wording('input.target', 'القيمة المطلوبة', 'Target');
+wording('input.pivot', 'اختيار Pivot', 'Pivot');
+wording('input.start', 'عقدة البداية', 'Start node');
+wording('input.order', 'ترتيب الزيارة', 'Traversal order');
+wording('input.ops', 'العمليات', 'Operations');
+wording('input.n', 'قيمة n', 'n');
+wording('input.method', 'طريقة الحساب', 'Method');
+wording('counter.comparisons', 'المقارنات', 'Comparisons');
+wording('counter.swaps', 'التبديلات', 'Swaps');
+wording('counter.writes', 'عمليات الكتابة', 'Writes');
+wording('counter.visits', 'الزيارات', 'Visits');
+wording('counter.edgeChecks', 'مرات فحص الروابط', 'Edge checks');
+wording('counter.pushes', 'الإضافات', 'Pushes');
+wording('counter.pops', 'عمليات السحب', 'Pops');
+wording('counter.calls', 'الاستدعاءات', 'Calls');
+wording('counter.additions', 'عمليات الجمع', 'Additions');
+
+wording('linear-search.loop', 'نقرأ القيمة عند الفهرس {i}.', 'Read the value at index {i}.');
+wording('linear-search.found', 'وجدنا {target} عند الفهرس {i}.', 'Found {target} at index {i}.');
+wording('binary-search.init', 'نبدأ بالبحث في المصفوفة كاملة.', 'Start with the entire array.');
+wording('binary-search.loop', 'نبحث من الفهرس {lo} إلى {hi}.', 'Search from index {lo} through {hi}.');
+wording('binary-search.mid', 'فهرس المنتصف هو {mid}.', 'The middle index is {mid}.');
+wording('binary-search.go-left', 'القيمة أكبر من المطلوب، فنستبعد النصف الأيمن مع المنتصف.', 'The value is too large. Discard the midpoint and everything to its right.');
+wording('binary-search.go-right', 'القيمة أصغر من المطلوب، فنستبعد النصف الأيسر مع المنتصف.', 'The value is too small. Discard the midpoint and everything to its left.');
+wording('binary-search.found', 'وجدنا {target} عند الفهرس {mid}.', 'Found {target} at index {mid}.');
+for (const id of ['linear-search', 'binary-search']) {
+  wording(id + '.compare', 'نقارن {value} بالقيمة المطلوبة {target}.', 'Compare {value} with the target {target}.');
+  wording(id + '.not-found', 'انتهى البحث ولم نجد {target}.', 'The search ended without finding {target}.');
+}
+
+wording('bubble-sort.outer', 'ننقل أكبر قيمة متبقية إلى الفهرس {end}.', 'Move the largest remaining value to index {end}.');
+wording('bubble-sort.inner', 'نقرأ العنصرين المتجاورين عند {i} و{j}.', 'Read the adjacent items at {i} and {j}.');
+wording('bubble-sort.compare', 'هل {left} أكبر من {right}؟', 'Is {left} greater than {right}?');
+wording('bubble-sort.swap', 'نبدّل موضعي {left} و{right}.', 'Swap {left} and {right}.');
+wording('insertion-sort.outer', 'نوسّع الجزء المرتّب ليشمل الفهرس {i}.', 'Extend the sorted prefix through index {i}.');
+wording('insertion-sort.pick', 'نحتفظ بالقيمة {key} لإدراجها.', 'Hold {key} for insertion.');
+wording('insertion-sort.compare', 'هل نحتاج إلى إزاحة {value} لإدراج {key}؟', 'Does {value} need to move to make room for {key}?');
+wording('insertion-sort.shift', 'نزيح {value} خانة إلى اليمين.', 'Shift {value} one place to the right.');
+wording('insertion-sort.insert', 'نكتب {key} عند الفهرس {j}.', 'Write {key} at index {j}.');
+wording('merge-sort.split', 'نفحص الجزء من {lo} إلى {hi} ونحدّد منتصفه عند {mid}.', 'Examine indices {lo} through {hi}, with midpoint {mid}.');
+wording('merge-sort.merge', 'ننسخ النصفين المرتّبين إلى المصفوفة المساعدة.', 'Copy both sorted halves to the auxiliary array.');
+wording('merge-sort.compare', 'نقارن {left} و{right} لاختيار القيمة التالية.', 'Compare {left} and {right} to choose the next value.');
+wording('merge-sort.write', 'نكتب {value} عند الفهرس {k}.', 'Write {value} at index {k}.');
+wording('quick-sort.partition', 'نفحص الجزء من الفهرس {lo} إلى {hi}.', 'Examine the partition from index {lo} through {hi}.');
+wording('quick-sort.pivot', 'نضع Pivot بقيمة {pivot} في نهاية الجزء.', 'Put pivot {pivot} at the end of the partition.');
+wording('quick-sort.compare', 'هل {value} أصغر من Pivot بقيمة {pivot}؟', 'Is {value} smaller than pivot {pivot}?');
+wording('quick-sort.swap', 'ننقل {value} إلى الجزء الأصغر بتبديل الفهرسين {i} و{j}.', 'Swap indices {i} and {j} to move {value} into the smaller partition.');
+wording('quick-sort.place-pivot', 'استقرّ Pivot بقيمة {pivot} عند الفهرس {i}.', 'Pivot {pivot} is in its final position at index {i}.');
+for (const id of ['merge-sort', 'quick-sort']) {
+  wording(id + '.recurse-left', 'نرتّب الجزء الأيسر أولًا.', 'Sort the left part first.');
+  wording(id + '.recurse-right', 'نرتّب الجزء الأيمن.', 'Sort the right part.');
+}
+for (const id of ['bubble-sort', 'insertion-sort', 'merge-sort', 'quick-sort']) {
+  wording(id + '.done', 'اكتمل ترتيب المصفوفة تصاعديًا.', 'The array is sorted in ascending order.');
+}
+
+for (const id of ['bfs', 'dfs']) {
+  wording(id + '.init', 'نبدأ من العقدة {start}.', 'Start at node {start}.');
+  wording(id + '.visit', 'نضيف {node} إلى ترتيب الزيارة.', 'Append {node} to the visit order.');
+  wording(id + '.neighbor', 'نفحص الرابط من {node} إلى {next}.', 'Check the edge from {node} to {next}.');
+  wording(id + '.done', 'زرنا كل العقد التي يمكن الوصول إليها من {start} وعددها {visits}.', 'Visited all {visits} nodes reachable from {start}.');
+}
+wording('bfs.loop', 'العقدة {node} في مقدمة Queue.', 'Node {node} is at the front of the queue.');
+wording('bfs.dequeue', 'نسحب {node} من مقدمة Queue.', 'Dequeue {node} from the front.');
+wording('bfs.enqueue', 'نضيف {next} إلى نهاية Queue ونسجّل المسافة.', 'Enqueue {next} and record its distance.');
+wording('dfs.loop', 'العقدة {node} أعلى Stack.', 'Node {node} is on top of the stack.');
+wording('dfs.pop', 'انتهى فحص جيران {node}، فنزيلها من Stack.', 'All neighbors of {node} have been checked. Pop it from the stack.');
+wording('dfs.push', 'نضع {next} أعلى Stack لزيارتها الآن.', 'Push {next} onto the stack to visit it next.');
+wording('tree-traversal.visit', 'نضيف قيمة العقدة {node} إلى الناتج.', 'Append the value of node {node} to the output.');
+wording('tree-traversal.go-left', 'ننتقل من {node} إلى الفرع الأيسر {child}.', 'Descend from {node} to the left child {child}.');
+wording('tree-traversal.go-right', 'ننتقل من {node} إلى الفرع الأيمن {child}.', 'Descend from {node} to the right child {child}.');
+wording('tree-traversal.return', 'اكتملت زيارة الفرع الذي يبدأ عند {node}.', 'Return from the subtree rooted at {node}.');
+wording('tree-traversal.enqueue', 'نضيف {node} إلى نهاية Queue.', 'Enqueue {node} at the back.');
+wording('tree-traversal.dequeue', 'نسحب {node} من مقدمة Queue.', 'Dequeue {node} from the front.');
+wording('tree-traversal.done', 'اكتملت زيارة الشجرة بترتيب {order}.', 'Finished the {order} traversal.');
+
+wording('stack-queue.push', 'نضيف {value} أعلى Stack.', 'Push {value} onto the stack.');
+wording('stack-queue.pop', 'نسحب {value} من أعلى Stack.', 'Pop {value} from the stack.');
+wording('stack-queue.enqueue', 'نضيف {value} إلى نهاية Queue.', 'Enqueue {value} at the back.');
+wording('stack-queue.dequeue', 'نسحب {value} من مقدمة Queue.', 'Dequeue {value} from the front.');
+wording('stack-queue.underflow', 'تعذّر تنفيذ {op} لأن البنية فارغة.', 'Cannot perform {op} on an empty structure.');
+wording('stack-queue.done', 'انتهينا من معالجة {operations} من العمليات.', 'Processed all {operations} operations.');
+wording('fibonacci.base', 'عند {k} نستخدم القيمة الأساسية {value}.', 'Use the base value {value} at index {k}.');
+wording('fibonacci.recurse', 'لحساب الحد {k} نحتاج إلى الحدّين السابقين.', 'Find the two preceding terms to compute term {k}.');
+wording('fibonacci.memo-hit', 'نستخدم القيمة المحفوظة {value} للحد {k}.', 'Reuse the cached value {value} for term {k}.');
+wording('fibonacci.memo-store', 'نحفظ {value} للحد {k} لاستخدامها لاحقًا.', 'Cache {value} for term {k}.');
+wording('fibonacci.add', 'نجمع {previous} و{beforePrevious} فنحصل على {value}.', 'Add {previous} and {beforePrevious} to get {value}.');
+wording('fibonacci.return', 'نعيد القيمة {value} للحد {k}.', 'Return {value} for term {k}.');
+wording('fibonacci.done', 'قيمة الحد {n} هي {value}.', 'Term {n} is {value}.');
+
+/** @param {{key:string,params?:object}} wording @returns {{ar:string,en:string}} */
+function caption({ key, params = {} }) {
+  const fill = template => template.replace(/\{(\w+)\}/g, (_, name) => String(params[name]));
+  return { ar: fill(strings.ar[key]), en: fill(strings.en[key]) };
+}
+
+return { strings, caption };
+})();
+
+// engine/src/ui/strings.js
+const __vx_13 = (function () {
+// viewer.md §7. Keep each pair together so changes to either language are visible.
+const ar = Object.create(null);
+const en = Object.create(null);
+
+function word(key, arabic, english) {
+  ar[key] = arabic;
+  en[key] = english;
+}
+
+// Levels and tabs
+word('level.1', 'الصورة الكبيرة', 'Big picture');
+word('level.2', 'المكوّنات', 'Components');
+word('level.3', 'المسار', 'Flow');
+word('level.4', 'الداخل', 'Internals');
+word('level.5', 'متقدّم', 'Advanced');
+word('tab.step', 'الآن', 'Now');
+word('tab.item', 'العنصر', 'Item');
+word('tab.doc', 'نظرة عامة', 'Overview');
+
+// TopBar, ViewBar and stage tools
+word('top.search', 'بحث', 'Search');
+word('top.tour', 'جولة مع شرح', 'Guided tour');
+word('top.lang', 'English', 'العربية');
+word('top.more', 'خيارات أكثر', 'More options');
+word('top.theme', 'المظهر', 'Theme');
+word('theme.auto', 'تلقائي', 'Auto');
+word('theme.light', 'فاتح', 'Light');
+word('theme.dark', 'داكن', 'Dark');
+word('top.fullscreen', 'ملء الشاشة', 'Full screen');
+word('top.help', 'مساعدة', 'Help');
+word('top.export', 'تصدير', 'Export');
+word('top.inspector', 'اللوحة الجانبية', 'Side panel');
+word('viewbar.all.code', 'كل شي هنا مؤكَّد من الكود', 'Everything here is verified in the code');
+word('viewbar.all', 'كل شي هنا: {basis}', 'Everything here: {basis}');
+word('viewbar.except', 'ما عدا المعلَّم: {n}', 'except the marked: {n}');
+word('tool.fit', 'ملاءمة', 'Fit');
+word('tool.zoomin', 'تكبير', 'Zoom in');
+word('tool.zoomout', 'تصغير', 'Zoom out');
+word('legend', 'مفتاح الرموز', 'Legend');
+word('focus.chip', 'التركيز: {owner}', 'Focus: {owner}');
+word('focus.tour', 'الجولة', 'the tour');
+word('focus.selection', 'العنصر المحدَّد', 'the selection');
+word('focus.step', 'الخطوة {n}', 'step {n}');
+word('focus.filter', 'الفلتر', 'the filter');
+word('focus.clear', 'إلغاء التركيز', 'Clear focus');
+
+// Status words
+word('status.verified', 'مؤكَّد', 'Verified');
+word('status.inferred', 'استنتاج', 'Inferred');
+word('status.illustrative', 'مثال توضيحي', 'Illustrative');
+word('status.conceptual', 'فكرة عامة', 'Conceptual');
+word('status.proposed', 'مقترح', 'Proposed');
+word('status.hypothetical', 'ماذا لو', 'What-if');
+word('status.measured', 'قياس فعلي', 'Measured');
+word('status.assumed', 'افتراض ما تحققنا منه', 'Assumed, not checked');
+word('status.unknown', 'غير معروف', 'Unknown');
+word('status.missing', 'ناقص', 'Missing');
+word('status.checked', 'فحصه المولِّد', 'Renderer-checked');
+
+// Basis words
+word('basis.illustrative', 'مثال توضيحي', 'Illustrative');
+word('basis.code-derived', 'من الكود', 'From the code');
+word('basis.runtime', 'تشغيل فعلي', 'Live run');
+word('basis.recorded', 'تشغيل مسجَّل', 'Recorded run');
+word('basis.hypothetical', 'ماذا لو', 'What-if');
+word('basis.conceptual', 'فكرة عامة', 'Conceptual');
+word('basis.proposed', 'مقترح', 'Proposed');
+
+// Outcomes
+word('outcome.ok', 'تم', 'OK');
+word('outcome.error', 'خطأ', 'Error');
+word('outcome.warn', 'تنبيه', 'Warning');
+word('outcome.wait', 'انتظار', 'Waiting');
+word('outcome.retry', 'إعادة محاولة', 'Retry');
+word('outcome.skip', 'تخطّي', 'Skipped');
+word('outcome.info', 'معلومة', 'Info');
+word('scenario.success', 'نجاح', 'Success');
+word('scenario.failure', 'فشل', 'Failure');
+word('scenario.partial', 'نجاح جزئي', 'Partial');
+word('scenario.neutral', 'محايد', 'Neutral');
+
+// Playback bar
+word('play.restart', 'إعادة من البداية', 'Restart');
+word('play.prev', 'السابق', 'Previous');
+word('play.play', 'تشغيل', 'Play');
+word('play.pause', 'إيقاف مؤقت', 'Pause');
+word('play.next', 'التالي', 'Next');
+word('play.replay', 'إعادة التشغيل', 'Replay');
+word('play.speed', 'السرعة', 'Speed');
+word('play.predict', 'خمّن قبل', 'Predict first');
+word('play.steps', 'قائمة الخطوات', 'Steps list');
+word('play.options', 'خيارات التشغيل', 'Playback options');
+word('sim.step', 'خطوة واحدة', 'Single step');
+word('sim.reset', 'إعادة ضبط', 'Reset');
+word('sim.slow', 'أبطأ من الوقت الحقيقي', 'Slower than real time');
+word('sim.diverged', 'توقّف النموذج: قيمة غير منتهية', 'Model stopped: a value is not finite');
+word('sim.assumptions', 'الافتراضات', 'Assumptions');
+
+// Caption strip
+word('counter.step', 'الخطوة {i} من {n}', 'Step {i} of {n}');
+word('counter.stage', 'المرحلة {i} من {n}', 'Stage {i} of {n}');
+word('counter.moment', 'اللحظة {i} من {n}', 'Moment {i} of {n}');
+word('caption.invite', 'اضغط تشغيل وتابع: {title}', 'Press play and follow: {title}');
+word('caption.more', 'المزيد', 'More');
+word('caption.less', 'أقل', 'Less');
+word('caption.paused', 'متوقف · Space يكمل', 'Paused · Space resumes');
+word('caption.fork', 'المسار يتغيّر بعد الخطوة {k}', 'The path changes after step {k}');
+word('caption.fork.start', 'المسار يختلف من أول خطوة', 'The path differs from the first step');
+word('caption.outside', 'خارج هذا العرض', 'Outside this view');
+word('caption.attempt', 'المحاولة {n}', 'Attempt {n}');
+word('stepslist.off', 'ما تنفّذ مع هذي المدخلات', 'Not run with these inputs');
+word('caption.end', 'انتهى المسار: {outcome}', 'Path finished: {outcome}');
+word('recap.failure', 'جرّب مسار الفشل', 'Try the failure path');
+word('recap.inputs', 'غيّر المدخلات', 'Change the inputs');
+word('recap.again', 'أعد', 'Replay');
+word('template.failed', 'تعذّر حساب القيمة', 'Value could not be computed');
+
+// Scenario strip and inputs
+word('why.auto', 'السيناريو: {title}، لأن {because}', 'Scenario: {title}, because {because}');
+word('why.auto.plain', 'السيناريو: {title}', 'Scenario: {title}');
+word('why.manual', 'اختيارك أنت. بهذي المدخلات القواعد تختار: {title}', 'Picked by hand. With these inputs the rules choose: {title}');
+word('why.follow', 'اتبع المدخلات', 'Follow inputs');
+word('why.fixed', 'سيناريو ثابت في هذا العرض', 'Fixed scenario in this view');
+word('strip.failure', 'انتقل لنقطة الفشل', 'Jump to failure');
+word('strip.compare', 'قارن مع…', 'Compare with…');
+word('strip.diverge', 'هنا يفترق المساران', 'Paths diverge here');
+word('strip.close', 'إغلاق المقارنة', 'Close comparison');
+word('inputs.open', 'غيّر المدخلات ({n})', 'Change inputs ({n})');
+word('inputs.apply', 'طبّق', 'Apply');
+word('inputs.random', 'عشوائي', 'Random');
+word('inputs.reset', 'إعادة ضبط', 'Reset');
+word('inputs.resetone', 'رجّع الافتراضي', 'Back to default');
+word('input.invalid', 'قيمة غير صالحة', 'Invalid value');
+word('input.down', 'متوقف', 'Down');
+word('failure.point', 'نقطة الفشل', 'Failure point');
+word('failure.suspected', 'نقطة فشل محتملة', 'Suspected failure point');
+
+// Inspector
+word('item.empty', 'اختر أي مكوّن', 'Pick any component');
+word('item.details', 'تفاصيل', 'Details');
+word('item.open', 'افتح من الداخل', 'Open inside');
+word('item.what', 'وش هو', 'What it is');
+word('item.does', 'وش يسوّي', 'What it does');
+word('item.why', 'ليش موجود', 'Why it exists');
+word('item.receives', 'يستقبل', 'Receives');
+word('item.produces', 'ينتج', 'Produces');
+word('item.depends', 'يعتمد على', 'Depends on');
+word('item.usedby', 'يستخدمه', 'Used by');
+word('item.alldeps', 'كل اللي يعتمد عليه', 'Everything this depends on');
+word('item.allusers', 'كل اللي يعتمد على هذا', 'Everything that depends on this');
+word('item.reach', 'وصول بنيوي، استنتاج', 'Structural reachability, inferred');
+word('item.state', 'حالته الآن', 'State now');
+word('item.controls', 'مفاتيح التجربة', 'What-if controls');
+word('item.elsewhere', 'يظهر أيضاً في', 'Also appears in');
+word('item.absent', 'مو ظاهر هنا · موجود في: {views}', 'Not shown here · found in: {views}');
+word('item.internals', 'الداخل', 'Internals');
+word('item.advanced', 'متقدّم', 'Advanced');
+word('item.code', 'وين في الكود', 'Where in the code');
+word('item.more', '+{n} أخرى', '+{n} more');
+word('item.members', '{n} عناصر', '{n} items');
+word('data.base', 'مقارنة مع الخطوة {n}: {label}', 'Compared with step {n}: {label}');
+word('data.changes', 'إظهار التغييرات', 'Show changes');
+word('data.plain', 'بدون تعليم', 'Plain');
+word('data.types', 'الأنواع', 'Types');
+word('data.showmore', 'عرض المزيد', 'Show more');
+word('mark.added', 'مضاف', 'Added');
+word('mark.removed', 'محذوف', 'Removed');
+word('mark.modified', 'معدَّل', 'Modified');
+word('mark.transformed', 'محوَّل', 'Transformed');
+word('mark.rejected', 'مرفوض', 'Rejected');
+word('mark.masked', 'محجوب', 'Masked');
+word('code.copy', 'نسخ المسار', 'Copy path');
+word('code.copied', 'تم النسخ', 'Copied');
+word('code.expand', 'عرض كل الأسطر', 'Show all lines');
+word('origin.disk.commit', 'مقروء من الملف عند commit {sha}', 'Read from disk at commit {sha}');
+word('origin.disk', 'مقروء من الملف', 'Read from disk');
+word('origin.inline', 'مقطع كتبه المؤلف', 'Inline snippet written by the author');
+word('origin.snapshot', 'نسخة مضمَّنة، ما أُعيدت قراءتها', 'Embedded snapshot, not re-read');
+word('origin.cite', 'مرجع خارجي', 'Citation');
+word('origin.reference', 'تطبيق مرجعي', 'Reference implementation');
+word('origin.missing', 'الملف غير موجود', 'File not found');
+word('origin.approx', 'تلوين تقريبي', 'Approximate colouring');
+
+// Overview tab and start card
+word('start.title', 'ابدأ من هنا', 'Start here');
+word('frame.what', 'وش هو', 'What it is');
+word('frame.does', 'وش يسوّي', 'What it does');
+word('frame.solves', 'وش يحل', 'What it solves');
+word('frame.why', 'ليش يهم', 'Why it matters');
+word('frame.fits', 'وين مكانه', 'Where it fits');
+word('analogy.limits', 'وين يوقف التشبيه', 'Where the analogy stops');
+word('start.play', 'شغّل: {title}', 'Play: {title}');
+word('start.tour', 'جولة مع شرح ({n})', 'Guided tour ({n})');
+word('start.pick', 'اختر أي مكوّن', 'Pick any component');
+word('doc.objectives', 'الأهداف', 'Objectives');
+word('doc.caveats', 'تنبيهات', 'Caveats');
+word('doc.evidence', 'ملخّص الأدلة', 'Evidence summary');
+word('doc.glossary', 'المصطلحات', 'Glossary');
+word('doc.embedded', 'المحتوى المضمَّن', 'Embedded content');
+word('doc.facts', 'عن المستند', 'About this document');
+word('compare.criteria', 'المعايير', 'Criteria');
+word('compare.verdict', 'الخلاصة', 'Verdict');
+word('compare.when', 'اختر هذا إذا', 'Choose this when');
+word('compare.best', 'الأفضل', 'Best');
+word('compare.only', 'هنا فقط', 'Only here');
+word('changes.summary', 'الملخّص', 'Summary');
+word('changes.impact', 'الأثر', 'Impact');
+word('changes.verify', 'التحقق', 'Verify');
+
+// Guided mode, predictions and blocks
+word('tour.next', 'التالي', 'Next');
+word('tour.prev', 'السابق', 'Previous');
+word('tour.exit', 'خروج', 'Exit');
+word('tour.reveal', 'اكشف الجواب', 'Reveal the answer');
+word('tour.resume', 'كمّل من الوقفة {n}', 'Continue from stop {n}');
+word('tour.start', 'من البداية', 'From the start');
+word('tour.recap', 'وش تعلّمنا', 'What we covered');
+word('tour.can', 'أقدر أشرح {objective}', 'I can explain {objective}');
+word('tour.deeper', 'تعمّق أكثر', 'Go deeper');
+word('quiz.right', 'صح', 'Correct');
+word('quiz.wrong', 'مو صحيح', 'Not correct');
+word('steps.clear', 'مسح العلامات', 'Clear ticks');
+word('hyp.confirmed', 'مؤكَّدة', 'Confirmed');
+word('hyp.suspected', 'محتملة', 'Suspected');
+word('hyp.ruled-out', 'مستبعدة', 'Ruled out');
+word('hyp.untested', 'ما اختُبرت', 'Untested');
+word('hyp.for', 'يدعمها', 'For');
+word('hyp.against', 'ينفيها', 'Against');
+word('log.illustrative', 'مثال توضيحي، مو سجل حقيقي', 'Illustrative example, not a real log');
+word('trace.ours', 'كودنا', 'Our code');
+word('figure.open', 'افتح', 'Open');
+word('diff.before', 'قبل', 'Before');
+word('diff.after', 'بعد', 'After');
+word('formula.failed', 'تعذّر عرض المعادلة', 'The formula could not be drawn');
+word('tone.info', 'معلومة', 'Note');
+word('tone.tip', 'نصيحة', 'Tip');
+word('tone.warn', 'تنبيه', 'Warning');
+word('tone.danger', 'خطر', 'Danger');
+word('tone.analogy', 'تشبيه', 'Analogy');
+word('tone.model', 'الصورة الذهنية', 'Mental model');
+word('tone.question', 'سؤال', 'Question');
+word('tone.conflict', 'تعارض', 'Conflict');
+
+// Views
+word('timeline.illustrative', 'توضيحي', 'Illustrative');
+word('event.compare', 'مقارنة', 'Compare');
+word('event.swap', 'تبديل', 'Swap');
+word('event.write', 'كتابة', 'Write');
+word('event.read', 'قراءة', 'Read');
+word('event.visit', 'زيارة', 'Visit');
+word('event.push', 'إضافة', 'Push');
+word('event.pop', 'سحب', 'Pop');
+word('event.call', 'استدعاء', 'Call');
+word('event.return', 'رجوع', 'Return');
+word('event.found', 'وُجد', 'Found');
+word('event.not-found', 'ما وُجد', 'Not found');
+word('event.done', 'انتهى', 'Done');
+word('event.info', 'ملاحظة', 'Note');
+word('changes.side', 'جنباً إلى جنب', 'Side by side');
+word('changes.overlay', 'فوق بعض', 'Overlay');
+word('changes.files', 'الملفات', 'Files');
+word('changes.both', 'الاثنين', 'Both');
+word('changes.scope', '{m} من {n} ملفات متغيّرة معروضة', '{m} of {n} changed files shown');
+word('changes.withheld', 'محجوب: ملف حسّاس', 'Withheld: sensitive file');
+word('changes.untracked', 'غير متتبَّع', 'Untracked');
+word('changes.binary', 'ملف ثنائي', 'Binary file');
+word('changes.truncated', 'مقتطع', 'Truncated');
+
+// Search, help and export
+word('search.placeholder', 'ابحث عن مكوّن، عرض أو مصطلح', 'Search components, views or terms');
+word('empty.search', 'ما فيه نتائج', 'No results');
+word('help.title', 'اختصارات لوحة المفاتيح', 'Keyboard shortcuts');
+word('help.keys', 'اختصارات بمفتاح واحد', 'Single-key shortcuts');
+word('help.close', 'إغلاق', 'Close');
+word('help.prevView', 'العرض السابق', 'Previous view');
+word('help.nextView', 'العرض التالي', 'Next view');
+word('help.status', 'حالة الدليل', 'Evidence status');
+word('help.basis', 'أساس الشرح', 'Basis');
+word('help.edges', 'أنواع الروابط', 'Edge styles');
+word('help.temporary', 'رابط مؤقت', 'Temporary connector');
+word('help.playback', 'شغّل المسار أو تنقّل خطوة بخطوة. الخطوات المتوازية تتحرك معاً. اختيار عنصر أو تغيير المدخلات يوقف التشغيل مؤقتاً.',
+  'Play the path or move one position at a time. Parallel steps advance together. Selecting an item or changing a flow input pauses playback.');
+word('doc.bytes', '{n} بايت', '{n} bytes');
+word('doc.files', 'ملفات الكود: {n}', 'Code files: {n}');
+word('export.png', 'تنزيل PNG', 'Download PNG');
+word('export.svg', 'تنزيل SVG', 'Download SVG');
+word('export.link', 'نسخ الرابط', 'Copy link');
+word('export.doc', 'تنزيل المستند (.vx.json)', 'Download document (.vx.json)');
+
+// Empty and error states
+word('empty.view', 'ما فيه شي يُعرض هنا', 'Nothing to show here');
+word('error.document', 'المستند فيه أخطاء وما يمكن عرضه', 'The document has errors and cannot be shown');
+word('error.view', 'تعذّر عرض هذا العرض', 'This view could not be shown');
+word('error.worker', 'تعذّر تشغيل الكود المخصّص لهذا العرض', 'The custom code of this view could not start');
+word('error.budget', 'الكود المخصّص تجاوز الحد المسموح وتوقّف', 'The custom code exceeded its limit and was stopped');
+
+// Type changes, accessible names and Unicode tooltips without a §7 wording entry.
+word('data.transition', 'من {from} إلى {to}', '{from} to {to}');
+word('data.expand', 'توسيع', 'Expand');
+word('data.collapse', 'طيّ', 'Collapse');
+word('unicode.ad', 'واصلة اختيارية', 'Soft hyphen');
+word('unicode.200b', 'مسافة بعرض صفري', 'Zero width space');
+word('unicode.200c', 'مانع وصل بعرض صفري', 'Zero width non-joiner');
+word('unicode.200d', 'واصل بعرض صفري', 'Zero width joiner');
+word('unicode.200e', 'علامة من اليسار إلى اليمين', 'Left-to-right mark');
+word('unicode.200f', 'علامة من اليمين إلى اليسار', 'Right-to-left mark');
+word('unicode.202a', 'تضمين من اليسار إلى اليمين', 'Left-to-right embedding');
+word('unicode.202b', 'تضمين من اليمين إلى اليسار', 'Right-to-left embedding');
+word('unicode.202c', 'إنهاء تنسيق الاتجاه', 'Pop directional formatting');
+word('unicode.202d', 'فرض الاتجاه من اليسار إلى اليمين', 'Left-to-right override');
+word('unicode.202e', 'فرض الاتجاه من اليمين إلى اليسار', 'Right-to-left override');
+word('unicode.2060', 'واصل كلمات', 'Word joiner');
+word('unicode.2066', 'عزل من اليسار إلى اليمين', 'Left-to-right isolate');
+word('unicode.2067', 'عزل من اليمين إلى اليسار', 'Right-to-left isolate');
+word('unicode.2068', 'عزل باتجاه أول حرف قوي', 'First strong isolate');
+word('unicode.2069', 'إنهاء عزل الاتجاه', 'Pop directional isolate');
+word('unicode.feff', 'مسافة غير فاصلة بعرض صفري', 'Zero width no-break space');
+word('unicode.tag', 'محرف وسم يونيكود', 'Unicode tag character');
+word('unicode.language', 'وسم اللغة', 'Language tag');
+word('unicode.cancel', 'إلغاء الوسم', 'Cancel tag');
+
+const strings = { ar, en };
+
+return { strings };
+})();
+
+// engine/src/ui/errors.js
+const __vx_14 = (function () {
+const { h } = __vx_0;
+const { plainText } = __vx_9;
+const { strings } = __vx_13;
+
+/** @param {HTMLElement} root @param {object[]} findings */
+function documentError(root, findings) {
+  const lang = document.documentElement.lang === 'en' ? 'en' : 'ar';
+  const list = h('ol');
+  for (const finding of findings) {
+    list.append(h('li', null, h('code', { dir: 'ltr' }, finding.code + ' ' + plainText(finding.path || '$')),
+      h('p', { dir: 'auto' }, plainText(finding.message))));
+  }
+  root.replaceChildren(h('main', { class: 'vx-error', role: 'alert', dataset: { vxError: 'document' } },
+    h('h1', null, strings[lang]['error.document']), list));
+}
+
+/** @param {string} id @param {Error} error @param {Function} t */
+function viewError(id, error, t) {
+  return h('section', { class: 'vx-error', role: 'alert', dataset: { vxError: 'view' } },
+    h('h2', null, t('error.view')), h('code', { dir: 'ltr' }, id),
+    h('p', { dir: 'auto' }, plainText(String(error.message ?? error))));
+}
+
+return { documentError, viewError };
+})();
+
+// engine/src/views/custom/stage.js
+const __vx_15 = (function () {
+const { h } = __vx_0;
+const { viewError } = __vx_14;
+
+/** The full shell supplies a component context. A pane can supply just
+ * the view contract, with language selected by the live translator.
+ * @param {object} host */
+function componentContext(host) {
+  const { doc, actions, t, tx, fmt } = host;
+  return host.ctx ?? {
+    doc, actions, t, tx, fmt,
+    get lang() { return tx({ ar: 'ع', en: 'E' }).lang; },
+    get dir() { return this.lang === 'ar' ? 'rtl' : 'ltr'; }
+  };
+}
+
+/** The shell owns input editing, including drafts and presets. Views without
+ * a beat transport need their own way to reach that strip on phones.
+ * @param {object} host @param {object[]} list */
+function inputToggle(host, list) {
+  if (!list?.length || host.mode !== 'full' || !host.actions.options) return null;
+  const label = host.t('inputs.open', { n: list.length });
+  return h('button', {
+    class: 'vx-code-inputs', type: 'button', dataset: { vxAction: 'toggle-inputs' },
+    onclick: () => host.actions.options()
+  }, h('span', null, label), h('span', null, host.t('custom.hide')));
+}
+
+/** @param {HTMLElement} el @param {object} ctx @param {object} [world] */
+function environment(el, ctx, world) {
+  return {
+    width: world?.width ?? Math.max(1, el.clientWidth),
+    height: world?.height ?? Math.max(1, el.clientHeight),
+    lang: ctx.lang, dark: getComputedStyle(el).colorScheme === 'dark'
+  };
+}
+
+/** @param {object} host @param {object} error */
+function errorCard(host, error) {
+  const message = String(error?.message ?? error);
+  const key = /time budget/.test(message) ? 'error.budget' :
+    /Worker.*(start|support)|Missing Worker|create the author-code Worker/.test(message) ? 'error.worker' :
+    message === 'Model diverged.' ? 'sim.diverged' : null;
+  return viewError(host.viewDef.id, key ? host.t(key) : message, host.t);
+}
+
+/** @param {object} host @param {HTMLElement} root @param {Function} update */
+function observeStage(host, root, update) {
+  const observer = new ResizeObserver(update);
+  observer.observe(root);
+  const media = matchMedia('(prefers-color-scheme: dark)');
+  media.addEventListener('change', update);
+  return () => {
+    media.removeEventListener('change', update);
+    observer.disconnect();
+    host.motion.cancel(host);
+  };
+}
+
+return { componentContext, inputToggle, environment, errorCard, observeStage };
+})();
+
+// engine/src/shared/inputs.js
+const __vx_16 = (function () {
+const { MIN_ITEMS, MAX_ITEMS, DEFAULT_ITEMS, MIN_INPUT_LENGTH, MAX_INPUT_LENGTH, DEFAULT_TEXT_LENGTH, DEFAULT_ITEM_LENGTH, MIN_OPTIONS, MAX_OPTIONS, MIN_STEP_EXCLUSIVE } = __vx_3;
+
+function own(obj, key, fallback) {
+  return obj != null && Object.hasOwn(obj, key) ? obj[key] : fallback;
+}
+
+function decimal(raw) {
+  if (typeof raw !== 'string') return raw;
+  const s = raw.trim();
+  return /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(s) ? Number(s) : null;
+}
+
+function validNumber(input, value) {
+  const min = own(input, 'min', -Infinity);
+  const max = own(input, 'max', Infinity);
+  return Number.isFinite(value) && typeof min === 'number' && typeof max === 'number' &&
+    value >= min && value <= max;
+}
+
+function validString(input, value, fallback) {
+  const max = own(input, 'maxLength', fallback);
+  return typeof value === 'string' && Number.isInteger(max) &&
+    max >= MIN_INPUT_LENGTH && max <= MAX_INPUT_LENGTH && value.length <= max;
+}
+
+function list(input, raw) {
+  const type = own(input, 'itemType', 'number');
+  const max = own(input, 'maxItems', DEFAULT_ITEMS);
+  if (!Number.isInteger(max) || max < MIN_ITEMS || max > MAX_ITEMS) return null;
+  if (typeof raw === 'string') {
+    raw = raw.trim() ? raw.split(',').map(s => s.trim()) : [];
+    if (type === 'number') raw = raw.map(decimal);
+  }
+  if (!Array.isArray(raw) || raw.length > max) return null;
+  if (type === 'number' && raw.every(v => validNumber(input, v))) return raw;
+  if (type === 'string' && raw.every(v => validString(input, v, DEFAULT_ITEM_LENGTH))) return raw;
+  return null;
+}
+
+/** Coerce a control's draft. The caller checks validate with all inputs in scope.
+ * @param {object} input @param {unknown} raw
+ * @returns {{ok:boolean,value:unknown,error:string|null}}
+ */
+function coerceInput(input, raw) {
+  const type = own(input, 'type');
+  let value = raw;
+  let ok = false;
+  switch (type) {
+    case 'range':
+    case 'number': {
+      const step = own(input, 'step');
+      value = decimal(raw);
+      ok = validNumber(input, value) &&
+        (step === undefined || (Number.isFinite(step) && step > MIN_STEP_EXCLUSIVE)) &&
+        (type !== 'range' || (Number.isFinite(own(input, 'min')) && Number.isFinite(own(input, 'max'))));
+      break;
+    }
+    case 'text':
+      ok = validString(input, value, DEFAULT_TEXT_LENGTH);
+      break;
+    case 'toggle':
+      ok = typeof value === 'boolean';
+      break;
+    case 'select': {
+      const options = own(input, 'options');
+      ok = (typeof value === 'boolean' || typeof value === 'string' || Number.isFinite(value)) &&
+        Array.isArray(options) && options.length >= MIN_OPTIONS && options.length <= MAX_OPTIONS &&
+        options.some(option => own(option, 'value') === value);
+      break;
+    }
+    case 'list':
+      value = list(input, raw);
+      ok = value !== null;
+      break;
+  }
+  return ok ? { ok, value, error: null } : { ok, value: null, error: 'input.invalid' };
+}
+
+/** @param {object[]} inputs @returns {Record<string,unknown>} */
+function defaultsOf(inputs) {
+  const values = Object.create(null);
+  if (Array.isArray(inputs)) {
+    for (const input of inputs) {
+      const id = own(input, 'id');
+      if (typeof id === 'string' && Object.hasOwn(input, 'value')) values[id] = input.value;
+    }
+  }
+  return values;
+}
+
+/** @param {object} base @param {object} values @returns {Record<string,unknown>} */
+function overlay(base, values) {
+  const result = Object.create(null);
+  for (const source of [base, values]) {
+    if (source && typeof source === 'object') {
+      for (const key of Object.keys(source)) result[key] = source[key];
+    }
+  }
+  return result;
+}
+
+return { coerceInput, defaultsOf, overlay };
+})();
+
+// engine/src/shared/protocol.js
+const __vx_17 = (function () {
+const caps = __vx_3;
+
+const messages = Object.freeze({
+  ready: 'ready', error: 'error', close: 'close', trace: 'trace', frames: 'frames',
+  init: 'sim.init', tick: 'sim.tick', params: 'sim.params', pointer: 'sim.pointer',
+  env: 'sim.env', frame: 'sim.frame', render: 'view.render', event: 'view.event',
+  tree: 'view.tree', select: 'select'
+});
+
+function names(words) {
+  return new Map(words.split(/\s+/).map(name => [name, true]));
+}
+
+const finite = Number.isFinite;
+const nonnegative = n => finite(n) && n >= 0;
+const bool = value => typeof value === 'boolean';
+const optional = check => value => value === null || check(value);
+const range = (min, max) => n => finite(n) && n >= min && n <= max;
+const oneOf = (...values) => value => values.includes(value);
+const reserved = new Set(['__proto__', 'constructor', 'prototype']);
+const pass = Object.freeze({ ok: true, error: null });
+const fail = error => ({ ok: false, error });
+
+/** @param {unknown} value @returns {boolean} */
+function plain(value) {
+  if (value === null || typeof value !== 'object') return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+function array(value, max) {
+  if (!Array.isArray(value) || value.length > max || Object.keys(value).length !== value.length) return false;
+  for (let i = 0; i < value.length; i++) if (!Object.hasOwn(value, i)) return false;
+  return true;
+}
+
+// Charge the encoded size as we walk. A structured clone can contain cycles,
+// aliases, sparse arrays and values that serialization would silently discard.
+function jsonChecker() {
+  // A message can alias one large object thousands of times. Charge its
+  // encoded size on every occurrence but only inspect it once at each depth.
+  const sizes = new WeakMap();
+  let remaining;
+  const encoder = new TextEncoder();
+  function charge(item) {
+    if (typeof item === 'string' && item.length > remaining) return false;
+    remaining -= encoder.encode(JSON.stringify(item)).length;
+    return remaining >= 0;
+  }
+  function visit(item, depth) {
+    if (remaining < 0) return false;
+    if (item === null || bool(item) || finite(item) || typeof item === 'string') return charge(item);
+    if (depth >= caps.MAX_JSON_DEPTH) return false;
+    const known = sizes.get(item);
+    if (known?.depth === depth) {
+      remaining -= known.bytes;
+      return remaining >= 0;
+    }
+    const before = remaining;
+    const list = Array.isArray(item);
+    if (list ? !array(item, remaining) : !plain(item)) return false;
+    const keys = Reflect.ownKeys(item);
+    remaining -= 2;
+    let first = true;
+    for (const key of keys) {
+      if (list && key === 'length') continue;
+      if (typeof key !== 'string' || reserved.has(key)) return false;
+      const prop = Object.getOwnPropertyDescriptor(item, key);
+      if (!prop.enumerable || !Object.hasOwn(prop, 'value')) return false;
+      if (!first) remaining--;
+      first = false;
+      if (!list) {
+        if (!charge(key)) return false;
+        remaining--;
+      }
+      if (!visit(prop.value, depth + 1)) return false;
+    }
+    if (remaining < 0) return false;
+    sizes.set(item, { depth, bytes: before - remaining });
+    return true;
+  }
+  return value => {
+    remaining = caps.MAX_JSON_BYTES;
+    return visit(value, 0);
+  };
+}
+
+/**
+ * @param {unknown} frames
+ * @param {{overflow?: boolean, checkFrame?: (frame: object) => boolean}} [options]
+ * @returns {{ok:boolean,error:string|null}}
+ */
+function checkFrames(frames, options = {}) {
+  try {
+    const { checkFrame = plain, overflow = false } = options;
+    if (overflow !== false || !array(frames, caps.MAX_FRAMES)) return fail('Invalid frame count or overflow.');
+    const json = jsonChecker();
+    for (const frame of frames) {
+      if (!plain(frame) || !json(frame) || checkFrame(frame) !== true) return fail('Invalid tracer frame.');
+    }
+    return pass;
+  } catch {
+    return fail('Invalid tracer frames.');
+  }
+}
+
+const colorNames = names('blue purple orange green red cyan gray yellow pink teal text muted line surface accent');
+const color = value => typeof value === 'string' && (colorNames.has(value) || /^#[\da-f]{3}(?:[\da-f]{3})?$/i.test(value));
+const fontOptions = new Map([['bold', bool], ['mono', bool]]);
+const textOptions = new Map([['align', oneOf('start', 'center', 'end')], ['baseline', oneOf('top', 'middle', 'bottom')]]);
+const options = table => value => plain(value) && Object.keys(value).every(k => table.get(k)?.(value[k]));
+const points = value => array(value, caps.MAX_POLY_POINTS) &&
+  value.every(pair => array(pair, 2) && pair.length === 2 && pair.every(finite));
+const text = value => typeof value === 'string' && value.length <= caps.MAX_DRAW_TEXT;
+
+const operations = new Map([
+  ['fill', [optional(color)]],
+  ['stroke', [optional(color), optional(range(caps.MIN_STROKE, caps.MAX_STROKE))]],
+  ['alpha', [range(0, 1)]], ['dash', [nonnegative, nonnegative]],
+  ['font', [range(caps.MIN_FONT, caps.MAX_FONT), optional(options(fontOptions))]],
+  ['save', []], ['restore', []],
+  ['translate', [finite, finite]], ['rotate', [finite]], ['scale', [finite, finite]],
+  ['line', [finite, finite, finite, finite]], ['arrow', [finite, finite, finite, finite]],
+  ['rect', [finite, finite, finite, finite, optional(nonnegative)]],
+  ['circle', [finite, finite, nonnegative]], ['ellipse', [finite, finite, nonnegative, nonnegative]],
+  ['arc', [finite, finite, nonnegative, finite, finite]],
+  ['poly', [points, optional(bool)]], ['text', [text, finite, finite, optional(options(textOptions))]]
+]);
+
+/** @param {unknown} list @returns {{ok:boolean,error:string|null}} */
+function checkDisplayList(list) {
+  try {
+    if (!array(list, caps.MAX_COMMANDS)) return fail('Invalid command count.');
+    let depth = 0;
+    let total = 0;
+    for (const command of list) {
+      if (!array(command, 6)) return fail('Invalid drawing command.');
+      const [name, ...args] = command;
+      const checks = operations.get(name);
+      if (!checks || checks.length !== args.length || !checks.every((check, i) => check(args[i]))) {
+        return fail('Invalid drawing command.');
+      }
+      if (name === 'save' && ++depth > caps.MAX_SAVE_DEPTH) return fail('Too many nested saves.');
+      if (name === 'restore' && depth) depth--;
+      if (name === 'poly' && (total += args[0].length) > caps.MAX_DRAW_POINTS) return fail('Too many points.');
+    }
+    return pass;
+  } catch {
+    return fail('Invalid display list.');
+  }
+}
+
+const htmlTags = names('div span p ul ol li strong em code pre small h3 h4 br hr table thead tbody tr th td button');
+const svgTags = names('svg g path rect circle ellipse line polyline polygon text tspan title');
+const eventTypes = names('click pointerdown pointermove pointerup pointerenter pointerleave keydown');
+const styleNames = names('color background border border-radius padding margin gap display flex-direction flex-wrap flex align-items justify-content grid-template-columns width height min-width max-width min-height max-height font-size font-weight text-align opacity');
+const svgAttributes = names('viewBox preserveAspectRatio width height x y x1 y1 x2 y2 cx cy r rx ry dx dy d points transform fill stroke stroke-width stroke-dasharray stroke-linecap stroke-linejoin opacity fill-opacity stroke-opacity text-anchor dominant-baseline font-size font-weight');
+const handler = new RegExp(`^[A-Za-z][A-Za-z0-9_-]{0,${caps.MAX_HANDLER - 1}}$`);
+const token = /^[a-z][a-z0-9-]{0,39}$/;
+const unsafe = /url\s*\(|javascript\s*:/i;
+const style = val => typeof val === 'string' && val.length <= caps.MAX_STYLE &&
+  /^[A-Za-z0-9 #%.,()/+-]+$/.test(val) && !unsafe.test(val);
+const scalar = val => typeof val === 'string' || bool(val) || finite(val);
+const span = val => Number.isInteger(val) && val >= 1 && val <= caps.MAX_SPAN;
+
+const attributes = new Map([
+  ['key', scalar], ['title', scalar], ['aria-label', scalar],
+  ['dir', oneOf('ltr', 'rtl')], ['lang', oneOf('ar', 'en')],
+  ['role', oneOf('img', 'list', 'listitem', 'group', 'status', 'button', 'table', 'row', 'cell', 'presentation')],
+  ['aria-hidden', oneOf(true, 'true')], ['aria-pressed', oneOf(true, false, 'true', 'false')],
+  ['tabindex', oneOf(0, -1)], ['data', (val, json) => json(val)],
+  ['class', val => typeof val === 'string' && val.split(/\s+/).every(c => token.test(c))],
+  ['style', val => plain(val) && Object.keys(val).every(k => styleNames.has(k) && style(val[k]))],
+  ['on', val => plain(val) && Object.keys(val).every(k =>
+    eventTypes.has(k) && typeof val[k] === 'string' && handler.test(val[k]))]
+]);
+const htmlAttributes = new Map([
+  ['colspan', span], ['rowspan', span], ['disabled', bool]
+]);
+
+function allowed(node, name, value, json) {
+  const max = name === 'd' || name === 'points' ? caps.MAX_PATH_ATTRIBUTE : caps.MAX_ATTRIBUTE;
+  if (typeof value === 'string' && (value.length > max || unsafe.test(value))) return false;
+  if (attributes.has(name)) return attributes.get(name)(value, json);
+  if (node.ns === 'svg') {
+    if (!svgAttributes.has(name)) return false;
+    return name === 'fill' || name === 'stroke' ? style(value) : scalar(value);
+  }
+  if (!htmlAttributes.has(name)) return false;
+  const correctTag = name === 'disabled' ? node.tag === 'button' : node.tag === 'td' || node.tag === 'th';
+  return correctTag && htmlAttributes.get(name)(value);
+}
+
+/**
+ * @param {unknown} tree
+ * @param {Map<string,Function>} [handlers] Registered handlers, available inside the Worker.
+ * @returns {{ok:boolean,error:string|null}}
+ */
+function checkTree(tree, handlers) {
+  let elements = 0;
+  let texts = 0;
+  const json = jsonChecker();
+  function visit(node, depth) {
+    if (typeof node === 'string') return depth > 1 && ++texts <= caps.MAX_TREE_ELEMENTS && node.length <= caps.MAX_TREE_TEXT;
+    if (++elements > caps.MAX_TREE_ELEMENTS || depth > caps.MAX_TREE_DEPTH || !plain(node) ||
+        Object.keys(node).length !== 4 || !plain(node.attrs) || !array(node.children, 2 * caps.MAX_TREE_ELEMENTS)) return false;
+    const tags = node.ns === 'html' ? htmlTags : node.ns === 'svg' ? svgTags : null;
+    if (!tags?.has(node.tag)) return false;
+    for (const name of Object.keys(node.attrs)) {
+      if (!allowed(node, name, node.attrs[name], json)) return false;
+    }
+    if (handlers && node.attrs.on && !Object.values(node.attrs.on).every(name => handlers.has(name))) return false;
+    return node.children.every(child => visit(child, depth + 1));
+  }
+  try {
+    return visit(tree, 1) ? pass : fail('Invalid custom element tree.');
+  } catch {
+    return fail('Invalid custom element tree.');
+  }
+}
+
+/** @param {string} text @returns {string} */
+function visibleText(text) {
+  return text.replace(/[\u202a-\u202e\u2066-\u2069\u200b-\u200f\u2060\u00ad\ufeff\u{e0000}-\u{e007f}]/gu,
+    ch => '‹U+' + ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0') + '›');
+}
+
+return { messages, plain, checkFrames, colorNames, operations, checkDisplayList, htmlTags, svgTags, eventTypes, styleNames, svgAttributes, attributes, htmlAttributes, checkTree, visibleText };
+})();
+
+// engine/src/tracers/frames.js
+const __vx_18 = (function () {
+const { MAX_EXPR, MAX_FRAMES, MAX_LABEL, MAX_STRUCTURES, MAX_TEXT, MAX_WATCH } = __vx_3;
+const { isId } = __vx_4;
+const { coerceInput, defaultsOf, overlay } = __vx_16;
+const { checkFrames, plain } = __vx_17;
+const { caption } = __vx_12;
+
+const events = new Set([
+  'compare', 'swap', 'write', 'read', 'visit', 'push', 'pop', 'call', 'return',
+  'found', 'not-found', 'done', 'info'
+]);
+const roles = new Set([
+  'active', 'compare', 'swap', 'write', 'read', 'visited', 'frontier',
+  'sorted', 'found', 'pivot', 'min', 'dim', 'error'
+]);
+const fields = new Map([
+  ['array', ['values', 'ptr', 'hl', 'range', 'sorted']],
+  ['bars', ['values', 'ptr', 'hl', 'range', 'sorted']],
+  ['matrix', ['rows', 'ptr', 'hl', 'rowLabels', 'colLabels']],
+  ['list', ['nodes', 'head', 'ptr', 'hl']],
+  ['tree', ['nodes', 'root', 'ptr', 'hl']],
+  ['graph', ['nodes', 'edges', 'hl', 'ehl', 'labels']],
+  ['stack', ['items', 'hl']],
+  ['queue', ['items', 'hl']],
+  ['map', ['entries', 'hl']],
+  ['callstack', ['frames']]
+]);
+
+const string = value => typeof value === 'string';
+const only = (value, keys) => plain(value) && Object.keys(value).every(k => keys.includes(k));
+const optional = (obj, key, check) => !Object.hasOwn(obj, key) || check(obj[key]);
+const list = (value, check) => Array.isArray(value) && value.every(check);
+const record = (value, check) => plain(value) && Object.keys(value).every(k => check(value[k], k));
+const watch = value => plain(value) && Object.keys(value).length <= MAX_WATCH;
+const index = (n, length) => Number.isInteger(n) && n >= 0 && n < length;
+const decimal = key => /^(0|[1-9]\d*)$/.test(key);
+const pair = value => Array.isArray(value) && value.length === 2;
+
+function text(value, max) {
+  const short = s => string(s) && s.length <= max;
+  return short(value) || (only(value, ['ar', 'en']) && Object.keys(value).length > 0 && record(value, short));
+}
+
+function calc(item) {
+  if (!only(item, ['label', 'unit', 'expr', 'show', 'value']) ||
+      !optional(item, 'label', v => text(v, MAX_LABEL)) || !optional(item, 'unit', string)) return false;
+  if (Object.hasOwn(item, 'expr')) {
+    return string(item.expr) && item.expr.length <= MAX_EXPR && !('show' in item) && !('value' in item);
+  }
+  return string(item.show) && Object.hasOwn(item, 'value');
+}
+
+function nodesValid(type, state, nodes, ids) {
+  for (const node of nodes) {
+    if (!plain(node) || !isId(node.id) || ids.has(node.id)) return false;
+    ids.add(node.id);
+  }
+  const known = id => ids.has(id);
+  const pointer = id => id === null || known(id);
+  if (type === 'graph') {
+    if (!nodes.every(node => only(node, ['id', 'label']) && optional(node, 'label', string)) ||
+        !optional(state, 'labels', v => record(v, (label, id) => known(id) && string(label)))) return false;
+    const keys = new Set();
+    if (!optional(state, 'edges', edges => list(edges, edge => {
+      if (!only(edge, ['from', 'to', 'w', 'directed']) || !known(edge.from) || !known(edge.to) ||
+          !optional(edge, 'w', Number.isFinite) || !optional(edge, 'directed', v => typeof v === 'boolean')) return false;
+      keys.add(edge.from + '>' + edge.to);
+      if (!edge.directed) keys.add(edge.to + '>' + edge.from);
+      return true;
+    }))) return false;
+    return optional(state, 'ehl', v => record(v, (role, k) => keys.has(k) && roles.has(role)));
+  }
+  if (!optional(state, 'ptr', v => record(v, pointer))) return false;
+  if (type === 'list') {
+    return optional(state, 'head', pointer) && nodes.every(node =>
+      only(node, ['id', 'value', 'next']) && Object.hasOwn(node, 'value') && optional(node, 'next', pointer));
+  }
+  return optional(state, 'root', known) && nodes.every(node =>
+    only(node, ['id', 'value', 'left', 'right', 'children']) && Object.hasOwn(node, 'value') &&
+    optional(node, 'left', known) && optional(node, 'right', known) && optional(node, 'children', v => list(v, known)));
+}
+
+function validState(type, state, content) {
+  if (!Array.isArray(content)) return false;
+  const inBounds = i => index(i, content.length);
+  let keyValid = k => decimal(k) && inBounds(Number(k));
+  switch (type) {
+    case 'array':
+    case 'bars':
+      if ((type === 'bars' && !content.every(Number.isFinite)) ||
+          !optional(state, 'ptr', v => record(v, inBounds)) ||
+          !optional(state, 'sorted', v => list(v, inBounds)) ||
+          !optional(state, 'range', v => pair(v) && v.every(inBounds) && v[0] <= v[1])) return false;
+      break;
+    case 'matrix': {
+      const cell = v => pair(v) && inBounds(v[0]) && index(v[1], content[v[0]].length);
+      if (!content.every(Array.isArray) || !optional(state, 'ptr', v => record(v, cell)) ||
+          !optional(state, 'rowLabels', v => list(v, string)) ||
+          !optional(state, 'colLabels', v => list(v, string))) return false;
+      keyValid = k => /^(0|[1-9]\d*),(0|[1-9]\d*)$/.test(k) && cell(k.split(',').map(Number));
+      break;
+    }
+    case 'map': {
+      if (!content.every(v => pair(v) && string(v[0]))) return false;
+      const keys = new Set(content.map(v => v[0]));
+      keyValid = k => keys.has(k);
+      break;
+    }
+    case 'callstack':
+      return content.every(f => only(f, ['fn', 'vars', 'ret', 'state']) && string(f.fn) &&
+        optional(f, 'vars', watch) && optional(f, 'state', v => roles.has(v)));
+    case 'list':
+    case 'tree':
+    case 'graph': {
+      const ids = new Set();
+      if (!nodesValid(type, state, content, ids)) return false;
+      keyValid = k => ids.has(k);
+      break;
+    }
+  }
+  return optional(state, 'hl', v => record(v, (role, k) => roles.has(role) && keyValid(k)));
+}
+
+/**
+ * Create the shape callback for shared/protocol.checkFrames, once per sequence.
+ * Protocol checks plain JSON and size. Only persistent fields carry across frames.
+ * @param {{id:string,type:string}[]} structures @param {number} [lastLine]
+ * @returns {(frame:object) => boolean}
+ */
+function createFrameValidator(structures, lastLine = Infinity) {
+  if (!Array.isArray(structures) || !structures.length || structures.length > MAX_STRUCTURES ||
+      !structures.every(s => plain(s) && isId(s.id) && fields.has(s.type))) return () => false;
+  const types = new Map(structures.map(s => [s.id, s.type]));
+  if (types.size !== structures.length) return () => false;
+  const previous = new Map();
+  const line = n => Number.isInteger(n) && n >= 1 && n <= lastLine;
+  return frame => {
+    if (!only(frame, ['line', 'text', 'event', 'vars', 's', 'counters', 'calc']) ||
+        !optional(frame, 'line', v => line(v) || (list(v, line) && v.length > 0)) ||
+        !optional(frame, 'text', v => text(v, MAX_TEXT)) ||
+        !optional(frame, 'event', v => events.has(v)) || !optional(frame, 'vars', watch) ||
+        !optional(frame, 'counters', v => record(v, Number.isFinite)) ||
+        !optional(frame, 'calc', v => list(v, calc)) || !optional(frame, 's', plain)) return false;
+    for (const [id, patch] of Object.entries(frame.s ?? {})) {
+      const type = types.get(id);
+      const keys = fields.get(type);
+      if (!keys || !only(patch, keys)) return false;
+      const state = Object.create(null);
+      const old = previous.get(id);
+      for (const key of keys) {
+        if (Object.hasOwn(patch, key)) state[key] = patch[key];
+        else if (key !== 'hl' && key !== 'ehl' && old && Object.hasOwn(old, key)) state[key] = old[key];
+      }
+      if (!validState(type, state, state[keys[0]])) return false;
+      previous.set(id, state);
+    }
+    return true;
+  };
+}
+
+/** @param {string} id @param {number} value @param {number} [min] @param {number} [max] */
+function numberInput(id, value, min = -999, max = 999) {
+  return { id, label: caption({ key: 'input.' + id }), type: 'number', value, min, max, step: 1 };
+}
+
+/** @param {number[]} value @param {boolean} [search] */
+function numbers(value, search = false) {
+  return {
+    id: 'array', label: caption({ key: 'input.array' }), type: 'list', itemType: 'number',
+    min: -999, max: 999, minItems: search ? 1 : 2, maxItems: search ? 24 : 16, value
+  };
+}
+
+/** @param {string} id @param {string[]} choices */
+function select(id, choices) {
+  return {
+    id, label: caption({ key: 'input.' + id }), type: 'select', value: choices[0],
+    options: choices.map(value => ({ value, label: value }))
+  };
+}
+
+function fits(input, value) {
+  if (input.type === 'graph' || input.type === 'tree') return true;
+  if (input.type === 'number' && !Number.isInteger(value)) return false;
+  if (input.type === 'list') {
+    if (!Array.isArray(value) || value.length < input.minItems || value.length > input.maxItems) return false;
+    for (let i = 0; i < value.length; i++) {
+      if (!Object.hasOwn(value, i) || (input.itemType === 'number' && !Number.isInteger(value[i]))) return false;
+    }
+  }
+  return coerceInput(input, value).ok;
+}
+
+/** Array snapshot description. Pointers and sorted indices reset explicitly on each step.
+ * @param {unknown[]} values @param {object} [ptr] @param {object} [hl]
+ * @param {number[]} [sorted] @param {number[]} [range]
+ */
+function cells(values, ptr = {}, hl = {}, sorted = [], range = [0, values.length - 1]) {
+  const state = { values, ptr, hl, sorted };
+  if (values.length) state.range = range;
+  return state;
+}
+
+/** @param {number} start @param {number} end Inclusive. */
+function indices(start, end) {
+  return Array.from({ length: end - start + 1 }, (_, i) => start + i);
+}
+
+function finding(code, path, message, hint) {
+  return { code, path, severity: 'error', message, hint };
+}
+
+// Preserve null prototypes on node and edge tables when copying a snapshot.
+function snapshot(value) {
+  if (value === null || typeof value !== 'object') return value;
+  if (Array.isArray(value)) return value.map(snapshot);
+  const copy = Object.getPrototypeOf(value) === null ? Object.create(null) : {};
+  for (const key of Object.keys(value)) copy[key] = snapshot(value[key]);
+  return copy;
+}
+
+/**
+ * Each pseudocode line names one anchor. Its wording key and parameters are
+ * recoverable from the wire-format line and vars, with no extra Frame fields.
+ * @param {object} spec
+ * @param {Function} execute
+ * @returns {object} trace(values) returns {ok, frames, result, finding, truncated, overflow}.
+ * run(values) returns the frame array on success or the failed trace including its finding.
+ */
+function defineTracer(spec, execute) {
+  const { id, inputs, lines, counters, structures, hint } = spec;
+  const defaults = defaultsOf(inputs);
+  const kinds = Object.create(null);
+  for (const input of inputs) kinds[input.id] = input.type;
+  const anchors = Object.keys(lines);
+  const pseudocode = Object.values(lines).join('\n');
+  const schema = Object.entries(structures).map(([id, type]) => ({ id, type }));
+  const row = hint + ' | ' + schema.map(s => s.id + ': ' + s.type).join(', ') + ' | ' + counters.join(', ');
+  const controls = inputs.filter(i => i.type !== 'graph' && i.type !== 'tree')
+    .map(({ minItems, ...control }) => control);
+
+  function inputsFor(values = defaults) {
+    if (!defaults.graph) return controls;
+    const nodes = (values.graph ?? defaults.graph).nodes;
+    return nodes.length === 1 ? [] : [select('start', nodes)];
+  }
+
+  function explain(frame) {
+    return { key: id + '.' + anchors[frame.line - 1], params: frame.vars };
+  }
+
+  function trace(values = {}) {
+    const frames = [];
+    function fail(finding, truncated = false) {
+      return { ok: false, frames, result: null, finding, truncated, overflow: truncated };
+    }
+    function invalid(key) {
+      return fail(finding('E070', key ? 'values.' + key : 'values', 'Invalid input for ' + id + '.', row));
+    }
+    let data;
+    try {
+      // The protocol's default check accepts plain, bounded JSON records only.
+      if (!checkFrames([values]).ok || Object.keys(values).some(k => !Object.hasOwn(defaults, k))) return invalid();
+      data = snapshot(overlay(defaults, values));
+      for (const input of inputs) {
+        const key = input.id;
+        if (key === 'start') {
+          if (!Object.hasOwn(values, key)) data.start = data.graph.nodes[0];
+          if (!data.graph.nodes.includes(data.start)) return invalid(key);
+        } else if (!fits(input, data[key])) return invalid(key);
+        if (spec.checks?.[key] && !spec.checks[key](data[key])) return invalid(key);
+      }
+    } catch {
+      return invalid();
+    }
+    const totals = Object.fromEntries(counters.map(key => [key, 0]));
+    const stop = Symbol();
+    function emit(anchor, event, vars, s) {
+      if (frames.length === MAX_FRAMES) throw stop;
+      const line = anchors.indexOf(anchor) + 1;
+      const text = caption(explain({ line, vars }));
+      frames.push(snapshot({ line, text, event, vars, s, counters: totals }));
+    }
+    let result;
+    let overflow = false;
+    try {
+      result = execute(data, emit, totals);
+    } catch (error) {
+      if (error !== stop) throw error;
+      overflow = true;
+    }
+    const checked = checkFrames(frames, { checkFrame: createFrameValidator(schema, anchors.length) });
+    if (!checked.ok) {
+      frames.length = 0;
+      return fail(finding('E071', 'frames', checked.error, 'Check the declared structures.'));
+    }
+    if (overflow) return fail(finding('E006', 'frames', 'error.budget', 'Use at most ' + MAX_FRAMES + ' frames.'), true);
+    return { ok: true, frames, result, finding: null, truncated: false, overflow: false };
+  }
+
+  function run(values) {
+    const output = trace(values);
+    return output.ok ? output.frames : output;
+  }
+
+  return {
+    id, name: id, kinds, inputs: controls, inputsFor, defaults, structures: schema,
+    counters, pseudocode, anchors, explain, trace, run
+  };
+}
+
+return { createFrameValidator, numberInput, numbers, select, cells, indices, defineTracer };
+})();
+
+// engine/src/tracers/linear-search.js
+const __vx_19 = (function () {
+const { cells, defineTracer, numberInput, numbers } = __vx_18;
+
+const tracer = defineTracer({
+  id: 'linear-search',
+  inputs: [numbers([7, 3, 9, 4, 12, 5], true), numberInput('target', 4)],
+  hint: 'linear-search | array: 1–24 integers [-999,999], [7,3,9,4,12,5] | target: integer [-999,999], 4',
+  structures: { array: 'array' },
+  counters: ['comparisons'],
+  lines: {
+    loop: 'for i = 0 to length(array) - 1',
+    compare: '  if array[i] == target',
+    found: '    return i',
+    'not-found': 'return -1'
+  }
+}, ({ array, target }, emit, count) => {
+  for (let i = 0; i < array.length; i++) {
+    const vars = { i, target, value: array[i] };
+    function step(anchor, event, role) {
+      emit(anchor, event, vars, { array: cells(array, { i }, { [i]: role }) });
+    }
+    step('loop', 'read', 'read');
+    count.comparisons++;
+    step('compare', 'compare', 'compare');
+    if (array[i] === target) {
+      step('found', 'found', 'found');
+      return i;
+    }
+  }
+  emit('not-found', 'not-found', { target }, { array: cells(array) });
+  return -1;
+});
+
+return { tracer };
+})();
+
+// engine/src/tracers/binary-search.js
+const __vx_20 = (function () {
+const { cells, defineTracer, numberInput, numbers } = __vx_18;
+
+const tracer = defineTracer({
+  id: 'binary-search',
+  inputs: [numbers([2, 5, 8, 12, 16, 23, 38, 56], true), numberInput('target', 23)],
+  checks: { array: a => a.every((v, i) => !i || a[i - 1] <= v) },
+  hint: 'binary-search | array: 1–24 ascending integers [-999,999], [2,5,8,12,16,23,38,56] | target: integer [-999,999], 23',
+  structures: { array: 'array' },
+  counters: ['comparisons'],
+  lines: {
+    init: 'lo = 0, hi = length(array) - 1',
+    loop: 'while lo <= hi',
+    mid: '  mid = floor((lo + hi) / 2)',
+    compare: '  compare array[mid] with target',
+    'go-left': '  if greater then hi = mid - 1',
+    'go-right': '  if smaller then lo = mid + 1',
+    found: '  if equal then return mid',
+    'not-found': 'return -1'
+  }
+}, ({ array, target }, emit, count) => {
+  let lo = 0;
+  let hi = array.length - 1;
+  function step(anchor, event = 'info', mid) {
+    const vars = { lo, hi, target };
+    const ptr = lo <= hi ? { lo, hi } : {};
+    const hl = {};
+    if (mid !== undefined) {
+      vars.mid = mid;
+      vars.value = array[mid];
+      ptr.mid = mid;
+      hl[mid] = event;
+    }
+    if (lo > hi) array.forEach((_, i) => { hl[i] = 'dim'; });
+    emit(anchor, event, vars, { array: cells(array, ptr, hl, [], lo <= hi ? [lo, hi] : undefined) });
+  }
+
+  step('init');
+  while (lo <= hi) {
+    step('loop');
+    const mid = Math.floor((lo + hi) / 2);
+    step('mid', 'read', mid);
+    count.comparisons++;
+    step('compare', 'compare', mid);
+    if (array[mid] === target) {
+      step('found', 'found', mid);
+      return mid;
+    }
+    if (array[mid] > target) {
+      hi = mid - 1;
+      step('go-left');
+    } else {
+      lo = mid + 1;
+      step('go-right');
+    }
+  }
+  step('not-found', 'not-found');
+  return -1;
+});
+
+return { tracer };
+})();
+
+// engine/src/tracers/bubble-sort.js
+const __vx_21 = (function () {
+const { cells, defineTracer, indices, numbers } = __vx_18;
+
+const tracer = defineTracer({
+  id: 'bubble-sort',
+  inputs: [numbers([5, 2, 9, 1, 6])],
+  hint: 'bubble-sort | array: 2–16 integers [-999,999], [5,2,9,1,6]',
+  structures: { array: 'bars' },
+  counters: ['comparisons', 'swaps'],
+  lines: {
+    outer: 'for end = length(array) - 1 downto 1',
+    inner: '  for i = 0 to end - 1',
+    compare: '    if array[i] > array[i + 1]',
+    swap: '      swap array[i], array[i + 1]',
+    done: 'return array'
+  }
+}, ({ array }, emit, count) => {
+  const last = array.length - 1;
+  for (let end = last; end > 0; end--) {
+    const sorted = indices(end + 1, last);
+    emit('outer', 'info', { end }, { array: cells(array, { end }, {}, sorted) });
+    for (let i = 0; i < end; i++) {
+      const j = i + 1;
+      const vars = { end, i, j, left: array[i], right: array[j] };
+      function step(anchor, event) {
+        emit(anchor, event, vars, { array: cells(array, { i, j }, { [i]: event, [j]: event }, sorted) });
+      }
+      step('inner', 'read');
+      count.comparisons++;
+      step('compare', 'compare');
+      if (array[i] > array[j]) {
+        [array[i], array[j]] = [array[j], array[i]];
+        count.swaps++;
+        step('swap', 'swap');
+      }
+    }
+  }
+  emit('done', 'done', {}, { array: cells(array, {}, {}, indices(0, last)) });
+  return array;
+});
+
+return { tracer };
+})();
+
+// engine/src/tracers/insertion-sort.js
+const __vx_22 = (function () {
+const { cells, defineTracer, indices, numbers } = __vx_18;
+
+const tracer = defineTracer({
+  id: 'insertion-sort',
+  inputs: [numbers([5, 2, 9, 1, 6])],
+  hint: 'insertion-sort | array: 2–16 integers [-999,999], [5,2,9,1,6]',
+  structures: { array: 'bars' },
+  counters: ['comparisons', 'writes'],
+  lines: {
+    outer: 'for i = 1 to length(array) - 1',
+    pick: '  key = array[i], j = i',
+    compare: '  while j > 0 and array[j - 1] > key',
+    shift: '    array[j] = array[j - 1], j = j - 1',
+    insert: '  array[j] = key',
+    done: 'return array'
+  }
+}, ({ array }, emit, count) => {
+  for (let i = 1; i < array.length; i++) {
+    const prefix = indices(0, i - 1);
+    emit('outer', 'info', { i }, { array: cells(array, { i }, { [i]: 'active' }, prefix) });
+    const key = array[i];
+    let j = i;
+    emit('pick', 'read', { i, key, j }, { array: cells(array, { i }, { [i]: 'read' }, prefix) });
+    while (j > 0) {
+      const value = array[j - 1];
+      count.comparisons++;
+      emit('compare', 'compare', { i, j, key, value }, {
+        array: cells(array, { j }, { [j - 1]: 'compare', [j]: 'active' })
+      });
+      if (value <= key) break;
+      array[j] = value;
+      count.writes++;
+      j--;
+      emit('shift', 'write', { i, j, key, value }, {
+        array: cells(array, { j }, { [j]: 'active', [j + 1]: 'write' })
+      });
+    }
+    array[j] = key;
+    count.writes++;
+    emit('insert', 'write', { i, j, key }, {
+      array: cells(array, { j }, { [j]: 'write' }, indices(0, i))
+    });
+  }
+  emit('done', 'done', {}, { array: cells(array, {}, {}, indices(0, array.length - 1)) });
+  return array;
+});
+
+return { tracer };
+})();
+
+// engine/src/tracers/merge-sort.js
+const __vx_23 = (function () {
+const { cells, defineTracer, indices, numbers } = __vx_18;
+
+const tracer = defineTracer({
+  id: 'merge-sort',
+  inputs: [numbers([6, 3, 8, 1, 7, 2])],
+  hint: 'merge-sort | array: 2–16 integers [-999,999], [6,3,8,1,7,2]',
+  structures: { array: 'bars', aux: 'array', calls: 'callstack' },
+  counters: ['comparisons', 'writes'],
+  lines: {
+    split: 'mergeSort(lo, hi): if lo >= hi return, else mid = floor((lo + hi) / 2)',
+    'recurse-left': '  mergeSort(lo, mid)',
+    'recurse-right': '  mergeSort(mid + 1, hi)',
+    merge: '  copy array[lo..hi] into aux, i = lo, j = mid + 1',
+    compare: '  for k = lo to hi choose the smaller remaining head (left on ties)',
+    write: '    array[k] = aux[head], advance head',
+    done: 'return array'
+  }
+}, ({ array }, emit, count) => {
+  const calls = [];
+  const aux = array.map(() => null);
+  function sort(lo, hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    const vars = { lo, mid, hi };
+    calls.push({ fn: 'mergeSort', vars: { lo, hi } });
+    function step(anchor, event, extra = {}, hl = {}, auxHl = {}) {
+      emit(anchor, event, { ...vars, ...extra }, {
+        array: cells(array, {}, hl, [], [lo, hi]),
+        aux: cells(aux, {}, auxHl, [], [lo, hi]),
+        calls: { frames: calls }
+      });
+    }
+    step('split', 'call', {}, { [mid]: 'active' });
+    if (lo < hi) {
+      step('recurse-left', 'call', {}, { [lo]: 'active' });
+      sort(lo, mid);
+      step('recurse-right', 'call', {}, { [mid + 1]: 'active' });
+      sort(mid + 1, hi);
+      for (let k = lo; k <= hi; k++) aux[k] = array[k];
+      let i = lo;
+      let j = mid + 1;
+      step('merge', 'read', { i, j }, {}, { [i]: 'read', [j]: 'read' });
+      for (let k = lo; k <= hi; k++) {
+        if (i <= mid && j <= hi) {
+          count.comparisons++;
+          step('compare', 'compare', { i, j, k, left: aux[i], right: aux[j] },
+            { [k]: 'active' }, { [i]: 'compare', [j]: 'compare' });
+        }
+        const head = j > hi || (i <= mid && aux[i] <= aux[j]) ? i++ : j++;
+        array[k] = aux[head];
+        count.writes++;
+        step('write', 'write', { i, j, k, value: array[k] }, { [k]: 'write' }, { [head]: 'read' });
+      }
+    }
+    calls.pop();
+  }
+  sort(0, array.length - 1);
+  emit('done', 'done', {}, {
+    array: cells(array, {}, {}, indices(0, array.length - 1)),
+    aux: cells(aux), calls: { frames: calls }
+  });
+  return array;
+});
+
+return { tracer };
+})();
+
+// engine/src/tracers/quick-sort.js
+const __vx_24 = (function () {
+const { cells, defineTracer, indices, numbers, select } = __vx_18;
+
+const tracer = defineTracer({
+  id: 'quick-sort',
+  inputs: [numbers([6, 3, 8, 1, 7, 2]), select('pivot', ['last', 'first', 'middle'])],
+  hint: 'quick-sort | array: 2–16 integers [-999,999], [6,3,8,1,7,2] | pivot: last (default), first or middle',
+  structures: { array: 'bars', calls: 'callstack' },
+  counters: ['comparisons', 'swaps'],
+  lines: {
+    partition: 'quickSort(lo, hi): if lo >= hi return',
+    pivot: '  move chosen pivot to hi, i = lo',
+    compare: '  for j = lo to hi - 1 if array[j] < pivot',
+    swap: '    swap array[i], array[j] and advance i',
+    'place-pivot': '  swap array[i], array[hi]',
+    'recurse-left': '  quickSort(lo, i - 1)',
+    'recurse-right': '  quickSort(i + 1, hi)',
+    done: 'return array'
+  }
+}, ({ array, pivot }, emit, count) => {
+  const calls = [];
+  const sorted = [];
+  function swap(i, j) {
+    if (i === j) return;
+    [array[i], array[j]] = [array[j], array[i]];
+    count.swaps++;
+  }
+  function sort(lo, hi) {
+    const vars = { lo, hi };
+    calls.push({ fn: 'quickSort', vars: { lo, hi } });
+    function step(anchor, event, hl, ptr = {}) {
+      emit(anchor, event, vars, {
+        array: cells(array, ptr, hl, sorted, [lo, hi]), calls: { frames: calls }
+      });
+    }
+    if (lo === hi) sorted.push(lo);
+    step('partition', 'call', { [lo]: 'active' });
+    if (lo < hi) {
+      const p = pivot === 'last' ? hi : pivot === 'first' ? lo : Math.floor((lo + hi) / 2);
+      vars.pivot = array[p];
+      swap(p, hi);
+      let i = lo;
+      vars.i = i;
+      step('pivot', p === hi ? 'read' : 'swap', { [p]: 'swap', [hi]: 'pivot' }, { i });
+      for (let j = lo; j < hi; j++) {
+        vars.i = i;
+        vars.j = j;
+        vars.value = array[j];
+        count.comparisons++;
+        step('compare', 'compare', { [hi]: 'pivot', [j]: 'compare' }, { i, j });
+        if (array[j] < vars.pivot) {
+          if (i !== j) {
+            swap(i, j);
+            step('swap', 'swap', { [i]: 'swap', [j]: 'swap', [hi]: 'pivot' }, { i, j });
+          }
+          i++;
+        }
+      }
+      delete vars.j;
+      delete vars.value;
+      vars.i = i;
+      swap(i, hi);
+      sorted.push(i);
+      step('place-pivot', i === hi ? 'info' : 'swap', { [hi]: 'swap', [i]: 'pivot' }, { i });
+      if (lo < i) {
+        step('recurse-left', 'call', { [i]: 'sorted', [lo]: 'active' });
+        sort(lo, i - 1);
+      }
+      if (i < hi) {
+        step('recurse-right', 'call', { [i]: 'sorted', [hi]: 'active' });
+        sort(i + 1, hi);
+      }
+    }
+    calls.pop();
+  }
+  sort(0, array.length - 1);
+  emit('done', 'done', {}, {
+    array: cells(array, {}, {}, indices(0, array.length - 1)), calls: { frames: calls }
+  });
+  return array;
+});
+
+return { tracer };
+})();
+
+// engine/src/tracers/bfs.js
+const __vx_25 = (function () {
+const { isId } = __vx_4;
+const { plain } = __vx_17;
+const { cells, defineTracer, select } = __vx_18;
+
+const graph = {
+  nodes: ['A', 'B', 'C', 'D', 'E', 'F'],
+  edges: [['A', 'B'], ['A', 'C'], ['B', 'D'], ['C', 'D'], ['D', 'E'], ['E', 'F']]
+};
+
+function validGraph(g) {
+  if (!plain(g) || Object.keys(g).some(k => !['nodes', 'edges', 'directed'].includes(k)) ||
+      (Object.hasOwn(g, 'directed') && typeof g.directed !== 'boolean') ||
+      !Array.isArray(g.nodes) || !g.nodes.length || g.nodes.length > 16 ||
+      !Array.isArray(g.edges) || g.edges.length > 40) return false;
+  const ids = new Set(g.nodes);
+  if (ids.size !== g.nodes.length || !Array.from(ids).every(isId)) return false;
+  for (const edge of g.edges) {
+    if (!Array.isArray(edge) || edge.length !== 2 || !ids.has(edge[0]) || !ids.has(edge[1])) return false;
+  }
+  return true;
+}
+
+/** Shared adjacency, edge accounting and stage snapshots for the two traversals.
+ * @param {string} id @param {object} lines @param {Function} walk
+ */
+function graphTracer(id, lines, walk) {
+  const container = id === 'bfs' ? 'queue' : 'stack';
+  return defineTracer({
+    id, lines,
+    inputs: [{ id: 'graph', type: 'graph', value: graph }, select('start', graph.nodes)],
+    checks: { graph: validGraph },
+    hint: id + ' | graph: 1–16 distinct node ids, up to 40 edges, optional directed boolean, ' +
+      JSON.stringify(graph) + ' | start: node id, first by default',
+    structures: { graph: 'graph', [container]: container, order: 'array' },
+    counters: ['visits', 'edgeChecks']
+  }, ({ graph, start }, emit, count) => {
+    const nodes = graph.nodes.map(id => ({ id }));
+    const neighbors = new Map(graph.nodes.map(id => [id, []]));
+    const directed = graph.directed ?? false;
+    const edges = graph.edges.map(([from, to]) => {
+      neighbors.get(from).push(to);
+      if (!directed && from !== to) neighbors.get(to).push(from);
+      return { from, to, directed };
+    });
+    const order = [];
+    const frontier = [start];
+    const labels = Object.create(null);
+    function step(anchor, event, node, next) {
+      if (event === 'visit') {
+        order.push(node);
+        count.visits++;
+      }
+      const hl = Object.create(null);
+      const ehl = Object.create(null);
+      const vars = { start, node };
+      for (const id of frontier) hl[id] = 'frontier';
+      for (const id of order) hl[id] = 'visited';
+      hl[node] = 'active';
+      if (next !== undefined) {
+        vars.next = next;
+        ehl[node + '>' + next] = event === 'push' ? 'frontier' : 'read';
+        if (anchor === 'neighbor') count.edgeChecks++;
+      }
+      const active = frontier.indexOf(next ?? node);
+      emit(anchor, event, vars, {
+        graph: { nodes, edges, hl, ehl, labels },
+        [container]: { items: frontier, hl: active < 0 ? {} : { [active]: 'active' } },
+        order: cells(order, {}, event === 'visit' ? { [order.length - 1]: 'write' } : {})
+      });
+    }
+    walk(frontier, neighbors, step, labels);
+    const hl = Object.create(null);
+    for (const id of order) hl[id] = 'visited';
+    emit('done', 'done', { start, visits: order.length }, {
+      graph: { nodes, edges, hl, ehl: {}, labels },
+      [container]: { items: frontier, hl: {} }, order: cells(order)
+    });
+    return order;
+  });
+}
+
+const tracer = graphTracer('bfs', {
+  init: 'queue = [start], distance[start] = 0',
+  loop: 'while queue is not empty',
+  dequeue: '  node = dequeue()',
+  visit: '  visit(node)',
+  neighbor: '  for each next in neighbors[node]',
+  enqueue: '    if unseen then distance[next] = distance[node] + 1, enqueue(next)',
+  done: 'return order'
+}, (queue, neighbors, step, labels) => {
+  labels[queue[0]] = '0';
+  step('init', 'push', queue[0]);
+  while (queue.length) {
+    step('loop', 'info', queue[0]);
+    const node = queue.shift();
+    step('dequeue', 'pop', node);
+    step('visit', 'visit', node);
+    for (const next of neighbors.get(node)) {
+      step('neighbor', 'read', node, next);
+      if (Object.hasOwn(labels, next)) continue;
+      labels[next] = String(Number(labels[node]) + 1);
+      queue.push(next);
+      step('enqueue', 'push', node, next);
+    }
+  }
+});
+
+return { graphTracer, tracer };
+})();
+
+// engine/src/tracers/dfs.js
+const __vx_26 = (function () {
+const { graphTracer } = __vx_25;
+
+const tracer = graphTracer('dfs', {
+  init: 'stack = [start]',
+  loop: 'while stack is not empty, node = top(stack)',
+  visit: '  on first arrival visit(node)',
+  pop: '  if all neighbors checked then pop() and continue',
+  neighbor: '  next = next unchecked neighbor of node',
+  push: '  if next is unvisited then push(next)',
+  done: 'return order'
+}, (stack, neighbors, step) => {
+  const cursor = new Map();
+  step('init', 'push', stack[0]);
+  while (stack.length) {
+    const node = stack.at(-1);
+    step('loop', 'info', node);
+    if (!cursor.has(node)) {
+      cursor.set(node, 0);
+      step('visit', 'visit', node);
+    }
+    const i = cursor.get(node);
+    if (i === neighbors.get(node).length) {
+      stack.pop();
+      step('pop', 'pop', node);
+      continue;
+    }
+    const next = neighbors.get(node)[i];
+    cursor.set(node, i + 1);
+    step('neighbor', 'read', node, next);
+    if (!cursor.has(next)) {
+      stack.push(next);
+      step('push', 'push', node, next);
+    }
+  }
+});
+
+return { tracer };
+})();
+
+// engine/src/tracers/tree-traversal.js
+const __vx_27 = (function () {
+const { isId } = __vx_4;
+const { plain } = __vx_17;
+const { cells, defineTracer, select } = __vx_18;
+
+const tree = {
+  root: 'n8',
+  nodes: [
+    { id: 'n8', value: 8, left: 'n3', right: 'n10' },
+    { id: 'n3', value: 3, left: 'n1', right: 'n6' },
+    { id: 'n10', value: 10, right: 'n14' },
+    { id: 'n1', value: 1 }, { id: 'n6', value: 6 }, { id: 'n14', value: 14 }
+  ]
+};
+
+function validTree(tree) {
+  if (!plain(tree) || Object.keys(tree).some(k => k !== 'root' && k !== 'nodes') ||
+      !isId(tree.root) || !Array.isArray(tree.nodes) || !tree.nodes.length || tree.nodes.length > 15) return false;
+  const nodes = new Map();
+  for (const node of tree.nodes) {
+    if (!plain(node) || Object.keys(node).some(k => !['id', 'value', 'left', 'right'].includes(k)) ||
+        !isId(node.id) || nodes.has(node.id)) return false;
+    const v = node.value;
+    if (typeof v !== 'string' && (!Number.isInteger(v) || Math.abs(v) > 999)) return false;
+    nodes.set(node.id, node);
+  }
+  const pending = [tree.root];
+  while (pending.length) {
+    const id = pending.pop();
+    const node = nodes.get(id);
+    if (!node) return false; // Missing, repeated or cyclic child.
+    nodes.delete(id);
+    for (const key of ['left', 'right']) {
+      if (Object.hasOwn(node, key)) pending.push(node[key]);
+    }
+  }
+  return nodes.size === 0;
+}
+
+const tracer = defineTracer({
+  id: 'tree-traversal',
+  inputs: [
+    { id: 'tree', type: 'tree', value: tree },
+    select('order', ['inorder', 'preorder', 'postorder', 'level'])
+  ],
+  checks: { tree: validTree },
+  hint: 'tree-traversal | tree: binary tree of 1–15 nodes with distinct ids and string or integer [-999,999] values, ' +
+    JSON.stringify(tree) + ' | order: inorder (default), preorder, postorder or level',
+  structures: { tree: 'tree', calls: 'callstack', queue: 'queue', output: 'array' },
+  counters: ['visits'],
+  lines: {
+    visit: 'visit(node): append value before, between or after the two recursive calls',
+    'go-left': '  if left then traverse(left)',
+    'go-right': '  if right then traverse(right)',
+    return: '  return',
+    enqueue: 'level: enqueue root, then enqueue each visited node’s children left to right',
+    dequeue: '  while queue is not empty, visit(dequeue())',
+    done: 'return output'
+  }
+}, ({ tree, order }, emit, count) => {
+  const { root, nodes } = tree;
+  const byId = new Map(nodes.map(node => [node.id, node]));
+  const visited = new Set();
+  const output = [];
+  const calls = [];
+  const queue = [];
+
+  function step(anchor, event, node, child) {
+    const hl = Object.create(null);
+    for (const id of visited) hl[id] = 'visited';
+    for (const id of queue) hl[id] = 'frontier';
+    const vars = { order };
+    const ptr = {};
+    if (node !== undefined) {
+      vars.node = node;
+      ptr.node = node;
+      hl[node] = 'active';
+    }
+    if (child !== undefined) {
+      vars.child = child;
+      hl[child] = 'frontier';
+    }
+    emit(anchor, event, vars, {
+      tree: { nodes, root, ptr, hl },
+      calls: { frames: calls },
+      queue: { items: queue, hl: event === 'push' ? { [queue.length - 1]: 'frontier' } : {} },
+      output: cells(output, {}, event === 'visit' ? { [output.length - 1]: 'write' } : {})
+    });
+  }
+
+  function visit(id) {
+    visited.add(id);
+    output.push(byId.get(id).value);
+    count.visits++;
+    step('visit', 'visit', id);
+  }
+  function traverse(id) {
+    const { left, right } = byId.get(id);
+    calls.push({ fn: 'traverse', vars: { node: id } });
+    if (order === 'preorder') visit(id);
+    if (left) {
+      step('go-left', 'call', id, left);
+      traverse(left);
+    }
+    if (order === 'inorder') visit(id);
+    if (right) {
+      step('go-right', 'call', id, right);
+      traverse(right);
+    }
+    if (order === 'postorder') visit(id);
+    step('return', 'return', id);
+    calls.pop();
+  }
+
+  if (order === 'level') {
+    queue.push(root);
+    step('enqueue', 'push', root);
+    while (queue.length) {
+      const id = queue.shift();
+      step('dequeue', 'pop', id);
+      visit(id);
+      const { left, right } = byId.get(id);
+      for (const child of [left, right]) {
+        if (!child) continue;
+        queue.push(child);
+        step('enqueue', 'push', child);
+      }
+    }
+  } else traverse(root);
+  step('done', 'done');
+  return output;
+});
+
+return { tracer };
+})();
+
+// engine/src/tracers/stack-queue.js
+const __vx_28 = (function () {
+const { defineTracer } = __vx_18;
+const { caption } = __vx_12;
+
+const ops = ['push 3', 'push 7', 'pop', 'enqueue 4', 'enqueue 9', 'dequeue'];
+
+function validOp(op) {
+  return op === 'pop' || op === 'dequeue' ||
+    (/^(push|enqueue) -?\d+$/.test(op) && Math.abs(Number(op.split(' ')[1])) <= 999);
+}
+
+const tracer = defineTracer({
+  id: 'stack-queue',
+  inputs: [{ id: 'ops', type: 'list', itemType: 'string', minItems: 1, maxItems: 20, value: ops, label: caption({ key: 'input.ops' }) }],
+  checks: { ops: list => list.every(validOp) },
+  hint: 'stack-queue | ops: 1–20 of push N, pop, enqueue N, dequeue, integer N in [-999,999], ' + JSON.stringify(ops),
+  structures: { stack: 'stack', queue: 'queue' },
+  counters: ['pushes', 'pops'],
+  lines: {
+    push: 'push N: append N to stack',
+    pop: 'pop: remove last item of stack if present',
+    enqueue: 'enqueue N: append N to queue',
+    dequeue: 'dequeue: remove first item of queue if present',
+    underflow: 'if removal failed then report underflow and continue',
+    done: 'return stack, queue'
+  }
+}, ({ ops }, emit, count) => {
+  const stack = [];
+  const queue = [];
+  for (const [i, op] of ops.entries()) {
+    const [name, arg] = op.split(' ');
+    const items = name === 'push' || name === 'pop' ? stack : queue;
+    const vars = { i, op };
+    const state = { stack: { items: stack, hl: {} }, queue: { items: queue, hl: {} } };
+    const hl = items === stack ? state.stack.hl : state.queue.hl;
+    if (arg !== undefined) {
+      vars.value = Number(arg);
+      items.push(vars.value);
+      count.pushes++;
+      hl[items.length - 1] = 'write';
+      emit(name, 'push', vars, state);
+    } else if (items.length) {
+      vars.value = items === stack ? items.pop() : items.shift();
+      count.pops++;
+      if (items.length) hl[items === stack ? items.length - 1 : 0] = 'active';
+      emit(name, 'pop', vars, state);
+    } else {
+      emit('underflow', 'info', vars, state);
+    }
+  }
+  emit('done', 'done', { operations: ops.length }, {
+    stack: { items: stack, hl: {} }, queue: { items: queue, hl: {} }
+  });
+  return { stack, queue };
+});
+
+return { tracer };
+})();
+
+// engine/src/tracers/fibonacci.js
+const __vx_29 = (function () {
+const { cells, defineTracer, numberInput, select } = __vx_18;
+
+const tracer = defineTracer({
+  id: 'fibonacci',
+  inputs: [numberInput('n', 6, 0, 12), select('method', ['recursive', 'memo', 'iterative'])],
+  hint: 'fibonacci | n: integer 0–12, 6 | method: recursive (default), memo or iterative',
+  structures: { calls: 'callstack', memo: 'map', values: 'array' },
+  counters: ['calls', 'additions'],
+  lines: {
+    'memo-hit': 'if memo contains k then return memo[k]',
+    base: 'if k < 2 then value = k',
+    recurse: 'else if recursive or memo then find fib(k - 1) and fib(k - 2)',
+    add: 'if k >= 2 then value = values[k - 1] + values[k - 2]',
+    'memo-store': 'if memoizing then memo[k] = value',
+    return: 'return value',
+    done: 'return fib(n), or values[n] after iterating k = 0 to n'
+  }
+}, ({ n, method }, emit, count) => {
+  const calls = [];
+  const memo = new Map();
+  const values = Array(n + 1).fill(null);
+  function step(anchor, event, k, extra = {}) {
+    const role = event === 'done' ? 'found' : event === 'call' ? 'active' : event === 'return' ? 'read' : event;
+    emit(anchor, event, { n, method, k, ...extra }, {
+      calls: { frames: calls },
+      memo: { entries: Array.from(memo), hl: anchor.startsWith('memo-') ? { [k]: role } : {} },
+      values: cells(values, { k }, { [k]: role })
+    });
+  }
+  function base(k) {
+    values[k] = k;
+    step('base', 'write', k, { value: k });
+  }
+  function add(k, previous, beforePrevious) {
+    values[k] = previous + beforePrevious;
+    count.additions++;
+    step('add', 'write', k, { previous, beforePrevious, value: values[k] });
+  }
+  function fib(k) {
+    count.calls++;
+    const frame = { fn: 'fib', vars: { k } };
+    calls.push(frame);
+    const key = String(k);
+    if (memo.has(key)) {
+      values[k] = memo.get(key);
+      step('memo-hit', 'read', k, { value: values[k] });
+    } else {
+      if (k < 2) base(k);
+      else {
+        step('recurse', 'call', k);
+        add(k, fib(k - 1), fib(k - 2));
+      }
+      if (method === 'memo') {
+        memo.set(key, values[k]);
+        step('memo-store', 'write', k, { value: values[k] });
+      }
+    }
+    frame.ret = values[k];
+    step('return', 'return', k, { value: frame.ret });
+    calls.pop();
+    return frame.ret;
+  }
+  if (method === 'iterative') {
+    for (let k = 0; k <= n; k++) {
+      if (k < 2) base(k);
+      else add(k, values[k - 1], values[k - 2]);
+    }
+  } else fib(n);
+  step('done', 'done', n, { value: values[n] });
+  return values[n];
+});
+
+return { tracer };
+})();
+
+// engine/src/tracers/index.js
+const __vx_30 = (function () {
+const { tracer: linearSearch } = __vx_19;
+const { tracer: binarySearch } = __vx_20;
+const { tracer: bubbleSort } = __vx_21;
+const { tracer: insertionSort } = __vx_22;
+const { tracer: mergeSort } = __vx_23;
+const { tracer: quickSort } = __vx_24;
+const { tracer: bfs } = __vx_25;
+const { tracer: dfs } = __vx_26;
+const { tracer: treeTraversal } = __vx_27;
+const { tracer: stackQueue } = __vx_28;
+const { tracer: fibonacci } = __vx_29;
+
+const TRACERS = Object.create(null);
+for (const tracer of [
+  linearSearch, binarySearch, bubbleSort, insertionSort, mergeSort, quickSort,
+  bfs, dfs, treeTraversal, stackQueue, fibonacci
+]) TRACERS[tracer.id] = tracer;
+
+return { TRACERS };
+})();
+
+// engine/src/shared/shapes.js
+const __vx_31 = (function () {
+const C = __vx_3;
+const { ID_RE } = __vx_4;
+
+// Field order is also the print order. Strings refer to other named shapes.
+/** @param {object} fields @param {string} [required] @param {object} [aliases] @returns {object} */
+function object(fields, required = '', aliases = {}) {
+  return { kind: 'object', fields, required: required ? required.split(' ') : [], aliases };
+}
+
+/** @param {object|string} items @param {number} [max] @param {number} [min] @returns {object} */
+function array(items, max, min) {
+  return { kind: 'array', items, max, min };
+}
+
+/** @param {string} values @returns {object} */
+function enumeration(values) {
+  return { kind: 'enum', values: values.split(' ') };
+}
+
+const dict = (items, keys, max) => ({ kind: 'dict', items, keys, max });
+const tuple = (...items) => ({ kind: 'tuple', items });
+const union = (...items) => ({ kind: 'union', items });
+const number = (min, max, integer = false) => ({ kind: 'number', min, max, integer });
+const integer = (min, max) => number(min, max, true);
+const string = (max, pattern, code = 'E007') => ({ kind: 'string', max, pattern, code });
+const repeat = (pattern, n) => new RegExp('^' + pattern + '{1,' + n + '}$');
+const outcome = enumeration('ok error warn wait retry skip info');
+const lang = enumeration('ar en');
+const stepKind = enumeration('request response event query store schedule render compute decision');
+const format = enumeration('json text table tokens vector matrix');
+const nameAliases = { label: 'name', title: 'name' };
+const titleAliases = { name: 'title', label: 'title' };
+const labelAliases = { name: 'label', title: 'label' };
+const textAliases = { description: 'text', desc: 'text' };
+const line = integer(C.FIRST_LINE);
+const index = integer(C.MIN_INDEX);
+const range = tuple(line, line);
+const code = string(C.MAX_INLINE_CHARS, undefined, 'E006');
+const options = array('Text', C.MAX_QUIZ_OPTIONS, C.MIN_QUIZ_OPTIONS);
+const quiz = { q: 'Text', options, answer: index, why: 'Text' };
+const blocks = array('Block', C.MAX_BLOCKS);
+const height = integer(C.MIN_HEIGHT, C.MAX_HEIGHT);
+const inputs = array('Input', C.MAX_INPUTS);
+const values = dict('Json', 'Variable', C.MAX_INPUTS);
+const vars = dict('Json', 'Variable', C.MAX_WATCH);
+const key = string(C.MAX_VARIABLE, repeat('[A-Za-z0-9_.-]', C.MAX_VARIABLE));
+const count = integer(C.MIN_DIFF_COUNT);
+const shortText = string(C.MAX_LOG_LINE, undefined, 'E006');
+
+const SHAPES = {
+  Document: object({
+    vx: { kind: 'const', value: 1 }, meta: 'Meta',
+    entities: dict('Entity', 'Id', C.MAX_ENTITIES), sources: dict('Source', 'Id', C.MAX_SOURCES),
+    flows: dict('Flow', 'Id', C.MAX_FLOWS), views: array('View', C.MAX_VIEWS, C.MIN_VIEWS),
+    tour: 'Tour', glossary: array('Glossary', C.MAX_GLOSSARY), legend: array('Legend', C.MAX_LEGEND),
+    rendered: 'Rendered'
+  }, 'vx meta views'),
+  Meta: object({
+    title: 'Label', subtitle: 'Label', subject: 'FileName', project: 'FileName', lang, langs: array(lang),
+    modes: array(enumeration('overview deep flow architecture interactive debug compare changes teach algorithm data what-if quick')),
+    complexity: enumeration('low medium high'), basis: 'Basis', summary: 'Text',
+    frame: object({ what: 'Text', does: 'Text', solves: 'Text', why: 'Text', fits: 'Text' }, 'what does'),
+    objectives: array('Text'), analogy: object({ text: 'Text', limits: 'Text' }, 'text limits'),
+    caveats: array('Text'), consulted: array('Path')
+  }, 'title'),
+  Glossary: object({ id: 'Id', term: 'String', def: 'Text', aka: array('String') }, 'term def',
+    { definition: 'def', description: 'def', text: 'def' }),
+  Legend: object({ key: 'Id', label: 'Label', hue: enumeration('blue purple orange green red cyan gray yellow pink teal'),
+    icon: 'BuiltinKind' }, 'key label hue'),
+  Id: string(C.MAX_ID, ID_RE),
+  ScenarioId: string(C.MAX_SCENARIO_ID, ID_RE),
+  ViewId: string(C.MAX_VIEW_ID, ID_RE),
+  Variable: string(C.MAX_VARIABLE, /^[A-Za-z_]\w*$/),
+  StepId: string(C.MAX_ID, ID_RE),
+  FileName: string(undefined, /^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,79}$/u, 'E058'),
+  Path: string(C.MAX_PATH, undefined, 'E052'),
+  String: string(), Number: number(), Boolean: { kind: 'boolean' }, Null: { kind: 'null' },
+  Json: { kind: 'json' }, Expr: string(C.MAX_EXPR, undefined, 'E044'),
+  Label: { kind: 'text', max: C.MAX_LABEL }, Text: { kind: 'text', max: C.MAX_TEXT },
+  Basis: enumeration('illustrative code-derived runtime recorded hypothetical conceptual proposed'),
+  Status: enumeration('verified inferred illustrative conceptual proposed hypothetical measured assumed unknown missing'),
+  BuiltinKind: enumeration('actor ui client service process function worker model agent tool auth decision store data cache queue file event external network note concept state start end success error'),
+  Kind: string(C.MAX_ID, ID_RE),
+  Lang: string(C.MAX_LANG, repeat('[a-z0-9+#-]', C.MAX_LANG)),
+  Ref: union('String', object({ src: 'Id', lines: union(line, range) }, 'src')),
+  Refs: union('Ref', array('Ref')),
+  Origin: object({ text: 'Text', refs: 'Refs', command: 'String' }, 'text'),
+  Entity: object({
+    name: 'Label', kind: 'Kind', icon: 'BuiltinKind', sub: 'Label', summary: 'Text', does: 'Text', why: 'Text',
+    receives: union('Text', array('Text')), produces: union('Text', array('Text')), dependsOn: array('Id'),
+    tags: array('String'), files: array('Path'), refs: 'Refs', status: 'Status', note: 'Text',
+    details: blocks, advanced: blocks, drill: 'Id'
+  }, 'name', { ...nameAliases, description: 'summary', desc: 'summary', text: 'summary' }),
+  Source: object({
+    path: 'Path', code, cite: 'Cite', lines: range, expect: string(C.MAX_EXPECT, undefined, 'E006'),
+    optional: 'Boolean', lang: 'Lang', symbol: 'String', note: 'Text'
+  }),
+  Cite: object({ title: 'String', author: 'String', year: integer(C.MIN_YEAR, C.MAX_YEAR),
+    url: 'External', section: 'String' }, 'title'),
+  External: string(), Link: string(),
+  Flow: object({
+    title: 'Label', basis: 'Basis', origin: 'Origin', inputs, select: array('Rule', C.MAX_SELECT_RULES),
+    watch: array('Watch', C.MAX_WATCH), scenarios: array('Scenario', C.MAX_SCENARIOS, C.MIN_SCENARIOS)
+  }, 'scenarios', { params: 'inputs' }),
+  Rule: object({ when: 'Expr', use: 'Id', because: 'Text' }, 'use'),
+  Watch: object({ id: 'Variable', label: 'Label', init: 'Json', unit: 'String', type: 'String', at: 'Id' }, 'id'),
+  Scenario: object({
+    id: 'ScenarioId', title: 'Label', outcome: enumeration('success failure partial neutral'), desc: 'Text',
+    basis: 'Basis', origin: 'Origin', given: values, when: 'Expr', because: 'Text',
+    extends: 'Id', upto: 'Id', init: object({ set: vars, badge: dict('Label', 'Id') }),
+    failure: object({ step: 'Id', state: enumeration('confirmed suspected'), cause: 'Text', affected: array('Id') }, 'state'),
+    steps: array('StepOrUse', C.MAX_STEPS)
+  }, 'id title steps', { ...titleAliases, description: 'desc', text: 'desc', summary: 'desc' }),
+  StepOrUse: union('Step', 'Use'),
+  Use: object({ use: 'Id', from: 'Id', upto: 'Id' }, 'use'),
+  Step: object({
+    id: 'StepId', from: 'Id', to: 'Id', at: 'Id', via: 'Id', label: 'Label', text: 'Text',
+    kind: stepKind, outcome, status: 'Status', attempt: union(integer(C.MIN_ATTEMPT, C.MAX_ATTEMPT), 'String'),
+    when: 'Expr', data: 'Json', in: 'Json', out: 'Json', format, marks: 'Marks', channel: key,
+    against: 'Id', set: vars, unset: array('Variable'), badge: dict(union('Label', 'Null'), 'Id'),
+    calc: array('Calc'), decision: 'Decision', refs: 'Refs', par: key, async: 'Boolean',
+    focus: array('Id'), dur: union(number(C.MIN_DURATION, C.MAX_DURATION), 'String'), blocks, predict: 'Predict'
+  }, 'label', { ...labelAliases, ...textAliases }),
+  Calc: object({ label: 'Label', expr: 'Expr', show: 'String', value: 'Json', unit: 'String' }),
+  Decision: object({ q: 'Label', a: 'Label', options: array('DecisionOption') }, 'q a'),
+  DecisionOption: union('Label', object({ label: 'Label', to: 'Id' }, 'label')),
+  Predict: object(quiz, 'q options answer'),
+  Input: object({
+    id: 'Variable', label: 'Label', type: enumeration('number range text toggle select list'), value: 'Json',
+    min: 'Number', max: 'Number', step: { ...number(), exclusiveMin: C.MIN_STEP_EXCLUSIVE }, unit: 'String',
+    options: array(object({ value: union('String', 'Number', 'Boolean'), label: 'Label' }, 'value label'),
+      C.MAX_OPTIONS, C.MIN_OPTIONS),
+    itemType: enumeration('number string'), maxItems: integer(C.MIN_ITEMS, C.MAX_ITEMS),
+    maxLength: integer(C.MIN_INPUT_LENGTH, C.MAX_INPUT_LENGTH), validate: 'Expr', error: 'Text',
+    help: 'Text', target: 'Id', apply: enumeration('live restart')
+  }, 'id label type value', labelAliases),
+  ViewBase: object({
+    id: 'ViewId', type: 'String', title: 'Label', level: integer(C.MIN_LEVEL, C.MAX_LEVEL), intro: 'Text',
+    basis: 'Basis', notes: blocks, hidden: 'Boolean', parent: 'Id'
+  }, 'id type title', titleAliases),
+  Tour: object({ title: 'Label', autostart: 'Boolean', stops: array('Stop', C.MAX_STOPS, C.MIN_STOPS) }, 'stops'),
+  Stop: object({
+    view: 'Id', title: 'Label', text: 'Text', focus: array('Id'),
+    at: object({ scenario: 'Id', step: 'String', frame: union(index,
+      object({ event: 'String', nth: integer(C.MIN_FRAME_NTH) }, 'event')), values }),
+    play: 'Boolean', example: 'Block', predict: 'Predict'
+  }, 'view title text', { ...titleAliases, ...textAliases }),
+
+  Marks: dict(union('Mark', object({ mark: 'Mark', note: 'Text', type: 'String' }, 'mark'))),
+  Mark: enumeration('added removed modified transformed rejected masked'),
+  Card: object({ title: 'Label', text: 'Text', kind: 'Kind', link: 'Link', status: 'Status' }, 'title',
+    { ...titleAliases, ...textAliases }),
+  Hypothesis: object({ claim: 'Text', state: enumeration('confirmed suspected ruled-out untested'),
+    for: array('Text'), against: array('Text'), refs: 'Refs' }, 'claim state'),
+  Mml: union(object({ text: 'String' }, 'text'), object({
+    tag: enumeration('math mrow mi mn mo mtext mspace mfrac msqrt mroot msup msub msubsup munder mover munderover mtable mtr mtd mstyle mpadded mphantom menclose semantics annotation'),
+    attrs: object({ mathvariant: 'String', display: 'String', displaystyle: 'String', scriptlevel: 'String',
+      lspace: 'String', rspace: 'String', stretchy: 'String', fence: 'String', separator: 'String',
+      columnalign: 'String', class: string(undefined, /^tml-[a-zA-Z0-9_-]+(?: tml-[a-zA-Z0-9_-]+)*$/) }),
+    children: array('Mml')
+  }, 'tag attrs children')),
+  Rendered: object({
+    docId: 'String', created: 'String', generator: 'String',
+    repo: object({ branch: union('String', 'Null'), commit: union('String', 'Null'), dirty: 'Boolean' }, 'branch commit dirty'),
+    sources: dict('RenderedSource', 'Id', C.MAX_SOURCES), diffs: dict('RenderedDiff', 'Id'),
+    missingFiles: array('Path'), redactions: array(object({ rule: 'String', count }, 'rule count')),
+    code: dict('String', 'Path', C.MAX_CODE_FILES), externalLinks: 'Boolean'
+  }, 'docId created generator sources'),
+  RenderedSource: union(object({ origin: enumeration('missing') }, 'origin'), object({
+    origin: enumeration('disk snapshot'), lines: array(object({ n: line, s: string(C.MAX_SOURCE_LINE) }, 'n s'), C.MAX_EXCERPT_LINES),
+    startLine: count, endLine: count, totalLines: count, truncated: 'Boolean',
+    excerptSha256: 'String', checked: 'Boolean'
+  }, 'origin lines startLine endLine totalLines truncated excerptSha256 checked')),
+  RenderedDiff: object({ mode: enumeration('working staged range commit'), base: 'String', head: 'String',
+    scope: object({ changed: count, shown: count }, 'changed shown'), files: array('FileDiff') }, 'mode scope files'),
+  FileDiff: object({ path: 'Path', oldPath: 'Path', status: enumeration('added modified deleted renamed'),
+    lang: 'Lang', binary: 'Boolean', truncated: 'Boolean', stats: object({ added: count, removed: count }, 'added removed'),
+    hunks: array(object({ header: 'String', lines: array(object({ t: { kind: 'enum', values: [' ', '+', '-'] },
+      old: count, new: count, s: 'String' }, 't s'), C.MAX_DIFF_LINES) }, 'header lines')),
+    untracked: { kind: 'const', value: true }, withheld: { kind: 'const', value: true },
+    skipped: enumeration('denied E052 E056')
+  }, 'path status')
+};
+
+function block(t, fields, required, aliases) {
+  return object({ t: { kind: 'const', value: t }, ...fields }, required ? 't ' + required : 't', aliases);
+}
+
+const BLOCKS = {
+  h: block('h', { text: 'Label' }, 'text'),
+  p: block('p', { text: 'Text' }, 'text'),
+  list: block('list', { items: array('Text'), ordered: 'Boolean' }, 'items'),
+  callout: block('callout', { tone: enumeration('info tip warn danger analogy model question conflict'),
+    title: 'Label', text: 'Text', limits: 'Text', refs: 'Refs' }, 'tone text', textAliases),
+  kv: block('kv', { rows: array(tuple('Label', 'Text'), C.MAX_TABLE_ROWS) }, 'rows'),
+  table: block('table', { head: array('Label', C.MAX_TABLE_COLUMNS),
+    rows: array(array('Text', C.MAX_TABLE_COLUMNS), C.MAX_TABLE_ROWS) }, 'head rows'),
+  code: block('code', { ref: 'Ref', code, lang: 'Lang', highlight: array(line), title: 'Label' }, ''),
+  json: block('json', { value: 'Json', title: 'Label', marks: 'Marks', format }, 'value'),
+  diff: block('diff', { before: 'Json', after: 'Json', title: 'Label', marks: 'Marks', labels: tuple('Label', 'Label') }, 'before after'),
+  log: block('log', { lines: array(union(shortText, object({ text: shortText, level: enumeration('info warn error debug'),
+    highlight: 'Boolean' }, 'text')), C.MAX_LOG_LINES), title: 'Label', basis: 'Basis', origin: 'Origin' }, 'lines basis'),
+  trace: block('trace', { error: 'String', frames: array(object({ fn: 'String', ref: 'Ref', at: 'String',
+    ours: 'Boolean' }, 'fn'), C.MAX_TRACE_FRAMES), title: 'Label', basis: 'Basis', origin: 'Origin' }, 'error frames basis'),
+  steps: block('steps', { title: 'Label', items: array('Text') }, 'items'),
+  proscons: block('proscons', { pros: array('Text'), cons: array('Text'), title: 'Label' }, 'pros cons'),
+  cards: block('cards', { items: array('Card') }, 'items'),
+  hypotheses: block('hypotheses', { items: array('Hypothesis') }, 'items'),
+  quiz: block('quiz', quiz, 'q options answer'),
+  formula: block('formula', { tex: string(C.MAX_TEX, undefined, 'E006'), text: 'Text', mml: 'Mml' }, 'tex'),
+  figure: block('figure', { view: 'Id', height }, 'view')
+};
+
+/** @param {unknown} item @param {string} key @returns {any} */
+function own(item, key) {
+  return item != null && typeof key === 'string' && Object.hasOwn(item, key) ? item[key] : undefined;
+}
+
+/** @param {unknown} value @returns {boolean} */
+function record(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** @param {unknown} value @returns {Array} */
+function list(value) {
+  return Array.isArray(value) ? value : [];
+}
+
+/** @param {object|Map} schemas @param {string} type @returns {object|undefined} */
+function registered(schemas, type) {
+  return schemas instanceof Map ? schemas.get(type) : own(schemas, type);
+}
+
+/** @param {object|Map} schemas @returns {string[]} */
+function typesOf(schemas) {
+  return schemas instanceof Map ? [...schemas.keys()] : Object.keys(schemas ?? {});
+}
+
+/** Resolve tagged unions before traversing their fields. @param {object|string} spec
+ * @param {any} value @param {object|Map} [schemas] @returns {object|string|undefined}
+ */
+function describe(spec, value, schemas) {
+  if (spec === 'Block') return own(BLOCKS, own(value, 't'));
+  if (spec === 'View') return registered(schemas, own(value, 'type'))?.shape;
+  if (spec === 'StepOrUse') return own(value, 'use') === undefined ? SHAPES.Step : SHAPES.Use;
+  const shape = typeof spec === 'string' ? own(SHAPES, spec) : spec;
+  if (shape?.kind !== 'union') return shape;
+  if (spec === 'RenderedSource') return shape.items[own(value, 'origin') === 'missing' ? 0 : 1];
+  if (spec === 'Mml') return shape.items[own(value, 'text') !== undefined ? 0 : 1];
+  if (spec === 'DecisionOption') return shape.items[own(value, 'label') !== undefined ? 1 : 0];
+  for (const part of shape.items) {
+    const option = describe(part, value, schemas);
+    const kind = option?.kind;
+    if ((kind === 'text' && (record(value) || typeof value === 'string')) ||
+        (kind === 'enum' && typeof value === 'string') ||
+        (Array.isArray(value) && (kind === 'tuple' || kind === 'array')) ||
+        (value === null ? kind === 'null' : !Array.isArray(value) && kind === typeof value)) return part;
+  }
+  return shape.items[0];
+}
+
+return { object, array, enumeration, SHAPES, BLOCKS, own, record, list, registered, typesOf, describe };
+})();
+
+// engine/src/views/algorithm/model.js
+const __vx_32 = (function () {
+const { TRACERS } = __vx_30;
+const { createFrameValidator } = __vx_18;
+const { checkFrames } = __vx_17;
+const { defaultsOf, overlay } = __vx_16;
+const { evalExpr, parseExpr } = __vx_8;
+const { own, list } = __vx_31;
+const { parseRef } = __vx_5;
+
+const persistent = ['values', 'items', 'nodes', 'rows', 'entries', 'frames', 'edges', 'ptr', 'range',
+  'sorted', 'head', 'root', 'labels', 'rowLabels', 'colLabels'];
+
+/** @param {object} view */
+function controls(view) {
+  const tracer = own(TRACERS, view.algo);
+  const inputs = new Map((tracer?.inputsFor(view.values) ?? []).map(i => [i.id, i]));
+  for (const item of view.inputs ?? []) inputs.set(item.id, { ...inputs.get(item.id), ...item });
+  return [...inputs.values()];
+}
+
+/** The current Worker sends frames without the registration metadata.
+ * Infer only from data fields and then run the ordinary stateful validator.
+ * @param {object[]} frames */
+function frameStructures(frames) {
+  const types = new Map();
+  for (const frame of frames) for (const [id, s] of Object.entries(frame?.s ?? {})) {
+    if (!s || typeof s !== 'object') continue;
+    let type = types.get(id);
+    if (s.values) type = id === 'bars' ? 'bars' : 'array';
+    if (s.rows) type = 'matrix';
+    if (s.items) type = id === 'stack' ? 'stack' : 'queue';
+    if (s.entries) type = 'map';
+    if (s.frames) type = 'callstack';
+    if (s.edges || s.labels || s.ehl) type = 'graph';
+    if (s.head !== undefined) type = 'list';
+    if (s.root !== undefined) type = 'tree';
+    if (s.nodes && !type) {
+      const nodes = list(s.nodes);
+      type = nodes.some(n => n?.next !== undefined) || id === 'list' ? 'list' :
+        nodes.some(n => n?.value !== undefined) || id === 'tree' ? 'tree' : 'graph';
+    }
+    types.set(id, type);
+  }
+  return Array.from(types, ([id, type]) => ({ id, type }));
+}
+
+/** @param {object} view @param {object} [doc] */
+function lastLine(view, doc) {
+  const code = view.code;
+  const src = parseRef(code?.ref ?? code)?.src;
+  const text = src ? own(doc?.sources, src)?.code : code?.code;
+  return typeof text === 'string' ? text.replace(/\n$/, '').split('\n').length :
+    own(doc?.rendered?.sources, src)?.totalLines ?? Infinity;
+}
+
+/** @param {object} view @param {object} [inputs] @param {object} [reply] @param {object} [doc] */
+function algorithmModel(view, inputs, reply, doc) {
+  const tracer = own(TRACERS, view.algo);
+  const run = tracer?.trace(inputs ?? overlay(defaultsOf(controls(view)), view.values));
+  if (run?.finding) return { error: run.finding, frames: [] };
+  const frames = run?.frames ?? reply?.frames ?? view.frames;
+  const structures = tracer?.structures ?? view.structures ?? reply?.structures ?? frameStructures(frames ?? []);
+  // A variables-only Worker trace may never mention any of its registered
+  // structures. Validate its frame fields without adding a visible structure.
+  const declared = reply && !reply.structures && !structures.length ? [{ id: 'unused', type: 'array' }] : structures;
+  if (!frames?.length || (!run && !checkFrames(frames, {
+    overflow: reply?.overflow, checkFrame: createFrameValidator(declared, lastLine(view, doc))
+  }).ok)) return { error: { code: 'E071', message: 'Invalid tracer frames.' }, frames: [] };
+
+  // References to unchanged arrays are shared. Only persistent fields survive
+  // an omitted structure. Highlight maps always belong to the current frame.
+  const previous = new Map();
+  // A sparse trace can introduce counters late. Keep only the changes,
+  // instead of copying all the future keys into every earlier frame.
+  const counters = new Map();
+  const positions = frames.map((frame, index) => {
+    const states = structures.map(({ id, type, label }) => {
+      const patch = own(frame.s, id);
+      const old = previous.get(id);
+      if (!patch && !old) return null;
+      const state = Object.create(null);
+      for (const key of persistent) {
+        const value = own(patch, key);
+        if (value !== undefined) state[key] = value;
+        else if (old && Object.hasOwn(old, key)) state[key] = old[key];
+      }
+      previous.set(id, state);
+      return { id, type, label, state, hl: patch?.hl, ehl: patch?.ehl };
+    });
+    for (const [key, value] of Object.entries(frame.counters ?? {})) {
+      if (!counters.has(key)) counters.set(key, []);
+      const entries = counters.get(key);
+      if (entries.at(-1)?.value !== value) entries.push({ index, value });
+    }
+    const line = tracer && view.code ? own(view.lineMap, tracer.anchors[frame.line - 1]) : frame.line;
+    return { states, lines: line === undefined ? [] : [line].flat(), frame, index };
+  });
+  return { structures, frames: positions, counters, result: run?.result, pseudocode: tracer?.pseudocode };
+}
+
+/** @param {number} ordinal @param {number} i */
+function cellId(ordinal, i) { return 'c' + ordinal + '.' + i; }
+
+function cells({ id, type, label, state, hl, ehl }, ordinal) {
+  const pointers = new Map();
+  const sorted = new Set(state.sorted);
+  for (const [name, key] of Object.entries(state.ptr ?? {})) {
+    if (key === null) continue;
+    const k = String(key);
+    if (!pointers.has(k)) pointers.set(k, []);
+    pointers.get(k).push(name);
+  }
+  const items = [], edges = [];
+  function add(k, value, extra = {}) {
+    const key = String(k);
+    const outside = state.range && (k < state.range[0] || k > state.range[1]);
+    const mark = own(hl, key) ?? (sorted.has(k) ? 'sorted' : outside ? 'dim' : undefined);
+    items.push({ id: cellId(ordinal, items.length), key, value, mark, pointers: pointers.get(key) ?? [], ...extra });
+  }
+  if (state.rows) state.rows.forEach((row, r) => row.forEach((v, c) => add([r, c], v, { r, c })));
+  if (state.entries) for (const [key, v] of state.entries) add(key, v);
+  if (state.frames) state.frames.forEach((f, i) => add(i, f.fn, { call: f, mark: f.state }));
+  if (state.nodes) {
+    for (const n of state.nodes) {
+      add(n.id, type === 'graph' ? n.label ?? n.id : n.value, { distance: own(state.labels, n.id) });
+      for (const to of n.children ?? [n.left, n.right, n.next]) if (to) edges.push({ from: n.id, to, directed: true });
+    }
+    for (const { from, to, w, directed } of state.edges ?? []) {
+      edges.push({ from, to, w, directed, mark: own(ehl, from + '>' + to) ?? (!directed ? own(ehl, to + '>' + from) : undefined) });
+    }
+  }
+  (state.values ?? state.items)?.forEach((v, i) => add(i, v));
+  return { id, type, label, items, edges, state };
+}
+
+function calculation(calc, vars) {
+  if (calc.expr === undefined) return { show: calc.show, value: calc.value, unit: calc.unit, label: calc.label };
+  const { ast } = parseExpr(calc.expr);
+  const result = ast && evalExpr(ast, vars);
+  const show = calc.expr.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\.?[A-Za-z_]\w*/g, name =>
+    Object.hasOwn(vars, name) ? JSON.stringify(vars[name]) : name);
+  return { expr: calc.expr, show, value: result?.value, failed: !result || !!result.error, unit: calc.unit, label: calc.label };
+}
+
+/** @param {object} model @param {number} index */
+function frameAt(model, index) {
+  const { states, lines, frame } = model.frames[index];
+  const counters = Object.create(null);
+  for (const [key, entries] of model.counters) {
+    let lo = 0, hi = entries.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (entries[mid].index <= index) lo = mid + 1;
+      else hi = mid;
+    }
+    counters[key] = entries[lo - 1]?.value ?? 0;
+  }
+  const prior = model.frames[index - 1]?.frame.vars;
+  const vars = frame.vars ?? Object.create(null);
+  const variables = Object.entries(vars).map(([key, value]) => {
+    const before = own(prior, key);
+    return { key, value, before, changed: before !== undefined && JSON.stringify(before) !== JSON.stringify(value) };
+  });
+  return {
+    index, event: frame.event, text: frame.text, counters, lines, variables,
+    calc: (frame.calc ?? []).map(c => calculation(c, vars)),
+    structures: states.map((s, i) => s && cells(s, i)).filter(Boolean)
+  };
+}
+
+return { controls, frameStructures, lastLine, algorithmModel, cellId, frameAt };
+})();
+
+// engine/src/views/algorithm/layout.js
+const __vx_33 = (function () {
+/** Grid slots for linked structures. Visit a node at most once even with
+ * shared children or cycles. Reserve two tracks per leaf in a tree.
+ * @param {object} structure */
+function slots({ type, state, items, edges }) {
+  const places = new Map();
+  if (type === 'graph') {
+    // No highlights, distances or weights enter the layout.
+    const radius = Math.ceil(items.length / 3);
+    items.forEach(({ key }, i) => {
+      const angle = i * Math.PI * 2 / items.length;
+      const x = Math.round(radius * Math.sin(angle));
+      const y = Math.round(radius * Math.cos(angle));
+      places.set(key, { x: 2 * (radius + x), y: radius - y });
+    });
+    return places;
+  }
+  const children = new Map(items.map(item => [item.key, []]));
+  for (const { from, to } of edges) if (children.has(to)) children.get(from).push(to);
+  let x = 0;
+  for (const root of [state.root ?? state.head, ...children.keys()]) {
+    if (!children.has(root) || places.has(root)) continue;
+    const stack = [{ key: root, y: 0 }];
+    while (stack.length) {
+      const { key, y, finish } = stack.pop();
+      if (finish) {
+        const kids = children.get(key).map(id => places.get(id)).filter(p => p.y === y + 1);
+        const center = kids.length && (kids[0].x + kids.at(-1).x) / 2;
+        places.get(key).x = kids.length ? Math.round(center) : x;
+        if (!kids.length) x += 2;
+        continue;
+      }
+      if (places.has(key)) continue;
+      places.set(key, { x, y });
+      if (type === 'list') x += 2;
+      else stack.push({ key, y, finish: true });
+      for (const id of children.get(key).slice().reverse()) stack.push({ key: id, y: type === 'tree' ? y + 1 : 0 });
+    }
+  }
+  return places;
+}
+
+return { slots };
+})();
+
+// engine/src/views/algorithm/structures.js
+const __vx_34 = (function () {
+const { h, svg } = __vx_0;
+const { plainText, dataText, renderLabel } = __vx_9;
+const { slots } = __vx_33;
+
+const glyph = { compare: '⇄', swap: '⤨', write: '✎', read: '◉', visited: '✓', sorted: '✓',
+  pivot: '◆', min: '⌄', error: '×' };
+
+/** @param {unknown} value */
+function display(value) {
+  return typeof value === 'string' ? value : JSON.stringify(value) ?? '–';
+}
+
+function cell(item, i, structure, ctx, scale, activate) {
+  const { type, items } = structure;
+  const { mark, key, distance, call } = item;
+  const names = [...item.pointers];
+  if (type === 'stack' && i === items.length - 1) names.push(ctx.t('algorithm.top'));
+  if (type === 'queue' && i === 0) names.push(ctx.t('algorithm.front'));
+  if (type === 'queue' && i === items.length - 1) names.push(ctx.t('algorithm.back'));
+  const label = mark ? ctx.t('algorithm.' + mark) : '';
+  let value = display(item.value);
+  if (call) value += '(' + Object.entries(call.vars ?? {}).map(([k, v]) => k + '=' + display(v)).join(', ') +
+    ')' + (call.ret !== undefined ? ' → ' + display(call.ret) : '');
+  if (distance !== undefined) value += ' · ' + distance;
+  const name = [structure.id, key, ...names, value, label].map(s => plainText(s, true)).join(' ');
+  const data = { vxCell: item.id, vxKey: key, vxState: mark ?? '', vxActive: !!mark && mark !== 'dim' };
+  const face = h('span', { class: 'vx-algo-face' },
+    glyph[mark] && h('span', { 'aria-hidden': true }, glyph[mark], ' '), dataText(value, ctx));
+  const button = h('button', {
+    type: 'button', class: 'vx-algo-cell', dataset: data, 'aria-label': name, title: name, dir: 'ltr',
+    onclick: event => activate(event, item.id, name)
+  });
+  if (names.length) button.append(h('span', { class: 'vx-algo-pointer' }, dataText(names.join(' · '), ctx), ' ▾'));
+  if (type === 'bars') {
+    button.append(h('span', { class: 'vx-algo-bar', style: {
+      '--bar': Math.abs(item.value) / scale * 50 + '%', '--start': item.value < 0 ? '50%' : 'calc(50% - var(--bar))'
+    } }));
+  }
+  if (type === 'map') button.append(dataText(key, ctx), ' → ');
+  button.append(face);
+  if (['array', 'bars'].includes(type)) button.append(h('span', { class: 'vx-algo-index' }, key));
+  return button;
+}
+
+function connections(grid, edges, byKey) {
+  const layer = svg('svg', { class: 'vx-algo-links', 'aria-hidden': true });
+  const box = grid.getBoundingClientRect();
+  const points = new Map();
+  for (const [key, button] of byKey) {
+    const rect = button.querySelector('.vx-algo-face').getBoundingClientRect();
+    points.set(key, { x: rect.x - box.x + rect.width / 2, y: rect.y - box.y + rect.height / 2,
+      w: rect.width / 2, h: rect.height / 2 });
+  }
+  for (const { from, to, w, directed, mark } of edges) {
+    const a = points.get(from), b = points.get(to);
+    if (!a || !b) continue;
+    const angle = Math.atan2(b.y - a.y, b.x - a.x);
+    const dx = Math.cos(angle), dy = Math.sin(angle);
+    const radius = Math.min(b.w / Math.abs(dx), b.h / Math.abs(dy));
+    const x = b.x - dx * radius, y = b.y - dy * radius;
+    const path = svg('path', { dataset: { vxEdge: from + '>' + to, vxActive: !!mark, vxState: mark ?? '' } });
+    let d = 'M' + a.x + ',' + a.y + 'L' + x + ',' + y;
+    if (a === b) d = 'M' + x + ',' + y + 'q-32,-40 16,-40t12,32';
+    else if (directed) d += 'm' + (-9 * dx - 5 * dy) + ',' + (-9 * dy + 5 * dx) +
+      'L' + x + ',' + y + 'l' + (-9 * dx + 5 * dy) + ',' + (-9 * dy - 5 * dx);
+    path.setAttribute('d', d);
+    layer.append(path);
+    if (w !== undefined) {
+      const label = svg('text', null, w);
+      label.setAttribute('x', (a.x + b.x) / 2);
+      label.setAttribute('y', (a.y + b.y) / 2 - 4);
+      layer.append(label);
+    }
+  }
+  grid.querySelector('svg')?.remove();
+  grid.prepend(layer);
+}
+
+/** @param {object} structure @param {object} ctx @param {Map} cells @param {Function[]} draws
+ * @param {Function} activate */
+function structureBlock(structure, ctx, cells, draws, activate) {
+  const { type, state, items, edges, label, id } = structure;
+  const grid = h('div', { class: 'vx-algo-grid', dir: 'ltr', dataset: { vxStructure: type } });
+  const section = h('section', { class: 'vx-algo-structure' },
+    h('h3', null, label ? renderLabel(label, ctx) : dataText(id, ctx)), grid);
+  if (!items.length) grid.append('∅');
+  const linked = ['list', 'tree', 'graph'].includes(type);
+  const positions = linked && slots(structure);
+  const byKey = new Map();
+  const scale = type === 'bars' ? items.reduce((max, n) => Math.max(max, Math.abs(n.value)), 1) : 1;
+  const axis = (r, c, text) => grid.append(h('span', { style: { gridRow: r, gridColumn: c } },
+    dataText(String(text), ctx)));
+  items.forEach((item, i) => {
+    const button = cell(item, i, structure, ctx, scale, activate);
+    cells.set(item.id, { item, button, structure: label ?? id });
+    byKey.set(item.key, button);
+    if (linked) {
+      const { x, y } = positions.get(item.key);
+      button.style.gridArea = (y + 1) + ' / ' + (x + 1) + ' / span 1 / span 2';
+    }
+    if (type === 'matrix') {
+      const { r, c } = item;
+      if (!r) axis(1, c + 2, state.colLabels?.[c] ?? c);
+      if (!c) axis(r + 2, 1, state.rowLabels?.[r] ?? r);
+      button.style.gridArea = (r + 2) + ' / ' + (c + 2);
+    }
+    grid.append(button);
+  });
+  if (linked) draws.push(() => connections(grid, edges, byKey));
+  return section;
+}
+
+return { display, structureBlock };
+})();
+
+// engine/src/views/algorithm/view.js
+const __vx_35 = (function () {
+const { h, on } = __vx_0;
+const { createKeys } = __vx_1;
+const { rovingTabindex } = __vx_2;
+const { createPlayback, speeds } = __vx_7;
+const { dataText, plainText } = __vx_9;
+const { renderCode } = __vx_11;
+const { strings } = __vx_12;
+const { componentContext, errorCard, inputToggle } = __vx_15;
+const { algorithmModel, controls, frameAt } = __vx_32;
+const { structureBlock, display } = __vx_34;
+
+function inspector(el, host, model, current) {
+  const { t, viewDef: def } = host;
+  const ctx = componentContext(host);
+  const literal = value => dataText(display(value), ctx);
+  const section = (key, items) => {
+    if (items.length) el.append(h('section', null, h('h3', null, t('algorithm.' + key)),
+      h('div', { class: 'vx-algo-values' }, ...items)));
+  };
+  el.replaceChildren();
+  section('variables', current.variables.map(({ key, value, changed, before }) =>
+    h('span', { dir: 'ltr', dataset: { vxVariable: key, vxChanged: changed } }, literal(key), ' = ',
+      changed && h('s', null, literal(before), ' '), literal(value))));
+  section('counters', Object.entries(current.counters).map(([key, value]) =>
+    h('span', { dataset: { vxCounter: key } }, literal(strings[ctx.lang]['counter.' + key] ?? key), ' ', literal(value))));
+  section('calc', current.calc.map(c => h('span', { dir: 'ltr' },
+    c.label && h('strong', null, literal(host.tx(c.label).s), h('br')),
+    c.expr && literal(c.expr), c.expr && h('br'), literal(c.show), h('br'),
+    c.failed ? t('template.failed') : literal(c.value), c.unit && ' ', c.unit && literal(c.unit))));
+  const block = def.code ?? (model.pseudocode && { code: model.pseudocode, lang: 'pseudo' });
+  if (!block) return;
+  const code = renderCode({ ...block, highlight: current.lines }, ctx, { reference: !!def.algo });
+  el.append(code);
+  const active = new Set(current.lines);
+  for (const row of code.querySelectorAll('[data-vx-line]')) row.dataset.vxActive = active.has(Number(row.dataset.vxLine));
+  const line = code.querySelector('[data-vx-active="true"]');
+  const body = code.querySelector('.vx-scroll');
+  if (line && body) body.scrollTop = line.offsetTop - body.clientHeight / 2;
+}
+
+function swap(host, cells) {
+  const pair = [...cells.values()].filter(({ item }) => item.mark === 'swap');
+  if (pair.length !== 2) return;
+  const [a, b] = pair.map(x => x.button);
+  const dx = b.offsetLeft - a.offsetLeft;
+  host.motion.tween({ scope: host, ms: 400, update(t) {
+    a.style.transform = t === 1 ? '' : 'translateX(' + dx * (1 - t) + 'px)';
+    b.style.transform = t === 1 ? '' : 'translateX(' + -dx * (1 - t) + 'px)';
+  } });
+}
+
+function create(host) {
+  const { viewDef: def, t, sandbox } = host;
+  const ctx = componentContext(host);
+  const figure = host.mode === 'figure';
+  const cursor = figure ? { key: def.id, pos: 0 } : host.cursor(def.id);
+  const local = !!def.tracer;
+  const list = controls(def);
+  const cells = new Map();
+  let root, body, panel, status, strip, frame, model, session, rove, transport, tip, off;
+  let draws = [], order = [], generation = 0, pos = 0, playing = false, speed = 1;
+  const clock = createPlayback(() => seek(pos + 1, true));
+
+  function player() {
+    if (!model?.frames.length || figure) return null;
+    return {
+      kind: 'beats', key: cursor.key, minPos: 0, pos: local ? pos : cursor.pos,
+      count: model.frames.length, beats: model.frames.map((_, i) => [i]),
+      marks: model.frames.map(({ frame: f }) => ({
+        outcome: 'ok', label: t('event.' + (f.event ?? 'info')) + ' ' + plainText(host.tx(f.text ?? '').s, true)
+      })),
+      fork: null, diverge: null, ms: () => 450, seek: local ? seek : b => host.actions.seek(b)
+    };
+  }
+
+  function seek(value, auto = false) {
+    pos = Math.max(0, Math.min(model.frames.length - 1, Math.trunc(value)));
+    playing = auto && pos < model.frames.length - 1;
+    draw();
+    clock.sync(player(), { playing: playing ? cursor.key : null, speed });
+  }
+
+  function playPause() {
+    if (model) seek(pos === model.frames.length - 1 ? 0 : pos, !playing);
+  }
+
+  function activate(event, id, name) {
+    const select = () => {
+      if (playing) seek(pos);
+      host.actions.select({ type: 'cell', id }, 'reader');
+    };
+    if (event.pointerType === 'touch' && tip.dataset.vxPreview !== id) {
+      tip.dataset.vxPreview = id;
+      tip.replaceChildren(dataText(name, ctx), h('button', {
+        class: 'vx-button', type: 'button', dataset: { vxAction: 'details' }, onclick: select
+      }, t('item.details')));
+    } else select();
+  }
+
+  function localControls() {
+    const action = (name, fn) => h('button', { type: 'button', dataset: { vxAction: name }, onclick: fn },
+      t('play.' + name));
+    const prev = action('prev', () => seek(pos - 1));
+    const next = action('next', () => seek(pos + 1));
+    const play = action('play', playPause);
+    const slider = h('input', { type: 'range', dataset: { vxAction: 'seek' },
+      'aria-label': t('algorithm.position'), oninput: e => seek(Number(e.target.value)) });
+    const count = h('bdi', { dir: 'ltr' });
+    const caption = h('div', { role: 'status', dir: ctx.dir });
+    slider.min = '0';
+    const rate = h('select', { value: speed, 'aria-label': t('play.speed'), dataset: { vxAction: 'speed' },
+      onchange(e) { speed = Number(e.target.value); seek(pos, playing); }
+    }, ...speeds.map(value => h('option', { value }, value + '×')));
+    strip.replaceChildren(caption, prev, play, next, slider, count, rate);
+    strip.hidden = !model;
+    return () => {
+      strip.hidden = false;
+      const last = model.frames.length - 1;
+      prev.disabled = !pos;
+      next.disabled = pos === last;
+      play.disabled = !last;
+      play.dataset.vxAction = playing ? 'pause' : 'play';
+      play.textContent = t(playing ? 'play.pause' : 'play.play');
+      slider.max = String(last);
+      slider.value = String(pos);
+      count.textContent = pos + 1 + ' / ' + (last + 1);
+      caption.replaceChildren(h('strong', null, t('event.' + (frame.event ?? 'info'))), ' ',
+        dataText(host.tx(frame.text ?? '').s, ctx));
+    };
+  }
+
+  function draw() {
+    if (!model?.frames.length) return;
+    const index = local ? pos : cursor.pos;
+    const animate = frame && frame.index + 1 === index;
+    frame = frameAt(model, index);
+    const active = body.ownerDocument.activeElement?.dataset.vxCell;
+    rove?.();
+    host.motion.cancel(host);
+    cells.clear();
+    draws = [];
+    tip.replaceChildren();
+    delete tip.dataset.vxPreview;
+    body.replaceChildren(...frame.structures.map(s => structureBlock(s, ctx, cells, draws, activate)));
+    if (!frame.structures.length) body.append(dataText(host.tx(frame.text ?? def.title).s, ctx));
+    inspector(panel, host, model, frame);
+    const positions = [...cells.values()].map(({ button }) => ({ button, rect: button.getBoundingClientRect() }));
+    positions.sort((a, b) => a.rect.bottom - b.rect.bottom || a.rect.x - b.rect.x);
+    const buttons = positions.map(p => p.button);
+    order = buttons.map(b => b.dataset.vxCell);
+    rove = rovingTabindex(buttons, buttons.findIndex(b => b.dataset.vxCell === active));
+    if (active) cells.get(active)?.button.focus({ preventScroll: true });
+    for (const render of draws) render();
+    if (animate && frame.event === 'swap') swap(host, cells);
+    transport?.();
+  }
+
+  async function trace() {
+    const run = ++generation;
+    playing = false;
+    clock.stop();
+    let reply;
+    try {
+      if (local) {
+        root.dataset.vxBusy = 'true';
+        root.setAttribute('aria-busy', 'true');
+        status.replaceChildren(t('algorithm.busy'));
+        reply = await sandbox.trace(def.tracer.file, cursor.inputs ?? def.values ?? {});
+        if (generation !== run) return sandbox.close(reply);
+      }
+      const result = algorithmModel(def, cursor.inputs, reply, host.doc);
+      if (result.error) throw result.error;
+      if (session) sandbox.close(session);
+      session = reply;
+      model = result;
+      pos = 0;
+      frame = null;
+      status.replaceChildren();
+      draw();
+    } catch (error) {
+      if (generation !== run) return;
+      if (reply && reply !== session) sandbox.close(reply);
+      // On invalid built-in inputs the shell cursor also has zero beats.
+      if (!local) {
+        model = frame = null;
+        rove?.();
+        cells.clear();
+        order = [];
+        draws = [];
+        body.replaceChildren();
+        panel.replaceChildren();
+      }
+      status.replaceChildren(errorCard(host, error));
+    } finally {
+      if (generation === run) {
+        root.dataset.vxBusy = 'false';
+        root.setAttribute('aria-busy', 'false');
+      }
+    }
+  }
+
+  function mount(el) {
+    body = h('div', { class: 'vx-algo-body' });
+    panel = h('aside', { class: 'vx-algo-panel' });
+    status = h('div', { role: 'status' });
+    tip = h('div', { class: 'vx-algo-tip' });
+    strip = h('div', { class: 'vx-algo-strip', dir: 'ltr' });
+    root = h('section', { class: 'vx-code-stage vx-scroll-stage vx-algorithm' },
+      local && inputToggle(host, list), status, tip, h('div', { class: 'vx-algo-main' }, body, panel), strip);
+    el.replaceChildren(root);
+    if (local && !figure) {
+      transport = localControls();
+      off = on(el, 'keydown', createKeys({
+        playPause, next: () => model && seek(pos + 1), prev: () => model && seek(pos - 1)
+      }, { single: false }).dispatch);
+    }
+    trace();
+  }
+
+  return {
+    mount,
+    update(changed) {
+      if (changed.has('lang') && local && !figure) {
+        root.querySelector('.vx-code-inputs')?.replaceWith(inputToggle(host, list));
+        transport = localControls();
+      }
+      if (!figure && changed.has('inputs')) trace();
+      else if (changed.has('pos') || changed.has('lang')) draw();
+      else if (changed.has('size') || changed.has('local')) for (const render of draws) render();
+    },
+    // Worker frames have no backing beats in the current shell cursor.
+    player: () => local && host.actions.setAlgorithmValues ? null : player(),
+    tracePlayer: player,
+    inputs: () => ({ list, apply: 'manual' }),
+    panels: () => [{ id: 'trace', tab: 'step', title: t('algorithm.trace'), order: 10,
+      render(el) { if (frame) inspector(el, host, model, frame); } }],
+    reveal(id) {
+      const el = cells.get(id)?.button;
+      el?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      return el?.getBoundingClientRect() ?? null;
+    },
+    describe({ id }) {
+      const entry = cells.get(id);
+      if (!entry) return;
+      const { item, structure } = entry;
+      return { title: structure, kindLabel: item.mark && t('algorithm.' + item.mark),
+        sections: [], data: [{ title: plainText(item.key, true), value: item.value }] };
+    },
+    focusOrder: () => order.slice(),
+    focus(ids) {
+      for (const [id, { button }] of cells) button.classList.toggle('vx-spotlight', ids.includes(id));
+    },
+    selfCheck() {
+      const findings = host.checkDom(root);
+      for (const row of body.children) {
+        const boxes = [...row.querySelectorAll('[data-vx-cell]')].map(el => [el.dataset.vxCell, el.getBoundingClientRect()]);
+        boxes.sort((a, b) => a[1].x - b[1].x);
+        for (let i = 0; i < boxes.length; i++) {
+          const [id, a] = boxes[i];
+          for (let j = i + 1; j < boxes.length && boxes[j][1].x < a.right - 2; j++) {
+            const [other, b] = boxes[j];
+            if (Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2) {
+              findings.push({ type: 'overlap', ids: [id, other], view: def.id, note: row.textContent.slice(0, 40) });
+              return findings;
+            }
+          }
+        }
+      }
+      return findings;
+    },
+    unmount() {
+      generation++;
+      clock.stop();
+      off?.();
+      rove?.();
+      host.motion.cancel(host);
+      if (session) sandbox.close(session);
+    }
+  };
+}
+
+const view = { type: 'algorithm', create };
+
+return { view };
+})();
+
+// engine/src/shared/evidence.js
+const __vx_36 = (function () {
+const { parseRef } = __vx_5;
+
+function own(obj, key) {
+  return obj != null && Object.hasOwn(obj, key) ? obj[key] : undefined;
+}
+
+function list(obj, key) {
+  const value = own(obj, key);
+  return Array.isArray(value) ? value : [];
+}
+
+/** @param {object} doc @param {{scenario?:object,flow?:object,view?:object}} [context]
+ * @returns {string|null}
+ */
+function effectiveBasis(doc, context = {}) {
+  const view = own(context, 'view');
+  const algorithm = own(view, 'type') === 'algorithm' && own(view, 'algo') != null;
+  return own(own(context, 'scenario'), 'basis') ?? own(own(context, 'flow'), 'basis') ??
+    own(view, 'basis') ?? (algorithm ? 'conceptual' : own(own(doc, 'meta'), 'basis')) ?? null;
+}
+
+/** @param {string|null} basis @param {boolean} hasDiskRef @returns {string|null} */
+function defaultStatus(basis, hasDiskRef) {
+  switch (basis) {
+    case 'code-derived': return hasDiskRef ? 'verified' : 'inferred';
+    case 'runtime': case 'recorded': return 'verified';
+    case 'illustrative': case 'conceptual': case 'hypothetical': case 'proposed': return basis;
+    default: return null;
+  }
+}
+
+/** Count status-bearing elements once where written, excluding arbitrary payloads.
+ * @param {object} doc @returns {Record<string,number>}
+ */
+function evidenceCounts(doc) {
+  const counts = Object.create(null);
+  const sources = own(own(doc, 'rendered'), 'sources');
+  const entities = own(doc, 'entities');
+  const basis = effectiveBasis(doc);
+
+  function diskRef(ref) {
+    const src = typeof ref === 'string' ? parseRef(ref)?.src : own(ref, 'src');
+    return typeof src === 'string' && own(own(sources, src), 'origin') === 'disk';
+  }
+
+  function count(item, inherited) {
+    if (!item || typeof item !== 'object') return;
+    const refs = own(item, 'refs');
+    const status = own(item, 'status') ?? defaultStatus(inherited,
+      Array.isArray(refs) ? refs.some(diskRef) : diskRef(refs));
+    if (typeof status === 'string') counts[status] = (counts[status] ?? 0) + 1;
+  }
+
+  function cards(blocks, inherited) {
+    for (const block of blocks) {
+      if (own(block, 't') !== 'cards') continue;
+      for (const card of list(block, 'items')) count(card, inherited);
+    }
+  }
+
+  for (const entity of Object.values(entities ?? {})) {
+    count(entity, basis);
+    cards(list(entity, 'details'), basis);
+    cards(list(entity, 'advanced'), basis);
+  }
+  for (const flow of Object.values(own(doc, 'flows') ?? {})) {
+    for (const scenario of list(flow, 'scenarios')) {
+      const current = effectiveBasis(doc, { flow, scenario });
+      for (const step of list(scenario, 'steps')) {
+        if (own(step, 'use') !== undefined) continue;
+        count(step, current);
+        cards(list(step, 'blocks'), current);
+      }
+    }
+  }
+  for (const view of list(doc, 'views')) {
+    const current = effectiveBasis(doc, { view });
+    for (const side of [view, own(view, 'before'), own(view, 'after')]) {
+      for (const nodeItem of list(side, 'nodes')) {
+        const id = typeof nodeItem === 'string' ? nodeItem : own(nodeItem, 'id');
+        const entity = typeof id === 'string' && own(entities, id);
+        count(typeof nodeItem === 'string' ? entity : nodeItem, current);
+      }
+      for (const edge of list(side, 'edges')) count(edge, current);
+    }
+    for (const field of ['spans', 'stages', 'criteria', 'behavior', 'impacts']) {
+      for (const item of list(view, field)) count(item, current);
+    }
+    cards(list(view, 'notes'), current);
+    cards(list(view, 'blocks'), current);
+  }
+  for (const stop of list(own(doc, 'tour'), 'stops')) cards([own(stop, 'example')], basis);
+  return counts;
+}
+
+return { effectiveBasis, defaultStatus, evidenceCounts };
+})();
+
+// engine/src/views/custom/inputs.js
+const __vx_37 = (function () {
+const { object, list, record, own } = __vx_31;
+const { coerceInput, defaultsOf, overlay } = __vx_16;
+const { parseExpr, namesOf, evalExpr } = __vx_8;
+const { MAX_PATH } = __vx_3;
+
+const codeFile = object({ file: 'Path' }, 'file');
+
+/** Disk checks and the code scan remain the renderer's responsibility.
+ * @param {object} entry @param {string} field @param {object} ctx */
+function checkFile(entry, field, ctx) {
+  const file = entry?.file;
+  if (typeof file === 'string' && (file.length > MAX_PATH || !file.endsWith('.js') ||
+      /[\\:\x00-\x1f]/.test(file) || file.split('/').some(s => !s || s === '.' || s === '..'))) {
+    ctx.report('E100', field + '.file', file);
+  }
+}
+
+/** @param {object[]} items @param {string} path @param {object} ctx */
+function uniqueIds(items, path, ctx) {
+  const ids = new Set();
+  list(items).forEach((item, i) => {
+    if (typeof item?.id !== 'string') return;
+    if (ids.has(item.id)) ctx.report('E010', path + '[' + i + '].id', item.id);
+    ids.add(item.id);
+  });
+  return ids;
+}
+
+/** @param {string} source @param {Set<string>} names @param {string} path @param {object} ctx */
+function expression(source, names, path, ctx) {
+  const { ast, error } = parseExpr(source);
+  if (error) ctx.report(error.code, path, error.message);
+  else for (const id of namesOf(ast)) if (!names.has(id)) ctx.report('E044', path, id);
+  return ast;
+}
+
+/** Check defaults and each complete overlay, including predicates across inputs.
+ * @param {object[]} items @param {string} field @param {object} ctx */
+function checkInputs(items, field, ctx) {
+  const ids = uniqueIds(items, field, ctx);
+  const defaults = defaultsOf(items);
+  const rules = new Map();
+  for (const [i, item] of list(items).entries()) {
+    if (typeof item?.validate === 'string') {
+      rules.set(item.id, expression(item.validate, ids, field + '[' + i + '].validate', ctx));
+    }
+  }
+  function check(values, path, code = 'E046') {
+    const scope = overlay(defaults, values);
+    for (const key of Object.keys(values ?? {})) if (!ids.has(key)) ctx.report(code, path + '.' + key, key);
+    for (const [i, input] of list(items).entries()) {
+      if (!record(input)) continue;
+      const value = own(scope, input.id);
+      const where = path ? path + '.' + input.id : field + '[' + i + '].value';
+      const ast = rules.get(input.id);
+      const result = ast && evalExpr(ast, scope);
+      if (result?.error) ctx.report('E044', field + '[' + i + '].validate', result.error.message);
+      if (!coerceInput(input, value).ok || (input.type === 'list' && !Array.isArray(value)) ||
+          (['range', 'number'].includes(input.type) && !Number.isFinite(value)) ||
+          (result && !result.value)) ctx.report(code, where, input.id);
+    }
+  }
+  check();
+  return check;
+}
+
+return { codeFile, checkFile, uniqueIds, expression, checkInputs };
+})();
+
+// engine/src/views/algorithm/schema.js
+const __vx_38 = (function () {
+const { SHAPES, array, object, enumeration, list, own, record } = __vx_31;
+const { MAX_STRUCTURES, MAX_FRAMES, MAX_INLINE_LINES, MAX_INLINE_CHARS, MAX_WATCH, MAX_ITEMS, DEFAULT_ITEMS, FIRST_LINE } = __vx_3;
+const { effectiveBasis } = __vx_36;
+const { parseRef } = __vx_5;
+const { defaultsOf, overlay } = __vx_16;
+const { checkFrames } = __vx_17;
+const { createFrameValidator } = __vx_18;
+const { TRACERS } = __vx_30;
+const { codeFile, checkFile, checkInputs, uniqueIds, expression } = __vx_37;
+const { lastLine, cellId } = __vx_32;
+
+const base = SHAPES.ViewBase;
+const line = { kind: 'number', integer: true, min: FIRST_LINE };
+const lines = { kind: 'union', items: [line, array(line)] };
+const structure = object({
+  id: 'Id', label: 'Label', type: enumeration('array bars matrix list tree graph stack queue map callstack')
+}, 'id type');
+const frame = object({
+  line: lines, text: 'Text', event: enumeration('compare swap write read visit push pop call return found not-found done info'),
+  vars: { kind: 'dict', items: 'Json', max: MAX_WATCH }, s: { kind: 'dict', keys: 'Id', items: 'Json' },
+  counters: { kind: 'dict', items: 'Number' }, calc: array('Calc')
+});
+const snippet = object({ code: { kind: 'string', max: MAX_INLINE_CHARS, code: 'E006' }, lang: 'Lang', ref: 'Ref' });
+
+function validate(view, ctx) {
+  const tracer = own(TRACERS, view.algo);
+  const basis = effectiveBasis(ctx.doc, { view });
+  const supplied = key => view[key] !== undefined;
+  if (['algo', 'tracer', 'frames'].filter(supplied).length !== 1 || supplied('structures') !== supplied('frames') ||
+      (supplied('frames') && (supplied('inputs') || supplied('values') || !list(view.structures).length ||
+        !list(view.frames).length)) || (basis === 'code-derived' && (tracer || !parseRef(view.code?.ref)))) {
+    ctx.report('E070', '', view.type);
+  }
+  if (view.tracer) checkFile(view.tracer, 'tracer', ctx);
+  if (view.frames && ['runtime', 'recorded'].includes(basis) && !view.origin) ctx.report('E059', 'origin');
+  const code = view.code;
+  if (record(code) && (Object.hasOwn(code, 'code') === Object.hasOwn(code, 'ref'))) ctx.report('E070', 'code');
+  const last = lastLine(view, ctx.doc);
+  if (code?.code && last > MAX_INLINE_LINES) ctx.report('E006', 'code.code', last);
+  if ((view.lineMap !== undefined && !tracer) || (tracer && code && !view.lineMap)) ctx.report('E072', 'lineMap');
+  if (record(view.lineMap)) for (const [key, value] of Object.entries(view.lineMap)) {
+    const numbers = Array.isArray(value) ? value : [value];
+    if (!tracer?.anchors.includes(key) || !numbers.length || numbers.some(n => !Number.isInteger(n) || n < 1 || n > last)) {
+      ctx.report('E072', 'lineMap.' + key, key);
+    }
+  }
+  uniqueIds(view.structures, 'structures', ctx);
+  if (Array.isArray(view.frames) && view.frames.length <= MAX_FRAMES) {
+    let index = 0;
+    const valid = createFrameValidator(view.structures, last);
+    const result = checkFrames(view.frames, { checkFrame(item) {
+      if (!valid(item)) return false;
+      for (const [i, calc] of list(item.calc).entries()) {
+        if (calc.expr) expression(calc.expr, new Set(Object.keys(item.vars ?? {})),
+          'frames[' + index + '].calc[' + i + '].expr', ctx);
+      }
+      index++;
+      return true;
+    } });
+    if (!result.ok) ctx.report('E071', 'frames[' + index + ']', result.error);
+  }
+  const check = checkInputs(view.inputs, 'inputs', ctx);
+  if (!tracer) {
+    if (view.tracer && view.values) check(view.values, 'values', 'E070');
+    return;
+  }
+  const overrides = defaultsOf(view.inputs);
+  const run = tracer.trace(overlay(overrides, view.values));
+  if (!run.ok) {
+    ctx.report(run.finding.code, run.finding.path, view.algo, run.finding.hint);
+    return;
+  }
+  for (const [i, input] of list(view.inputs).entries()) {
+    if (!input || input.type !== own(tracer.kinds, input.id) || ['graph', 'tree'].includes(input.type)) {
+      ctx.report('E070', 'inputs[' + i + ']', input?.id);
+    }
+  }
+  const values = Object.create(null);
+  for (const id of Object.keys(overrides)) if (own(view.values, id) !== undefined) values[id] = view.values[id];
+  check(values, 'values', 'E070');
+}
+
+function addressables(view) {
+  const tracer = own(TRACERS, view.algo);
+  const structures = tracer?.structures ?? list(view.structures);
+  const elements = [];
+  // A Worker trace is absent from the static document. Reserve positional
+  // addresses up to the input list limit without reading any author code.
+  if (view.tracer) {
+    for (let i = 0; i < MAX_STRUCTURES; i++) for (let j = 0; j < MAX_ITEMS; j++) {
+      elements.push({ type: 'cell', id: cellId(i, j), label: view.title });
+    }
+    return elements;
+  }
+  for (const [i, s] of structures.entries()) {
+    if (!s?.id) continue;
+    // Built-in controls can change the length without changing the document.
+    let size = tracer ? Math.max(DEFAULT_ITEMS, ...tracer.inputs.map(input => input.maxItems ?? 0)) : 0;
+    for (const f of list(view.frames)) {
+      const state = own(f?.s, s.id);
+      if (!record(state)) continue;
+      const n = list(state.rows).reduce((k, row) => k + list(row).length, 0);
+      size = Math.max(size, n, list(state.values ?? state.nodes ?? state.items ?? state.entries ?? state.frames).length);
+    }
+    for (let j = 0; j < size; j++) elements.push({ type: 'cell', id: cellId(i, j), label: s.label ?? s.id });
+  }
+  return elements;
+}
+
+const schema = {
+  type: 'algorithm', figure: true, modes: ['algorithm'],
+  shape: object({
+    ...base.fields, type: { kind: 'const', value: 'algorithm' }, algo: enumeration(Object.keys(TRACERS).join(' ')),
+    tracer: codeFile, frames: array(frame, MAX_FRAMES), origin: 'Origin', structures: array(structure, MAX_STRUCTURES),
+    inputs: SHAPES.Flow.fields.inputs, values: { kind: 'dict', keys: 'Id', items: 'Json' },
+    code: { kind: 'union', items: [snippet, 'Ref'] }, lineMap: { kind: 'dict', items: lines }
+  }, 'id type title', base.aliases),
+  normalize(view) {
+    if (view.level === undefined) view.level = 3;
+    for (const f of list(view.frames)) if (record(f) && f.event === undefined) f.event = 'info';
+    if (['bfs', 'dfs'].includes(view.algo) && view.values?.start === undefined &&
+        typeof view.values?.graph?.nodes?.[0] === 'string') view.values.start = view.values.graph.nodes[0];
+    // Keep a named Ref in the normalized code block for source collection.
+    const ref = parseRef(view.code);
+    if (ref) view.code = { ref: view.code };
+    if (record(view.code) && view.code.code !== undefined && view.code.lang === undefined) view.code.lang = 'text';
+    if (view.algo && own(TRACERS, view.algo) && Array.isArray(view.inputs)) {
+      const tracer = TRACERS[view.algo];
+      for (const input of view.inputs) {
+        if (!record(input)) continue;
+        const base = tracer.inputs.find(i => i.id === input.id);
+        if (base) for (const [key, value] of Object.entries(base)) {
+          if (!Object.hasOwn(input, key)) input[key] = structuredClone(value);
+        }
+      }
+    }
+  },
+  validate, addressables,
+  refs() { return []; },
+  cursors(view) { return [{ key: view.id }]; }
+};
+
+return { schema };
+})();
+
+// engine/src/views/algorithm/strings.js
+const __vx_39 = (function () {
+const strings = {
+  ar: {
+    trace: 'تتبّع الخوارزمية', variables: 'المتغيّرات', counters: 'العدّادات', calc: 'الحسابات',
+    top: 'القمة', front: 'الأول', back: 'الأخير', position: 'الموضع', busy: 'جارٍ التتبّع…',
+    active: 'نشط', compare: 'مقارنة', swap: 'تبديل', write: 'كتابة', read: 'قراءة', visited: 'تمت الزيارة',
+    frontier: 'بانتظار الزيارة', sorted: 'مرتّب', found: 'تم العثور عليه', pivot: 'المحور',
+    min: 'الأصغر', dim: 'خارج النطاق', error: 'خطأ'
+  },
+  en: {
+    trace: 'Algorithm trace', variables: 'Variables', counters: 'Counters', calc: 'Calculations',
+    top: 'Top', front: 'Front', back: 'Back', position: 'Position', busy: 'Tracing…',
+    active: 'Active', compare: 'Compare', swap: 'Swap', write: 'Write', read: 'Read', visited: 'Visited',
+    frontier: 'Frontier', sorted: 'Sorted', found: 'Found', pivot: 'Pivot',
+    min: 'Minimum', dim: 'Outside range', error: 'Error'
+  }
+};
+
+return { strings };
+})();
+
+// engine/src/ui/status.js
+const __vx_40 = (function () {
+const { h, icon } = __vx_0;
+const { parseRef } = __vx_5;
+
+/** @typedef {import('./blocks.js').ComponentContext} ComponentContext */
+
+const scenarios = new Set(['success', 'failure', 'partial', 'neutral']);
+
+function badge(group, value, ctx) {
+  if (!value) return null;
+  return h('span', {
+    class: 'vx-badge', dir: ctx.dir, dataset: { vxStatus: value }
+  }, icon(value), h('bdi', { dir: ctx.dir }, ctx.t(group + '.' + value)));
+}
+
+/** @param {string} status @param {ComponentContext} ctx @param {unknown} [refs]
+ * @returns {HTMLElement|null}
+ */
+function statusBadge(status, ctx, refs) {
+  const el = badge('status', status, ctx);
+  const list = Array.isArray(refs) ? refs : refs ? [refs] : [];
+  if (status === 'verified' && list.length && list.every(ref => {
+    const id = parseRef(ref)?.src;
+    const records = ctx.doc.rendered?.sources;
+    const source = id && records && Object.hasOwn(records, id) && records[id];
+    return source?.origin === 'disk' && source.checked === true;
+  })) el.append(badge('status', 'checked', ctx));
+  return el;
+}
+
+/** @param {string} basis @param {ComponentContext} ctx @returns {HTMLElement|null} */
+function basisBadge(basis, ctx) {
+  return badge('basis', basis, ctx);
+}
+
+/** @param {string} outcome @param {ComponentContext} ctx @returns {HTMLElement|null} */
+function outcomeBadge(outcome, ctx) {
+  return badge(scenarios.has(outcome) ? 'scenario' : 'outcome', outcome, ctx);
+}
+
+return { statusBadge, basisBadge, outcomeBadge };
+})();
+
+// engine/src/views/chart/model.js
+const __vx_41 = (function () {
+const { defaultsOf, overlay } = __vx_16;
+const { evalExpr, parseExpr } = __vx_8;
+
+const samples = 200;
+
+/** @param {number} series @param {number} index */
+function pointId(series, index) { return 'p' + series + '.' + index; }
+
+/** @param {number} n */
+function tickLabel(n) { return String(Number(n.toPrecision(6))); }
+
+function extent(values) {
+  let min = Infinity, max = -Infinity;
+  for (const n of values) {
+    if (!Number.isFinite(n)) continue;
+    min = Math.min(min, n);
+    max = Math.max(max, n);
+  }
+  return { min, max };
+}
+
+/** Normalized coordinates, with positive-only logarithms and ordered categories.
+ * @param {Array<string|number>} values @param {object} [axis] @param {boolean} [zero]
+ * @param {number} [intervals] */
+function chartScale(values, axis = {}, zero = false, intervals = 4) {
+  const log = axis.scale === 'log';
+  if (!log && values.some(v => typeof v === 'string')) {
+    const categories = [...new Set(values)];
+    const positions = new Map(categories.map((v, i) => [v, (i + 0.5) / categories.length]));
+    const ticks = categories.map((value, i) => ({ value, at: positions.get(value), label: String(value), index: i }));
+    return { categories, ticks, at: v => positions.get(v) };
+  }
+  const { min, max } = extent(log ? values.filter(n => n > 0) : values);
+  let lo = axis.min ?? (min === Infinity ? log ? 1 : 0 : zero && !log ? Math.min(min, 0) : min);
+  let hi = axis.max ?? (max === -Infinity ? log ? 10 : 1 : zero && !log ? Math.max(max, 0) : max);
+  if (lo >= hi) {
+    const delta = Math.max(1, Math.abs(lo) * 0.1);
+    if (axis.min === undefined) lo = log ? hi / 10 : hi - delta;
+    if (axis.max === undefined) hi = log ? Math.max(hi, lo) * 10 : Math.max(hi, lo) + delta;
+  }
+  if (!Number.isFinite(lo)) lo = -Number.MAX_VALUE;
+  if (!Number.isFinite(hi)) hi = Number.MAX_VALUE;
+  if (log) lo = Math.max(Number.MIN_VALUE, lo);
+  const magnitude = Math.max(Math.abs(lo), Math.abs(hi), Number.MIN_VALUE);
+  const project = n => log ? Math.log(n) : n / magnitude;
+  const start = project(lo), end = project(hi);
+  const ticks = [];
+  for (let i = 0; i <= intervals; i++) {
+    const at = i / intervals;
+    const value = !i ? lo : i === intervals ? hi :
+      log ? Math.exp(start * (1 - at) + end * at) : lo * (1 - at) + hi * at;
+    ticks.push({ at, value, label: tickLabel(value) });
+  }
+  function at(n) {
+    if (!Number.isFinite(n) || n < lo || n > hi || (log && n <= 0)) return;
+    return end === start ? 0.5 : (project(n) - start) / (end - start);
+  }
+  return { min: lo, max: hi, ticks, at };
+}
+
+function sample(series, domain, params) {
+  if (series.points) return series.points.map(p => Array.isArray(p) ? { x: p[0], y: p[1] } : p);
+  const { ast } = parseExpr(series.fn);
+  const scope = overlay(params);
+  return Array.from({ length: samples }, (_, i) => {
+    const t = i / (samples - 1);
+    const x = domain[0] * (1 - t) + domain[1] * t;
+    scope.x = x;
+    const { value, error } = evalExpr(ast, scope);
+    return { x, y: !error && Number.isFinite(value) ? value : null };
+  });
+}
+
+/** Keep gaps in each series, including non-finite expression samples.
+ * @param {object} view @param {object} [inputs] */
+function chartModel(view, inputs) {
+  if (view.matrix) {
+    const { rows, cols, values, unit } = view.matrix;
+    const scale = chartScale(values.flat());
+    const points = values.flatMap((row, r) => row.map((value, c) => ({
+      id: pointId(r, c), x: cols[c], y: rows[r], r, c, value, fill: scale.at(value)
+    })));
+    return { rows, cols, points, scale, unit };
+  }
+  const params = overlay(defaultsOf(view.params), inputs);
+  const series = view.series.map((s, i) => ({
+    name: s.name, hue: s.hue, marker: i % 5, dash: i % 4,
+    points: sample(s, view.x?.domain, params).map((p, j) => ({ ...p, series: i, id: pointId(i, j) }))
+  }));
+  const all = series.flatMap(s => s.points);
+  const x = chartScale(all.map(p => p.x), view.x);
+  const y = chartScale(all.map(p => p.y), view.y, view.kind === 'bar');
+  const points = [];
+  for (const point of all) {
+    point.u = x.at(point.x);
+    point.v = y.at(point.y);
+    if (point.u !== undefined && point.v !== undefined) points.push(point);
+  }
+  const annotations = (view.annotations ?? []).map(item => ({
+    item, u: item.x === undefined ? 0.5 : x.at(item.x), v: item.y === undefined ? 0.5 : y.at(item.y)
+  }));
+  return { x, y, series, points, all, annotations };
+}
+
+return { pointId, tickLabel, chartScale, chartModel };
+})();
+
+// engine/src/views/chart/plot.js
+const __vx_42 = (function () {
+const { svg } = __vx_0;
+const { plainText } = __vx_9;
+const { tickLabel } = __vx_41;
+
+const hues = ['blue', 'orange', 'green', 'purple', 'pink', 'cyan', 'red', 'teal', 'gray', 'yellow'];
+const dash = ['none', '8 4', '2 4', '8 4 2 4'];
+const shapes = [
+  'M-4 0a4 4 0 1 0 8 0a4 4 0 1 0 -8 0', 'M-4 -4h8v8h-8Z', 'M0 -5L5 4H-5Z',
+  'M0 -5L5 0L0 5L-5 0Z', 'M-4 -4L4 4M4 -4L-4 4'
+];
+
+function node(tag, attrs, props, ...children) {
+  const el = svg(tag, props, ...children);
+  for (const [key, value] of Object.entries(attrs)) el.setAttribute(key, String(value));
+  return el;
+}
+
+function text(x, y, s, anchor = 'middle') {
+  return node('text', { x, y, 'text-anchor': anchor }, null, plainText(String(s), true));
+}
+
+function widthOf(s) { return 14 * [...plainText(String(s), true)].length + 14; }
+
+function ink(s, i) {
+  return 'var(--' + (hues.includes(s.hue) ? s.hue : hues[i % hues.length]) + '-solid)';
+}
+
+function marker(s, x, y) {
+  return node('path', { d: shapes[s.marker], transform: 'translate(' + x + ' ' + y + ')',
+    fill: 'var(--surface)', stroke: 'currentColor', 'stroke-width': 2 });
+}
+
+/** @param {object} s @param {number} i */
+function legendKey(s, i) {
+  return node('svg', { width: 40, height: 16 }, { style: { color: ink(s, i) }, 'aria-hidden': true },
+    node('path', { d: 'M1 8H39', stroke: 'currentColor', 'stroke-width': 2, 'stroke-dasharray': dash[s.dash] }),
+    marker(s, 20, 8));
+}
+
+function heatmap(model, el, size) {
+  const { rows, cols, points } = model;
+  const left = Math.max(...rows.map(widthOf));
+  const cell = Math.max(48, ...cols.map(widthOf), ...points.map(p => widthOf(tickLabel(p.value))),
+    Math.floor((size - left - 12) / cols.length));
+  const width = left + cell * cols.length + 12, height = 44 + rows.length * 36;
+  cols.forEach((label, i) => el.append(text(left + (i + 0.5) * cell, 20, label)));
+  rows.forEach((label, i) => el.append(text(left - 10, 54 + 36 * i, label, 'end')));
+  const coords = points.map(p => {
+    const x = left + cell * p.c, y = 30 + 36 * p.r;
+    const tile = node('rect', { x, y, width: cell - 2, height: 34,
+      fill: 'var(--blue-solid)', opacity: 0.08 + p.fill * 0.42 }, { dataset: { vxCell: p.id } });
+    el.append(tile, text(x + cell / 2, y + 23, tickLabel(p.value)));
+    return { x: x + cell / 2, y: y + 18, point: p };
+  });
+  return { width, height, coords };
+}
+
+function cartesian(model, el, host, size) {
+  const { x, y, series } = model;
+  const kind = host.viewDef.kind;
+  const bars = kind === 'bar';
+  const labelWidth = Math.max(...x.ticks.map(t => widthOf(t.label)));
+  const left = Math.max(40, labelWidth / 2 + 6, ...y.ticks.map(t => widthOf(t.label)));
+  const right = Math.max(28, labelWidth / 2 + 6);
+  const top = 20, bottom = 300;
+  const inner = Math.max(224, size - left - right, bars || x.categories ? 16 * x.ticks.length : 0);
+  const width = left + inner + right, height = bottom + 42;
+  const pad = bars && !x.categories ? Math.min(42, inner / (2 * (new Set(model.all.map(p => p.x)).size || 1))) : 0;
+  const X = u => left + pad + u * (inner - 2 * pad);
+  const Y = v => bottom - v * (bottom - top);
+  const grid = svg('g', { class: 'vx-chart-grid' });
+  el.append(grid);
+  for (const tick of y.ticks) {
+    const b = Y(tick.at);
+    grid.append(node('path', { d: 'M' + left + ' ' + b + 'h' + inner }), text(left - 10, b + 5, tick.label, 'end'));
+  }
+  let end = -Infinity;
+  for (const tick of x.ticks) {
+    const a = X(tick.at), half = widthOf(tick.label) / 2;
+    if (a - half < end) continue;
+    end = a + half;
+    grid.append(node('path', { d: 'M' + a + ' ' + top + 'V' + bottom }), text(a, bottom + 24, tick.label));
+  }
+  const coords = [];
+  const positions = [...new Set(model.points.map(p => X(p.u)))].sort((a, b) => a - b);
+  const group = positions.reduce((gap, a, i) => i ? Math.min(gap, a - positions[i - 1]) : gap, 90);
+  const bar = group * 0.8 / series.length;
+  const base = Y(y.at(0) ?? (y.min > 0 ? 0 : 1));
+  const used = [];
+  series.forEach((s, i) => {
+    const layer = svg('g', { style: { color: ink(s, i) } });
+    el.append(layer);
+    let d = '', next = 'M', last;
+    for (const [j, p] of s.points.entries()) {
+      if (p.u === undefined || p.v === undefined) {
+        next = 'M';
+        continue;
+      }
+      const a = X(p.u) + (bars ? bar * (i - (series.length - 1) / 2) : 0), b = Y(p.v);
+      last = { x: a, y: b, point: p };
+      coords.push(last);
+      if (bars) layer.append(node('rect', { x: a - bar / 2, y: Math.min(base, b), width: bar,
+        height: Math.max(1, Math.abs(base - b)), fill: 'currentColor' }));
+      else if (kind !== 'scatter') {
+        d += next + a + ',' + b;
+        next = 'L';
+      }
+      if (bars || kind === 'scatter' || p.text || !(j % Math.ceil(s.points.length * 14 / inner))) {
+        const mark = marker(s, a, b);
+        mark.dataset.vxPoint = p.id;
+        layer.append(mark);
+      }
+    }
+    if (d) layer.prepend(node('path', { d, fill: 'none', stroke: 'currentColor', 'stroke-width': 2,
+      'stroke-dasharray': dash[s.dash] }));
+    const name = host.tx(s.name).s;
+    if (last && width - last.x > widthOf(name) + 12 && used.every(y => Math.abs(last.y - y) > 22)) {
+      layer.append(text(last.x + 10, last.y, name, 'start'));
+      used.push(last.y);
+    }
+  });
+  for (const [i, a] of model.annotations.entries()) {
+    if (a.u === undefined || a.v === undefined) continue;
+    const tag = text(X(a.u), Y(a.v), i + 1);
+    tag.classList.add('vx-chart-note');
+    el.append(tag);
+  }
+  return { coords, width, height };
+}
+
+/** @param {object} model @param {object} host @param {number} size */
+function plot(model, host, size) {
+  const el = svg('svg', { dir: 'ltr', class: 'vx-chart-svg', 'aria-hidden': true });
+  const { coords, width, height } = model.rows ? heatmap(model, el, size) : cartesian(model, el, host, size);
+  el.setAttribute('width', width);
+  el.setAttribute('height', height);
+  const cross = svg('path', { class: 'vx-chart-cross' });
+  const ring = svg('circle', { class: 'vx-chart-ring' });
+  el.append(cross, ring);
+  function highlight(index) {
+    const { x, y } = coords[index];
+    cross.setAttribute('d', 'M0,' + y + 'H' + width + 'M' + x + ',0V' + height);
+    ring.setAttribute('cx', x);
+    ring.setAttribute('cy', y);
+    ring.setAttribute('r', 8);
+    ring.dataset.vxActive = coords[index].point.id;
+  }
+  return { el, coords, highlight, ring };
+}
+
+return { legendKey, plot };
+})();
+
+// engine/src/views/chart/view.js
+const __vx_43 = (function () {
+const { h, on } = __vx_0;
+const { dataText, renderLabel, plainText } = __vx_9;
+const { effectiveBasis } = __vx_36;
+const { parseRef } = __vx_5;
+const { basisBadge, statusBadge } = __vx_40;
+const { componentContext, inputToggle } = __vx_15;
+const { chartModel, tickLabel } = __vx_41;
+const { legendKey, plot } = __vx_42;
+
+function axis(label, fallback, ctx) {
+  return h('span', null, label?.label ? renderLabel(label.label, ctx) : fallback,
+    label?.unit && ' · ', label?.unit && dataText(label.unit, ctx));
+}
+
+function provenance(host) {
+  const { doc, viewDef: def } = host;
+  const ctx = componentContext(host);
+  const basis = effectiveBasis(doc, { view: def }) ?? 'illustrative';
+  const row = h('header', null, basisBadge(basis, ctx), inputToggle(host, def.params));
+  const src = def.source;
+  if (src) {
+    row.append(host.t('chart.source'), statusBadge(src.status, ctx, src.refs));
+    for (const ref of [src.refs ?? []].flat()) {
+      const id = parseRef(ref)?.src;
+      const source = doc.sources?.[id];
+      if (id) row.append(dataText(source?.cite?.title ?? source?.path ?? id, ctx));
+    }
+    if (src.note) row.append(host.renderRich(src.note));
+  }
+  return row;
+}
+
+function table(model, host) {
+  const { viewDef: def, t } = host;
+  const ctx = componentContext(host);
+  const header = [axis(def.x, 'x', ctx), axis(def.y, 'y', ctx)];
+  if (model.rows) header.push(model.unit ?? t('chart.value'));
+  else header.unshift(t('chart.series'));
+  const details = h('details', null, h('summary', { dataset: { vxAction: 'chart-table' } }, t('chart.table')));
+  on(details, 'toggle', () => {
+    if (!details.open || details.querySelector('table')) return;
+    const body = h('tbody');
+    const data = h('table', { dir: 'ltr' }, h('caption', null, renderLabel(def.title, ctx)),
+      h('thead', null, h('tr', null, ...header.map(title => h('th', null, title)))), body);
+    for (const p of model.all ?? model.points) {
+      const row = model.rows ? [p.x, p.y, p.value] : [host.tx(model.series[p.series].name).s, p.x, p.y ?? '–'];
+      body.append(h('tr', null, ...row.map(value => h('td', null, dataText(String(value), ctx)))));
+    }
+    details.append(data);
+  });
+  return details;
+}
+
+function create(host) {
+  const { viewDef: def, t } = host;
+  const ctx = componentContext(host);
+  const cursor = host.mode === 'figure' ? {} : host.cursor(def.id);
+  let root, model, chart, area, tip, explore;
+  let index = 0, tapped;
+
+  function pointTitle(p) {
+    const prefix = model.rows ? '' : host.tx(model.series[p.series].name).s;
+    return [prefix, p.group, p.label, p.x, def.x?.unit, '·', p.y, def.y?.unit, p.value, model.unit]
+      .filter(v => v !== undefined && v !== '').join(' ');
+  }
+
+  function show(n, scroll = false) {
+    if (!chart.coords[n]) return;
+    index = n;
+    const { x, y, point: p } = chart.coords[n];
+    chart.highlight(index);
+    const title = pointTitle(p);
+    explore.dataset.vxPoint = p.id;
+    explore.setAttribute('aria-label', t('chart.point') + ' · ' + plainText(title, true));
+    tip.replaceChildren(dataText(title, ctx));
+    if (p.text) tip.append(' · ', host.renderRich(p.text), ' ', h('button', {
+      type: 'button', class: 'vx-button', dataset: { vxAction: 'details' }, onclick: select
+    }, t('item.details')));
+    if (scroll) {
+      if (x < area.scrollLeft + 10 || x > area.scrollLeft + area.clientWidth - 10) area.scrollLeft = x - area.clientWidth / 2;
+      if (y < area.scrollTop + 10 || y > area.scrollTop + area.clientHeight - 10) area.scrollTop = y - area.clientHeight / 2;
+    }
+  }
+
+  function select() {
+    const point = chart.coords[index]?.point;
+    if (point?.text) host.actions.select({ type: 'point', id: point.id }, 'reader');
+  }
+
+  function pointer(event) {
+    const box = chart.el.getBoundingClientRect();
+    let nearest = -1, min = Infinity;
+    chart.coords.forEach(({ x, y }, i) => {
+      const d = (event.clientX - box.x - x) ** 2 + (event.clientY - box.y - y) ** 2;
+      if (d < min) { min = d; nearest = i; }
+    });
+    if (nearest !== index) show(nearest);
+    if (event.type === 'click') {
+      if (event.pointerType !== 'touch' || tapped === nearest) select();
+      tapped = nearest;
+    }
+  }
+
+  function key(event) {
+    if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey || event.isComposing) return;
+    const last = chart.coords.length - 1;
+    const stride = model.cols?.length ?? 1;
+    const target = { ArrowLeft: index - 1, ArrowRight: index + 1, ArrowUp: index - stride,
+      ArrowDown: index + stride, Home: 0, End: last };
+    if (!Object.hasOwn(target, event.code)) return;
+    event.preventDefault();
+    show(Math.max(0, Math.min(last, target[event.code])), true);
+  }
+
+  function resize() {
+    chart = plot(model, host, Math.max(0, area.clientWidth - 2));
+    area.replaceChildren(chart.el);
+    on(chart.el, 'pointermove', pointer);
+    on(chart.el, 'click', pointer);
+    explore.disabled = !chart.coords.length;
+    if (explore.disabled) tip.textContent = t('empty.view');
+    else show(Math.min(index, chart.coords.length - 1));
+  }
+
+  function draw() {
+    tapped = undefined;
+    const focused = explore && root.ownerDocument.activeElement === explore;
+    model = chartModel(def, cursor.inputs);
+    const legend = h('div', { class: 'vx-chart-legend' });
+    if (model.series) model.series.forEach((s, i) => {
+      legend.append(h('span', null, legendKey(s, i), renderLabel(s.name, ctx)));
+    });
+    else {
+      legend.append(dataText(tickLabel(model.scale.min), ctx), h('span', { class: 'vx-chart-scale' }),
+        dataText(tickLabel(model.scale.max), ctx));
+      if (model.unit) legend.append(dataText(model.unit, ctx));
+    }
+    area = h('div', { class: 'vx-chart-area', dir: 'ltr' });
+    tip = h('div', { role: 'status', class: 'vx-chart-tip' });
+    explore = h('button', { type: 'button', dir: 'ltr', dataset: { vxAction: 'chart-point' },
+      onclick: select, onkeydown: key }, '← ', t('chart.point'), ' →');
+    const notes = (def.annotations ?? []).map((a, i) => h('p', null, i + 1, ' · ',
+      renderLabel(a.label, ctx), ' ', a.text && host.renderRich(a.text)));
+    root.replaceChildren(provenance(host), legend, h('div', { class: 'vx-chart-axes', dir: 'ltr' },
+      axis(def.y, 'y', ctx), area, axis(def.x, 'x', ctx)),
+    h('div', { class: 'vx-chart-explore' }, explore, tip), ...notes, table(model, host));
+    resize();
+    if (focused) explore.focus({ preventScroll: true });
+  }
+
+  function reveal(id) {
+    const n = chart.coords.findIndex(c => c.point.id === id);
+    if (n < 0) return null;
+    show(n, true);
+    return chart.ring.getBoundingClientRect();
+  }
+
+  return {
+    mount(el) {
+      root = h('section', { class: 'vx-code-stage vx-scroll-stage vx-chart' });
+      el.replaceChildren(root);
+      draw();
+    },
+    update(changed) {
+      if (changed.has('inputs')) index = 0;
+      if (changed.has('inputs') || changed.has('lang')) draw();
+      else if (changed.has('size') || changed.has('local')) resize();
+    },
+    player: () => null,
+    inputs: () => ({ list: def.params ?? [], apply: 'live' }),
+    reveal,
+    focus(ids) { if (ids.length) reveal(ids[0]); },
+    focusOrder: () => model.points.filter(p => p.text).map(p => p.id),
+    describe({ id }) {
+      const p = model.points.find(p => p.id === id);
+      if (p?.text) return { title: pointTitle(p), sections: [{ title: t('chart.value'), blocks: [p.text] }] };
+    },
+    selfCheck: () => host.checkDom(root),
+    unmount() { host.motion.cancel(host); }
+  };
+}
+
+const view = { type: 'chart', create };
+
+return { view };
+})();
+
+// engine/src/views/chart/schema.js
+const __vx_44 = (function () {
+const { SHAPES, array, object, enumeration, list, record } = __vx_31;
+const { MAX_SERIES, MAX_POINTS, MAX_HEATMAP_SIDE } = __vx_3;
+const { effectiveBasis } = __vx_36;
+const { checkInputs, expression, uniqueIds } = __vx_37;
+const { pointId } = __vx_41;
+
+const base = SHAPES.ViewBase;
+const x = { kind: 'union', items: ['Number', 'String'] };
+const axis = object({
+  label: 'Label', unit: 'String', min: 'Number', max: 'Number', scale: enumeration('linear log'),
+  domain: { kind: 'tuple', items: ['Number', 'Number'] }
+});
+const point = object({ x, y: 'Number', label: 'String', text: 'Text', group: 'String' }, 'x y');
+const series = object({
+  id: 'Id', name: 'Label', hue: SHAPES.Legend.fields.hue,
+  points: array({ kind: 'union', items: [{ kind: 'tuple', items: [x, 'Number'] }, point] }, MAX_POINTS),
+  fn: 'Expr'
+}, 'name');
+const names = array('String', MAX_HEATMAP_SIDE);
+const matrix = object({
+  rows: names, cols: names, values: array(array('Number', MAX_HEATMAP_SIDE), MAX_HEATMAP_SIDE), unit: 'String'
+}, 'rows cols values');
+
+function validate(view, ctx) {
+  checkInputs(view.params, 'params', ctx);
+  const allowed = new Set(['x', ...list(view.params).map(p => p?.id)]);
+  const sets = list(view.series);
+  uniqueIds(sets, 'series', ctx);
+  const heat = view.kind === 'heatmap';
+  const bad = field => ctx.report('E076', field, view.kind);
+  if (heat ? !record(view.matrix) || view.series !== undefined : !sets.length || view.matrix !== undefined) bad('');
+  if (record(view.matrix)) {
+    const { rows, cols, values } = view.matrix;
+    if (!list(rows).length || !list(cols).length || list(values).length !== list(rows).length ||
+        list(values).some(row => list(row).length !== list(cols).length)) bad('matrix.values');
+  }
+  for (const key of ['x', 'y']) {
+    const a = view[key];
+    if (Number.isFinite(a?.min) && Number.isFinite(a?.max) && a.min >= a.max) ctx.report('E005', key, a.min);
+    if (a?.scale === 'log' && [a.min, a.max].some(n => Number.isFinite(n) && n <= 0)) bad(key + '.scale');
+  }
+  const domain = view.x?.domain;
+  if (sets.some(s => s?.fn !== undefined) !== (domain !== undefined) ||
+      (Array.isArray(domain) && domain.every(Number.isFinite) && domain[0] >= domain[1])) bad('x.domain');
+  if (view.x?.scale === 'log' && Array.isArray(domain) && domain.some(n => Number.isFinite(n) && n <= 0)) bad('x.domain');
+  if (view.y?.domain !== undefined) bad('y.domain');
+  sets.forEach((s, i) => {
+    if (!record(s)) return;
+    const path = 'series[' + i + ']';
+    if ((s.points === undefined) === (s.fn === undefined) ||
+        (s.fn !== undefined && !['line', 'function'].includes(view.kind)) ||
+        (view.kind === 'function' && s.fn === undefined)) bad(path);
+    if (typeof s.fn === 'string') expression(s.fn, allowed, path + '.fn', ctx);
+    for (const [j, p] of list(s.points).entries()) {
+      const [x, y] = Array.isArray(p) ? p : [p?.x, p?.y];
+      if ((view.x?.scale === 'log' && !(Number.isFinite(x) && x > 0)) ||
+          (view.y?.scale === 'log' && !(Number.isFinite(y) && y > 0))) bad(path + '.points[' + j + ']');
+    }
+  });
+  if (!view.source && ['runtime', 'recorded'].includes(effectiveBasis(ctx.doc, { view }))) ctx.report('W260', 'source');
+  if (view.source && !list(view.source.refs).length) {
+    if (view.source.status === 'verified') ctx.report('W240', 'source.status', 'verified');
+    if (view.source.status === 'measured') ctx.report('W260', 'source.status', 'measured');
+  }
+}
+
+const schema = {
+  type: 'chart', figure: true,
+  shape: object({
+    ...base.fields, type: { kind: 'const', value: 'chart' }, kind: enumeration('line bar scatter heatmap function'),
+    x: axis, y: axis, series: array(series, MAX_SERIES), matrix, params: SHAPES.Flow.fields.inputs,
+    annotations: array(object({ x, y: 'Number', label: 'Label', text: 'Text' }, 'label')),
+    source: object({ status: 'Status', note: 'Text', refs: 'Refs' }, 'status')
+  }, 'id type title kind', base.aliases),
+  normalize(view) {
+    if (view.level === undefined) view.level = 3;
+    for (const a of [view.x, view.y]) if (record(a) && a.scale === undefined) a.scale = 'linear';
+  },
+  validate,
+  refs() { return []; },
+  addressables(view) {
+    const result = [];
+    list(view.series).forEach((s, i) => list(s?.points).forEach((p, j) => {
+      if (p?.text) result.push({ type: 'point', id: pointId(i, j), label: p.label ?? s.name });
+    }));
+    return result;
+  },
+  cursors(view) { return [{ key: view.id }]; }
+};
+
+return { schema };
+})();
+
+// engine/src/views/chart/strings.js
+const __vx_45 = (function () {
+const strings = {
+  ar: { table: 'جدول القيم', series: 'السلسلة', value: 'القيمة', source: 'المصدر', point: 'استعراض النقاط' },
+  en: { table: 'Data table', series: 'Series', value: 'Value', source: 'Source', point: 'Explore points' }
+};
+
+return { strings };
+})();
+
+// engine/src/core/tree.js
+const __vx_46 = (function () {
+const { checkTree, visibleText } = __vx_17;
+const { on } = __vx_0;
+
+/**
+ * @param {HTMLElement} root
+ * @param {(event:object)=>void} send
+ * @returns {{render:(tree:object)=>{ok:boolean,error:string|null},destroy:()=>void}}
+ */
+function createTreeRenderer(root, send) {
+  const data = new WeakMap();
+  const keys = new WeakMap();
+  let frame = null;
+  let move;
+
+  function emit(el, name, type, event) {
+    const message = { name, type };
+    if (data.has(el)) message.data = data.get(el);
+    if (type === 'keydown') message.key = event.code;
+    else {
+      const box = root.getBoundingClientRect();
+      message.x = event.clientX - box.left;
+      message.y = event.clientY - box.top;
+    }
+    if (type !== 'pointermove') return send(message);
+    move = message;
+    if (frame === null) {
+      frame = requestAnimationFrame(() => {
+        frame = null;
+        send(move);
+      });
+    }
+  }
+
+  function build(node, keyed) {
+    if (typeof node === 'string') return document.createTextNode(visibleText(node));
+    const el = node.ns === 'html' ? document.createElement(node.tag)
+      : document.createElementNS('http://www.w3.org/2000/svg', node.tag);
+    if (node.tag === 'button') el.type = 'button';
+    for (const [name, value] of Object.entries(node.attrs)) {
+      switch (name) {
+        case 'key':
+          keys.set(el, value);
+          keyed.set(value, el);
+          break;
+        case 'data': data.set(el, value); break;
+        case 'on':
+          for (const [type, handler] of Object.entries(value)) {
+            on(el, type, event => emit(el, handler, type, event));
+          }
+          break;
+        case 'style':
+          for (const [prop, css] of Object.entries(value)) el.style.setProperty(prop, css);
+          break;
+        case 'class':
+          for (const token of value.split(/\s+/)) el.classList.add('vxc-' + token);
+          break;
+        case 'disabled': el.disabled = value; break;
+        default: el.setAttribute(name, visibleText(String(value)));
+      }
+    }
+    for (const child of node.children) el.appendChild(build(child, keyed));
+    return el;
+  }
+
+  function cancelMove() {
+    if (frame !== null) cancelAnimationFrame(frame);
+    frame = null;
+    move = null;
+  }
+
+  function render(tree) {
+    const result = checkTree(tree);
+    if (!result.ok) return result;
+    const keyed = new Map();
+    const next = build(tree, keyed);
+    const active = document.activeElement;
+    const restore = active !== root && root.contains(active);
+    const path = [];
+    if (restore && !keys.has(active)) {
+      for (let el = active; el !== root; el = el.parentNode) {
+        path.unshift(Array.prototype.indexOf.call(el.parentNode.childNodes, el));
+      }
+    }
+    cancelMove();
+    root.replaceChildren(next);
+    if (restore) {
+      const target = keys.has(active) ? keyed.get(keys.get(active)) :
+        path.reduce((el, index) => el?.childNodes[index], root);
+      target?.focus?.({ preventScroll: true });
+    }
+    return result;
+  }
+
+  return { render, destroy() { cancelMove(); root.replaceChildren(); } };
+}
+
+return { createTreeRenderer };
+})();
+
+// engine/src/views/custom/view.js
+const __vx_47 = (function () {
+const { h } = __vx_0;
+const { createTreeRenderer } = __vx_46;
+const { componentContext, inputToggle, environment, observeStage, errorCard } = __vx_15;
+
+function create(host) {
+  const { viewDef: def, sandbox } = host;
+  const ctx = componentContext(host);
+  const cursor = host.cursor(def.id);
+  let root, stage, tree, session, stop, sent;
+  let disposed = false, failed = false;
+
+  function env() {
+    return { ...environment(stage, ctx), inputs: cursor.inputs, data: def.data };
+  }
+
+  function fail(error) {
+    if (disposed || failed) return;
+    failed = true;
+    tree.destroy();
+    stage.replaceChildren(errorCard(host, error));
+    if (session) sandbox.close(session);
+    session = null;
+  }
+
+  function refresh() {
+    if (disposed || !session || failed) return;
+    const next = env();
+    if (Object.keys(next).every(k => next[k] === sent[k])) return;
+    sent = next;
+    session.render(next).catch(fail);
+  }
+
+  async function open() {
+    try {
+      sent = env();
+      const handle = await sandbox.openView(def.code.file, {
+        env: sent, entities: Object.keys(host.doc.entities ?? {}),
+        select(id) {
+          if (!disposed && !failed) host.actions.select({ type: 'entity', id }, 'reader');
+        },
+        onTree(value) {
+          if (disposed || failed) return;
+          const result = tree.render(value);
+          if (!result.ok) fail(result.error);
+        }
+      });
+      if (disposed || failed) return sandbox.close(handle);
+      session = handle;
+      refresh();
+    } catch (error) {
+      fail(error);
+    }
+  }
+
+  function mount(el) {
+    stage = h('div', {
+      class: 'vx-custom-tree', dataset: { vxTree: '' }, role: 'group', 'aria-label': host.tx(def.title).s,
+      style: def.height ? { blockSize: def.height + 'px', flex: 'none' } : {}
+    }, host.t('custom.loading'));
+    root = h('section', { class: 'vx-scroll-stage vx-code-stage vx-custom' },
+      inputToggle(host, def.inputs), stage);
+    el.replaceChildren(root);
+    tree = createTreeRenderer(stage, event => session?.event(event).catch(fail));
+    stop = observeStage(host, stage, refresh);
+    open();
+  }
+
+  return {
+    mount,
+    update(changed) {
+      if (changed.has('lang')) {
+        stage.setAttribute('aria-label', host.tx(def.title).s);
+        root.querySelector('.vx-code-inputs')?.replaceWith(inputToggle(host, def.inputs));
+      }
+      refresh();
+    },
+    player: () => null,
+    inputs: () => ({ list: def.inputs ?? [], apply: 'live' }),
+    reveal: () => null, focus() {},
+    selfCheck: () => host.checkDom(root),
+    unmount() {
+      disposed = true;
+      stop();
+      tree.destroy();
+      if (session) sandbox.close(session);
+    }
+  };
+}
+
+const view = { type: 'custom', create };
+
+return { view };
+})();
+
+// engine/src/views/custom/schema.js
+const __vx_48 = (function () {
+const { SHAPES, object } = __vx_31;
+const { MIN_HEIGHT, MAX_HEIGHT } = __vx_3;
+const { codeFile, checkFile, checkInputs } = __vx_37;
+
+const base = SHAPES.ViewBase;
+const schema = {
+  type: 'custom', figure: false,
+  shape: object({
+    ...base.fields, type: { kind: 'const', value: 'custom' },
+    code: codeFile, data: 'Json', inputs: SHAPES.Flow.fields.inputs,
+    height: { kind: 'number', min: MIN_HEIGHT, max: MAX_HEIGHT }
+  }, 'id type title code', base.aliases),
+  normalize(view) { if (view.level === undefined) view.level = 3; },
+  validate(view, ctx) {
+    checkFile(view.code, 'code', ctx);
+    checkInputs(view.inputs, 'inputs', ctx);
+  },
+  refs() { return []; },
+  addressables() { return []; },
+  cursors(view) { return [{ key: view.id }]; }
+};
+
+return { schema };
+})();
+
+// engine/src/views/custom/strings.js
+const __vx_49 = (function () {
+const strings = {
+  ar: { loading: 'جارٍ التشغيل…', hide: 'إخفاء المدخلات' },
+  en: { loading: 'Starting…', hide: 'Hide inputs' }
+};
+
+return { strings };
+})();
+
 // engine/src/shared/jsonpath.js
-const __vx_7 = (function () {
+const __vx_50 = (function () {
 const reserved = new Set(['__proto__', 'constructor', 'prototype']);
 
 /** Undefined distinguishes an unresolved path from a JSON null.
@@ -1518,8 +6035,8 @@ return { getPath };
 })();
 
 // engine/src/shared/jsondiff.js
-const __vx_8 = (function () {
-const { MAX_JSON_DEPTH } = __vx_1;
+const __vx_51 = (function () {
+const { MAX_JSON_DEPTH } = __vx_3;
 
 function container(value) {
   return value !== null && typeof value === 'object';
@@ -1602,11 +6119,11 @@ return { walkJson, diffJson };
 })();
 
 // engine/src/ui/json-view.js
-const __vx_9 = (function () {
+const __vx_52 = (function () {
 const { h, icon } = __vx_0;
-const { dataText, plainText, renderLabel, renderRich, sentence } = __vx_6;
-const { diffJson } = __vx_8;
-const { getPath } = __vx_7;
+const { dataText, plainText, renderLabel, renderRich, sentence } = __vx_9;
+const { diffJson } = __vx_51;
+const { getPath } = __vx_50;
 
 /** @typedef {import('./blocks.js').ComponentContext} ComponentContext */
 
@@ -1984,633 +6501,12 @@ function renderJson(block, ctx, { original = false } = {}) {
 return { jsonModel, renderJsonModel, renderJson };
 })();
 
-// engine/src/shared/langmap.js
-const __vx_10 = (function () {
-// Keys include the leading dot. An absent extension defaults to "text".
-// A null grammar means plain text, as does an unknown language.
-const LANG_BY_EXT = new Map();
-const GRAMMAR_BY_LANG = new Map();
-
-function language(lang, extensions, aliases = [], grammar = lang) {
-  for (const ext of extensions) LANG_BY_EXT.set('.' + ext, lang);
-  GRAMMAR_BY_LANG.set(lang, grammar);
-  for (const alias of aliases) GRAMMAR_BY_LANG.set(alias, grammar);
-}
-
-language('markup', ['html', 'htm', 'xml', 'svg'], ['html', 'xml', 'svg']);
-language('css', ['css']);
-language('javascript', ['js', 'mjs', 'cjs', 'jsx'], ['js', 'jsx', 'mjs', 'cjs']);
-language('typescript', ['ts', 'tsx', 'mts', 'cts'], ['ts', 'tsx']);
-language('python', ['py'], ['py']);
-language('bash', ['sh', 'bash', 'zsh'], ['sh', 'shell', 'zsh']);
-language('json', ['json']);
-language('sql', ['sql']);
-language('go', ['go']);
-language('rust', ['rs'], ['rs']);
-language('java', ['java']);
-language('c', ['c', 'h']);
-language('cpp', ['cpp', 'cc', 'cxx', 'hpp', 'hh'], ['c++']);
-language('yaml', ['yaml', 'yml'], ['yml']);
-language('markdown', ['md'], ['md']);
-language('diff', ['diff', 'patch'], ['patch']);
-language('dart', ['dart'], [], 'clike');
-language('kotlin', ['kt', 'kts'], ['kt'], 'clike');
-language('swift', ['swift'], [], 'clike');
-language('csharp', ['cs'], ['cs', 'c#'], 'clike');
-language('php', ['php'], [], 'clike');
-language('ruby', ['rb'], ['rb'], 'clike');
-language('clike', []);
-language('pseudo', []);
-language('text', ['txt'], ['plain', 'txt'], null);
-
-return { LANG_BY_EXT, GRAMMAR_BY_LANG };
-})();
-
-// engine/src/ui/code-view.js
-const __vx_11 = (function () {
-const { h, icon } = __vx_0;
-const { dataText, renderLabel, renderLink, sentence, visibleText } = __vx_6;
-const { GRAMMAR_BY_LANG, LANG_BY_EXT } = __vx_10;
-const { MAX_SOURCE_LINE } = __vx_1;
-const { parseRef, refLines } = __vx_3;
-
-/** @typedef {import('./blocks.js').ComponentContext} ComponentContext */
-
-const pseudo = {
-  comment: /(?:\/\/|#).*/,
-  string: /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/,
-  keyword: /\b(?:if|then|else|elif|end|for|each|in|to|downto|step|while|do|repeat|until|return|function|procedure|algorithm|input|output|let|set|swap|and|or|not|break|continue)\b/i,
-  boolean: /\b(?:true|false|null|nil|none)\b/i,
-  number: /\b\d+(?:\.\d+)?\b/,
-  function: /\b[A-Za-z_]\w*(?=\s*\()/,
-  operator: /<-|:=|==|!=|<=|>=|[-+*\/%=<>]/,
-  punctuation: /[()[\]{},;:.]/
-};
-
-const classes = new Map();
-for (const group of [
-  'comment prolog doctype cdata shebang hashbang',
-  'string char template-string triple-quoted-string raw-string attr-value url regex',
-  'number', 'keyword atrule directive important', 'literal boolean null constant symbol',
-  'function function-definition function-name macro decorator annotation',
-  'type class-name builtin tag namespace type-definition',
-  'property attr-name key variable parameter selector', 'punctuation operator'
-]) {
-  const [name, ...types] = group.split(' ');
-  if (name !== 'literal' && name !== 'type') classes.set(name, name);
-  for (const type of types) classes.set(type, name);
-}
-
-function grammarName(lang, path) {
-  const language = lang ?? LANG_BY_EXT.get(path?.match(/\.[^./]+$/)?.[0].toLowerCase());
-  return GRAMMAR_BY_LANG.get(language);
-}
-
-// Split after tokenization so multiline comments and nested tokens retain their scopes.
-function tokenLines(stream, ctx) {
-  const lines = [[]];
-  for (const token of stream) {
-    if (typeof token === 'string') {
-      token.split('\n').forEach((s, i) => {
-        if (i) lines.push([]);
-        lines.at(-1).push(...visibleText(s, ctx));
-      });
-      continue;
-    }
-    const aliases = Array.isArray(token.alias) ? token.alias : [token.alias];
-    const color = classes.get(token.type) ?? classes.get(aliases.find(name => classes.has(name)));
-    const props = { dataset: { vxToken: color ?? token.type } };
-    if (color) props.class = 'vx-tok-' + color;
-    if (color === 'comment' || color === 'string') props.dir = 'ltr';
-    const children = tokenLines(Array.isArray(token.content) ? token.content : [token.content], ctx);
-    children.forEach((line, i) => {
-      if (i) lines.push([]);
-      lines.at(-1).push(h('span', props, ...line));
-    });
-  }
-  return lines;
-}
-
-/** Tokenize contiguous lines from an excerpt or a diff hunk.
- * @param {string[]} lines @param {string} lang @param {string} path
- * @param {ComponentContext} ctx @returns {Array<Array<Node|string>>}
- */
-function colorLines(lines, lang, path, ctx) {
-  const prism = globalThis.Prism;
-  const name = grammarName(lang, path);
-  if (prism) prism.manual = true;
-  const grammar = name === 'pseudo' ? pseudo : name && prism?.languages?.[name];
-  if (grammar && prism?.tokenize && lines.length && lines.every(s => s.length <= MAX_SOURCE_LINE)) {
-    try {
-      const rows = tokenLines(prism.tokenize(lines.join('\n'), grammar), ctx);
-      if (rows.length === lines.length) return rows;
-    } catch {
-      // A failed tokenizer must never take the underlying excerpt away.
-    }
-  }
-  return lines.map(s => visibleText(s, ctx));
-}
-
-function excerpt(block, ctx) {
-  const ref = parseRef(block.ref);
-  const { sources, rendered } = ctx.doc;
-  const source = ref && sources && Object.hasOwn(sources, ref.src) ? sources[ref.src] : block;
-  const { path, cite } = source;
-  const record = ref && path && Object.hasOwn(rendered.sources, ref.src) ? rendered.sources[ref.src] : null;
-  let origin, lines = [];
-  if (cite) origin = 'cite';
-  else if (path || (ref && source === block)) {
-    origin = record?.origin ?? 'missing';
-    if (origin === 'disk' || origin === 'snapshot') lines = record.lines;
-  } else {
-    origin = 'inline';
-    lines = source.code.replace(/\r?\n$/, '').split(/\r?\n/).map((s, i) => ({ n: i + 1, s }));
-  }
-  const range = ref && (ref.lines || source.lines) && refLines(block.ref, source);
-  const highlights = new Set(block.highlight);
-  return {
-    lines, origin, path, cite, lang: source.lang, truncated: record?.truncated,
-    highlight: n => highlights.has(n) || Boolean(range && n >= range[0] && n <= range[1])
-  };
-}
-
-function header(data, ctx) {
-  const { path, origin, cite, lang } = data;
-  const el = h('header', { class: 'vx-toolbar', dir: ctx.dir });
-  if (path) {
-    const copy = h('button', {
-      type: 'button', dataset: { vxAction: 'copy-path' },
-      async onclick() {
-        try {
-          await copy.ownerDocument.defaultView.navigator.clipboard.writeText(path);
-          copy.textContent = ctx.t('code.copied');
-        } catch {
-          const selection = copy.ownerDocument.getSelection();
-          selection?.selectAllChildren(label);
-        }
-      }
-    }, ctx.t('code.copy'));
-    const label = h('bdi', { dir: 'ltr' }, ...visibleText(path, ctx));
-    el.append(label, copy);
-  }
-  const sha = ctx.doc.rendered?.repo?.commit;
-  el.append(origin === 'disk' && sha
-    ? sentence('origin.disk.commit', { sha: sha.slice(0, 7) }, ctx)
-    : h('span', null, ctx.t('origin.' + origin)));
-  if (cite) {
-    const title = dataText(cite.title, ctx);
-    el.append(cite.url ? renderLink(cite.url, title, ctx, true) : title);
-    for (const field of [cite.author, cite.year, cite.section]) {
-      if (field != null) el.append(dataText(String(field), ctx));
-    }
-  } else if (grammarName(lang, path) === 'clike' && lang !== 'clike') {
-    el.append(h('span', null, ctx.t('origin.approx')));
-  }
-  return el;
-}
-
-function gap() {
-  return h('div', { class: 'vx-gap', dataset: { vxGap: '' } }, icon('more'));
-}
-
-/** @param {object} block Inline code or a source reference
- * @param {ComponentContext} ctx @param {{compact?:boolean,reference?:boolean}} [options]
- * @returns {HTMLElement}
- */
-function renderCode(block, ctx, { compact = false, reference = false } = {}) {
-  const data = excerpt(block, ctx);
-  const { lines, path, highlight } = data;
-  const root = h('section', { class: 'vx-code', dir: 'ltr', dataset: { vxCode: data.origin } });
-  if (reference) root.append(h('h3', { dir: ctx.dir }, ctx.t('origin.reference')));
-  else {
-    if (block.title) root.append(h('h3', { dir: ctx.dir }, renderLabel(block.title, ctx)));
-    root.append(header(data, ctx));
-  }
-  if (!lines.length) return root;
-  const body = h('div', { class: 'vx-scroll', dir: 'ltr' });
-  root.append(body);
-  const lang = lines.some(line => line.s.length > MAX_SOURCE_LINE) ? 'text' : data.lang;
-  const diff = grammarName(data.lang, path) === 'diff';
-  function draw(rows) {
-    const pre = h('pre', { dir: 'ltr' });
-    let i = 0;
-    while (i < rows.length) {
-      const first = i++;
-      while (i < rows.length && rows[i].n === rows[i - 1].n + 1) i++;
-      if (first) pre.append(gap());
-      const group = rows.slice(first, i);
-      const texts = group.map(({ n, s }) => n === 1 ? s.replace(/^\ufeff/, '') : s);
-      const colored = colorLines(texts, lang, path, ctx);
-      group.forEach(({ n }, index) => {
-        const change = diff && !/^(\+\+\+|---)(\s|$)/.test(texts[index]) ? texts[index][0] : '';
-        const mark = change === '+' ? 'added' : change === '-' ? 'removed' : '';
-        pre.append(h('div', {
-          class: 'vx-code-line', dataset: { vxLine: n, vxActive: highlight(n), vxChange: mark }
-        }, h('bdi', { dir: 'ltr', class: 'vx-gutter' }, n, mark && icon(mark)),
-        h('bdi', { dir: 'ltr' }, ...colored[index])));
-      });
-    }
-    if (data.truncated) pre.append(gap());
-    body.replaceChildren(pre);
-  }
-  const short = compact ? lines.filter(({ n }) => [-2, -1, 0, 1, 2].some(d => highlight(n + d))) : [];
-  if (short.length && short.length < lines.length) {
-    const expand = h('button', {
-      type: 'button', dataset: { vxAction: 'code-expand' },
-      onclick() {
-        draw(lines);
-        expand.remove();
-        body.tabIndex = -1;
-        body.focus();
-      }
-    }, ctx.t('code.expand'));
-    root.append(expand);
-    draw(short);
-  } else draw(lines);
-  return root;
-}
-
-return { colorLines, renderCode };
-})();
-
-// engine/src/shared/shapes.js
-const __vx_12 = (function () {
-const C = __vx_1;
-const { ID_RE } = __vx_2;
-
-// Field order is also the print order. Strings refer to other named shapes.
-/** @param {object} fields @param {string} [required] @param {object} [aliases] @returns {object} */
-function object(fields, required = '', aliases = {}) {
-  return { kind: 'object', fields, required: required ? required.split(' ') : [], aliases };
-}
-
-/** @param {object|string} items @param {number} [max] @param {number} [min] @returns {object} */
-function array(items, max, min) {
-  return { kind: 'array', items, max, min };
-}
-
-/** @param {string} values @returns {object} */
-function enumeration(values) {
-  return { kind: 'enum', values: values.split(' ') };
-}
-
-const dict = (items, keys, max) => ({ kind: 'dict', items, keys, max });
-const tuple = (...items) => ({ kind: 'tuple', items });
-const union = (...items) => ({ kind: 'union', items });
-const number = (min, max, integer = false) => ({ kind: 'number', min, max, integer });
-const integer = (min, max) => number(min, max, true);
-const string = (max, pattern, code = 'E007') => ({ kind: 'string', max, pattern, code });
-const repeat = (pattern, n) => new RegExp('^' + pattern + '{1,' + n + '}$');
-const outcome = enumeration('ok error warn wait retry skip info');
-const lang = enumeration('ar en');
-const stepKind = enumeration('request response event query store schedule render compute decision');
-const format = enumeration('json text table tokens vector matrix');
-const nameAliases = { label: 'name', title: 'name' };
-const titleAliases = { name: 'title', label: 'title' };
-const labelAliases = { name: 'label', title: 'label' };
-const textAliases = { description: 'text', desc: 'text' };
-const line = integer(C.FIRST_LINE);
-const index = integer(C.MIN_INDEX);
-const range = tuple(line, line);
-const code = string(C.MAX_INLINE_CHARS, undefined, 'E006');
-const options = array('Text', C.MAX_QUIZ_OPTIONS, C.MIN_QUIZ_OPTIONS);
-const quiz = { q: 'Text', options, answer: index, why: 'Text' };
-const blocks = array('Block', C.MAX_BLOCKS);
-const height = integer(C.MIN_HEIGHT, C.MAX_HEIGHT);
-const inputs = array('Input', C.MAX_INPUTS);
-const values = dict('Json', 'Variable', C.MAX_INPUTS);
-const vars = dict('Json', 'Variable', C.MAX_WATCH);
-const key = string(C.MAX_VARIABLE, repeat('[A-Za-z0-9_.-]', C.MAX_VARIABLE));
-const count = integer(C.MIN_DIFF_COUNT);
-const shortText = string(C.MAX_LOG_LINE, undefined, 'E006');
-
-const SHAPES = {
-  Document: object({
-    vx: { kind: 'const', value: 1 }, meta: 'Meta',
-    entities: dict('Entity', 'Id', C.MAX_ENTITIES), sources: dict('Source', 'Id', C.MAX_SOURCES),
-    flows: dict('Flow', 'Id', C.MAX_FLOWS), views: array('View', C.MAX_VIEWS, C.MIN_VIEWS),
-    tour: 'Tour', glossary: array('Glossary', C.MAX_GLOSSARY), legend: array('Legend', C.MAX_LEGEND),
-    rendered: 'Rendered'
-  }, 'vx meta views'),
-  Meta: object({
-    title: 'Label', subtitle: 'Label', subject: 'FileName', project: 'FileName', lang, langs: array(lang),
-    modes: array(enumeration('overview deep flow architecture interactive debug compare changes teach algorithm data what-if quick')),
-    complexity: enumeration('low medium high'), basis: 'Basis', summary: 'Text',
-    frame: object({ what: 'Text', does: 'Text', solves: 'Text', why: 'Text', fits: 'Text' }, 'what does'),
-    objectives: array('Text'), analogy: object({ text: 'Text', limits: 'Text' }, 'text limits'),
-    caveats: array('Text'), consulted: array('Path')
-  }, 'title'),
-  Glossary: object({ id: 'Id', term: 'String', def: 'Text', aka: array('String') }, 'term def',
-    { definition: 'def', description: 'def', text: 'def' }),
-  Legend: object({ key: 'Id', label: 'Label', hue: enumeration('blue purple orange green red cyan gray yellow pink teal'),
-    icon: 'BuiltinKind' }, 'key label hue'),
-  Id: string(C.MAX_ID, ID_RE),
-  ScenarioId: string(C.MAX_SCENARIO_ID, ID_RE),
-  ViewId: string(C.MAX_VIEW_ID, ID_RE),
-  Variable: string(C.MAX_VARIABLE, /^[A-Za-z_]\w*$/),
-  StepId: string(C.MAX_ID, ID_RE),
-  FileName: string(undefined, /^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,79}$/u, 'E058'),
-  Path: string(C.MAX_PATH, undefined, 'E052'),
-  String: string(), Number: number(), Boolean: { kind: 'boolean' }, Null: { kind: 'null' },
-  Json: { kind: 'json' }, Expr: string(C.MAX_EXPR, undefined, 'E044'),
-  Label: { kind: 'text', max: C.MAX_LABEL }, Text: { kind: 'text', max: C.MAX_TEXT },
-  Basis: enumeration('illustrative code-derived runtime recorded hypothetical conceptual proposed'),
-  Status: enumeration('verified inferred illustrative conceptual proposed hypothetical measured assumed unknown missing'),
-  BuiltinKind: enumeration('actor ui client service process function worker model agent tool auth decision store data cache queue file event external network note concept state start end success error'),
-  Kind: string(C.MAX_ID, ID_RE),
-  Lang: string(C.MAX_LANG, repeat('[a-z0-9+#-]', C.MAX_LANG)),
-  Ref: union('String', object({ src: 'Id', lines: union(line, range) }, 'src')),
-  Refs: union('Ref', array('Ref')),
-  Origin: object({ text: 'Text', refs: 'Refs', command: 'String' }, 'text'),
-  Entity: object({
-    name: 'Label', kind: 'Kind', icon: 'BuiltinKind', sub: 'Label', summary: 'Text', does: 'Text', why: 'Text',
-    receives: union('Text', array('Text')), produces: union('Text', array('Text')), dependsOn: array('Id'),
-    tags: array('String'), files: array('Path'), refs: 'Refs', status: 'Status', note: 'Text',
-    details: blocks, advanced: blocks, drill: 'Id'
-  }, 'name', { ...nameAliases, description: 'summary', desc: 'summary', text: 'summary' }),
-  Source: object({
-    path: 'Path', code, cite: 'Cite', lines: range, expect: string(C.MAX_EXPECT, undefined, 'E006'),
-    optional: 'Boolean', lang: 'Lang', symbol: 'String', note: 'Text'
-  }),
-  Cite: object({ title: 'String', author: 'String', year: integer(C.MIN_YEAR, C.MAX_YEAR),
-    url: 'External', section: 'String' }, 'title'),
-  External: string(), Link: string(),
-  Flow: object({
-    title: 'Label', basis: 'Basis', origin: 'Origin', inputs, select: array('Rule', C.MAX_SELECT_RULES),
-    watch: array('Watch', C.MAX_WATCH), scenarios: array('Scenario', C.MAX_SCENARIOS, C.MIN_SCENARIOS)
-  }, 'scenarios', { params: 'inputs' }),
-  Rule: object({ when: 'Expr', use: 'Id', because: 'Text' }, 'use'),
-  Watch: object({ id: 'Variable', label: 'Label', init: 'Json', unit: 'String', type: 'String', at: 'Id' }, 'id'),
-  Scenario: object({
-    id: 'ScenarioId', title: 'Label', outcome: enumeration('success failure partial neutral'), desc: 'Text',
-    basis: 'Basis', origin: 'Origin', given: values, when: 'Expr', because: 'Text',
-    extends: 'Id', upto: 'Id', init: object({ set: vars, badge: dict('Label', 'Id') }),
-    failure: object({ step: 'Id', state: enumeration('confirmed suspected'), cause: 'Text', affected: array('Id') }, 'state'),
-    steps: array('StepOrUse', C.MAX_STEPS)
-  }, 'id title steps', { ...titleAliases, description: 'desc', text: 'desc', summary: 'desc' }),
-  StepOrUse: union('Step', 'Use'),
-  Use: object({ use: 'Id', from: 'Id', upto: 'Id' }, 'use'),
-  Step: object({
-    id: 'StepId', from: 'Id', to: 'Id', at: 'Id', via: 'Id', label: 'Label', text: 'Text',
-    kind: stepKind, outcome, status: 'Status', attempt: union(integer(C.MIN_ATTEMPT, C.MAX_ATTEMPT), 'String'),
-    when: 'Expr', data: 'Json', in: 'Json', out: 'Json', format, marks: 'Marks', channel: key,
-    against: 'Id', set: vars, unset: array('Variable'), badge: dict(union('Label', 'Null'), 'Id'),
-    calc: array('Calc'), decision: 'Decision', refs: 'Refs', par: key, async: 'Boolean',
-    focus: array('Id'), dur: union(number(C.MIN_DURATION, C.MAX_DURATION), 'String'), blocks, predict: 'Predict'
-  }, 'label', { ...labelAliases, ...textAliases }),
-  Calc: object({ label: 'Label', expr: 'Expr', show: 'String', value: 'Json', unit: 'String' }),
-  Decision: object({ q: 'Label', a: 'Label', options: array('DecisionOption') }, 'q a'),
-  DecisionOption: union('Label', object({ label: 'Label', to: 'Id' }, 'label')),
-  Predict: object(quiz, 'q options answer'),
-  Input: object({
-    id: 'Variable', label: 'Label', type: enumeration('number range text toggle select list'), value: 'Json',
-    min: 'Number', max: 'Number', step: { ...number(), exclusiveMin: C.MIN_STEP_EXCLUSIVE }, unit: 'String',
-    options: array(object({ value: union('String', 'Number', 'Boolean'), label: 'Label' }, 'value label'),
-      C.MAX_OPTIONS, C.MIN_OPTIONS),
-    itemType: enumeration('number string'), maxItems: integer(C.MIN_ITEMS, C.MAX_ITEMS),
-    maxLength: integer(C.MIN_INPUT_LENGTH, C.MAX_INPUT_LENGTH), validate: 'Expr', error: 'Text',
-    help: 'Text', target: 'Id', apply: enumeration('live restart')
-  }, 'id label type value', labelAliases),
-  ViewBase: object({
-    id: 'ViewId', type: 'String', title: 'Label', level: integer(C.MIN_LEVEL, C.MAX_LEVEL), intro: 'Text',
-    basis: 'Basis', notes: blocks, hidden: 'Boolean', parent: 'Id'
-  }, 'id type title', titleAliases),
-  Tour: object({ title: 'Label', autostart: 'Boolean', stops: array('Stop', C.MAX_STOPS, C.MIN_STOPS) }, 'stops'),
-  Stop: object({
-    view: 'Id', title: 'Label', text: 'Text', focus: array('Id'),
-    at: object({ scenario: 'Id', step: 'String', frame: union(index,
-      object({ event: 'String', nth: integer(C.MIN_FRAME_NTH) }, 'event')), values }),
-    play: 'Boolean', example: 'Block', predict: 'Predict'
-  }, 'view title text', { ...titleAliases, ...textAliases }),
-
-  Marks: dict(union('Mark', object({ mark: 'Mark', note: 'Text', type: 'String' }, 'mark'))),
-  Mark: enumeration('added removed modified transformed rejected masked'),
-  Card: object({ title: 'Label', text: 'Text', kind: 'Kind', link: 'Link', status: 'Status' }, 'title',
-    { ...titleAliases, ...textAliases }),
-  Hypothesis: object({ claim: 'Text', state: enumeration('confirmed suspected ruled-out untested'),
-    for: array('Text'), against: array('Text'), refs: 'Refs' }, 'claim state'),
-  Mml: union(object({ text: 'String' }, 'text'), object({
-    tag: enumeration('math mrow mi mn mo mtext mspace mfrac msqrt mroot msup msub msubsup munder mover munderover mtable mtr mtd mstyle mpadded mphantom menclose semantics annotation'),
-    attrs: object({ mathvariant: 'String', display: 'String', displaystyle: 'String', scriptlevel: 'String',
-      lspace: 'String', rspace: 'String', stretchy: 'String', fence: 'String', separator: 'String',
-      columnalign: 'String', class: string(undefined, /^tml-[a-zA-Z0-9_-]+(?: tml-[a-zA-Z0-9_-]+)*$/) }),
-    children: array('Mml')
-  }, 'tag attrs children')),
-  Rendered: object({
-    docId: 'String', created: 'String', generator: 'String',
-    repo: object({ branch: union('String', 'Null'), commit: union('String', 'Null'), dirty: 'Boolean' }, 'branch commit dirty'),
-    sources: dict('RenderedSource', 'Id', C.MAX_SOURCES), diffs: dict('RenderedDiff', 'Id'),
-    missingFiles: array('Path'), redactions: array(object({ rule: 'String', count }, 'rule count')),
-    code: dict('String', 'Path', C.MAX_CODE_FILES), externalLinks: 'Boolean'
-  }, 'docId created generator sources'),
-  RenderedSource: union(object({ origin: enumeration('missing') }, 'origin'), object({
-    origin: enumeration('disk snapshot'), lines: array(object({ n: line, s: string(C.MAX_SOURCE_LINE) }, 'n s'), C.MAX_EXCERPT_LINES),
-    startLine: count, endLine: count, totalLines: count, truncated: 'Boolean',
-    excerptSha256: 'String', checked: 'Boolean'
-  }, 'origin lines startLine endLine totalLines truncated excerptSha256 checked')),
-  RenderedDiff: object({ mode: enumeration('working staged range commit'), base: 'String', head: 'String',
-    scope: object({ changed: count, shown: count }, 'changed shown'), files: array('FileDiff') }, 'mode scope files'),
-  FileDiff: object({ path: 'Path', oldPath: 'Path', status: enumeration('added modified deleted renamed'),
-    lang: 'Lang', binary: 'Boolean', truncated: 'Boolean', stats: object({ added: count, removed: count }, 'added removed'),
-    hunks: array(object({ header: 'String', lines: array(object({ t: { kind: 'enum', values: [' ', '+', '-'] },
-      old: count, new: count, s: 'String' }, 't s'), C.MAX_DIFF_LINES) }, 'header lines')),
-    untracked: { kind: 'const', value: true }, withheld: { kind: 'const', value: true },
-    skipped: enumeration('denied E052 E056')
-  }, 'path status')
-};
-
-function block(t, fields, required, aliases) {
-  return object({ t: { kind: 'const', value: t }, ...fields }, required ? 't ' + required : 't', aliases);
-}
-
-const BLOCKS = {
-  h: block('h', { text: 'Label' }, 'text'),
-  p: block('p', { text: 'Text' }, 'text'),
-  list: block('list', { items: array('Text'), ordered: 'Boolean' }, 'items'),
-  callout: block('callout', { tone: enumeration('info tip warn danger analogy model question conflict'),
-    title: 'Label', text: 'Text', limits: 'Text', refs: 'Refs' }, 'tone text', textAliases),
-  kv: block('kv', { rows: array(tuple('Label', 'Text'), C.MAX_TABLE_ROWS) }, 'rows'),
-  table: block('table', { head: array('Label', C.MAX_TABLE_COLUMNS),
-    rows: array(array('Text', C.MAX_TABLE_COLUMNS), C.MAX_TABLE_ROWS) }, 'head rows'),
-  code: block('code', { ref: 'Ref', code, lang: 'Lang', highlight: array(line), title: 'Label' }, ''),
-  json: block('json', { value: 'Json', title: 'Label', marks: 'Marks', format }, 'value'),
-  diff: block('diff', { before: 'Json', after: 'Json', title: 'Label', marks: 'Marks', labels: tuple('Label', 'Label') }, 'before after'),
-  log: block('log', { lines: array(union(shortText, object({ text: shortText, level: enumeration('info warn error debug'),
-    highlight: 'Boolean' }, 'text')), C.MAX_LOG_LINES), title: 'Label', basis: 'Basis', origin: 'Origin' }, 'lines basis'),
-  trace: block('trace', { error: 'String', frames: array(object({ fn: 'String', ref: 'Ref', at: 'String',
-    ours: 'Boolean' }, 'fn'), C.MAX_TRACE_FRAMES), title: 'Label', basis: 'Basis', origin: 'Origin' }, 'error frames basis'),
-  steps: block('steps', { title: 'Label', items: array('Text') }, 'items'),
-  proscons: block('proscons', { pros: array('Text'), cons: array('Text'), title: 'Label' }, 'pros cons'),
-  cards: block('cards', { items: array('Card') }, 'items'),
-  hypotheses: block('hypotheses', { items: array('Hypothesis') }, 'items'),
-  quiz: block('quiz', quiz, 'q options answer'),
-  formula: block('formula', { tex: string(C.MAX_TEX, undefined, 'E006'), text: 'Text', mml: 'Mml' }, 'tex'),
-  figure: block('figure', { view: 'Id', height }, 'view')
-};
-
-/** @param {unknown} item @param {string} key @returns {any} */
-function own(item, key) {
-  return item != null && typeof key === 'string' && Object.hasOwn(item, key) ? item[key] : undefined;
-}
-
-/** @param {unknown} value @returns {boolean} */
-function record(value) {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
-/** @param {unknown} value @returns {Array} */
-function list(value) {
-  return Array.isArray(value) ? value : [];
-}
-
-/** @param {object|Map} schemas @param {string} type @returns {object|undefined} */
-function registered(schemas, type) {
-  return schemas instanceof Map ? schemas.get(type) : own(schemas, type);
-}
-
-/** @param {object|Map} schemas @returns {string[]} */
-function typesOf(schemas) {
-  return schemas instanceof Map ? [...schemas.keys()] : Object.keys(schemas ?? {});
-}
-
-/** Resolve tagged unions before traversing their fields. @param {object|string} spec
- * @param {any} value @param {object|Map} [schemas] @returns {object|string|undefined}
- */
-function describe(spec, value, schemas) {
-  if (spec === 'Block') return own(BLOCKS, own(value, 't'));
-  if (spec === 'View') return registered(schemas, own(value, 'type'))?.shape;
-  if (spec === 'StepOrUse') return own(value, 'use') === undefined ? SHAPES.Step : SHAPES.Use;
-  const shape = typeof spec === 'string' ? own(SHAPES, spec) : spec;
-  if (shape?.kind !== 'union') return shape;
-  if (spec === 'RenderedSource') return shape.items[own(value, 'origin') === 'missing' ? 0 : 1];
-  if (spec === 'Mml') return shape.items[own(value, 'text') !== undefined ? 0 : 1];
-  if (spec === 'DecisionOption') return shape.items[own(value, 'label') !== undefined ? 1 : 0];
-  for (const part of shape.items) {
-    const option = describe(part, value, schemas);
-    const kind = option?.kind;
-    if ((kind === 'text' && (record(value) || typeof value === 'string')) ||
-        (kind === 'enum' && typeof value === 'string') ||
-        (Array.isArray(value) && (kind === 'tuple' || kind === 'array')) ||
-        (value === null ? kind === 'null' : !Array.isArray(value) && kind === typeof value)) return part;
-  }
-  return shape.items[0];
-}
-
-return { object, array, enumeration, SHAPES, BLOCKS, own, record, list, registered, typesOf, describe };
-})();
-
-// engine/src/shared/inputs.js
-const __vx_13 = (function () {
-const { MIN_ITEMS, MAX_ITEMS, DEFAULT_ITEMS, MIN_INPUT_LENGTH, MAX_INPUT_LENGTH, DEFAULT_TEXT_LENGTH, DEFAULT_ITEM_LENGTH, MIN_OPTIONS, MAX_OPTIONS, MIN_STEP_EXCLUSIVE } = __vx_1;
-
-function own(obj, key, fallback) {
-  return obj != null && Object.hasOwn(obj, key) ? obj[key] : fallback;
-}
-
-function decimal(raw) {
-  if (typeof raw !== 'string') return raw;
-  const s = raw.trim();
-  return /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(s) ? Number(s) : null;
-}
-
-function validNumber(input, value) {
-  const min = own(input, 'min', -Infinity);
-  const max = own(input, 'max', Infinity);
-  return Number.isFinite(value) && typeof min === 'number' && typeof max === 'number' &&
-    value >= min && value <= max;
-}
-
-function validString(input, value, fallback) {
-  const max = own(input, 'maxLength', fallback);
-  return typeof value === 'string' && Number.isInteger(max) &&
-    max >= MIN_INPUT_LENGTH && max <= MAX_INPUT_LENGTH && value.length <= max;
-}
-
-function list(input, raw) {
-  const type = own(input, 'itemType', 'number');
-  const max = own(input, 'maxItems', DEFAULT_ITEMS);
-  if (!Number.isInteger(max) || max < MIN_ITEMS || max > MAX_ITEMS) return null;
-  if (typeof raw === 'string') {
-    raw = raw.trim() ? raw.split(',').map(s => s.trim()) : [];
-    if (type === 'number') raw = raw.map(decimal);
-  }
-  if (!Array.isArray(raw) || raw.length > max) return null;
-  if (type === 'number' && raw.every(v => validNumber(input, v))) return raw;
-  if (type === 'string' && raw.every(v => validString(input, v, DEFAULT_ITEM_LENGTH))) return raw;
-  return null;
-}
-
-/** Coerce a control's draft. The caller checks validate with all inputs in scope.
- * @param {object} input @param {unknown} raw
- * @returns {{ok:boolean,value:unknown,error:string|null}}
- */
-function coerceInput(input, raw) {
-  const type = own(input, 'type');
-  let value = raw;
-  let ok = false;
-  switch (type) {
-    case 'range':
-    case 'number': {
-      const step = own(input, 'step');
-      value = decimal(raw);
-      ok = validNumber(input, value) &&
-        (step === undefined || (Number.isFinite(step) && step > MIN_STEP_EXCLUSIVE)) &&
-        (type !== 'range' || (Number.isFinite(own(input, 'min')) && Number.isFinite(own(input, 'max'))));
-      break;
-    }
-    case 'text':
-      ok = validString(input, value, DEFAULT_TEXT_LENGTH);
-      break;
-    case 'toggle':
-      ok = typeof value === 'boolean';
-      break;
-    case 'select': {
-      const options = own(input, 'options');
-      ok = (typeof value === 'boolean' || typeof value === 'string' || Number.isFinite(value)) &&
-        Array.isArray(options) && options.length >= MIN_OPTIONS && options.length <= MAX_OPTIONS &&
-        options.some(option => own(option, 'value') === value);
-      break;
-    }
-    case 'list':
-      value = list(input, raw);
-      ok = value !== null;
-      break;
-  }
-  return ok ? { ok, value, error: null } : { ok, value: null, error: 'input.invalid' };
-}
-
-/** @param {object[]} inputs @returns {Record<string,unknown>} */
-function defaultsOf(inputs) {
-  const values = Object.create(null);
-  if (Array.isArray(inputs)) {
-    for (const input of inputs) {
-      const id = own(input, 'id');
-      if (typeof id === 'string' && Object.hasOwn(input, 'value')) values[id] = input.value;
-    }
-  }
-  return values;
-}
-
-/** @param {object} base @param {object} values @returns {Record<string,unknown>} */
-function overlay(base, values) {
-  const result = Object.create(null);
-  for (const source of [base, values]) {
-    if (source && typeof source === 'object') {
-      for (const key of Object.keys(source)) result[key] = source[key];
-    }
-  }
-  return result;
-}
-
-return { coerceInput, defaultsOf, overlay };
-})();
-
 // engine/src/shared/flow.js
-const __vx_14 = (function () {
-const { MAX_SCENARIOS, MAX_STEPS, MIN_STEPS, MAX_SELECT_RULES, MIN_DURATION, MAX_DURATION, DEFAULT_DURATION, MIN_ATTEMPT, MAX_ATTEMPT, FIRST_ORDINAL } = __vx_1;
-const { isId, stepId, edgeKey } = __vx_2;
-const { defaultsOf, overlay } = __vx_13;
-const { parseExpr, evalExpr, renderTemplates } = __vx_5;
+const __vx_53 = (function () {
+const { MAX_SCENARIOS, MAX_STEPS, MIN_STEPS, MAX_SELECT_RULES, MIN_DURATION, MAX_DURATION, DEFAULT_DURATION, MIN_ATTEMPT, MAX_ATTEMPT, FIRST_ORDINAL } = __vx_3;
+const { isId, stepId, edgeKey } = __vx_4;
+const { defaultsOf, overlay } = __vx_16;
+const { parseExpr, evalExpr, renderTemplates } = __vx_8;
 
 const table = () => Object.create(null);
 const written = Symbol('written step');
@@ -3255,114 +7151,14 @@ function positionOfStep(resolution, expanded, stepId) {
 return { expandScenario, beatsOf, rulesOf, select, startCursor, pickScenario, resolve, landing, positionOfStep, ["beatOfStep"]: positionOfStep };
 })();
 
-// engine/src/shared/evidence.js
-const __vx_15 = (function () {
-const { parseRef } = __vx_3;
-
-function own(obj, key) {
-  return obj != null && Object.hasOwn(obj, key) ? obj[key] : undefined;
-}
-
-function list(obj, key) {
-  const value = own(obj, key);
-  return Array.isArray(value) ? value : [];
-}
-
-/** @param {object} doc @param {{scenario?:object,flow?:object,view?:object}} [context]
- * @returns {string|null}
- */
-function effectiveBasis(doc, context = {}) {
-  const view = own(context, 'view');
-  const algorithm = own(view, 'type') === 'algorithm' && own(view, 'algo') != null;
-  return own(own(context, 'scenario'), 'basis') ?? own(own(context, 'flow'), 'basis') ??
-    own(view, 'basis') ?? (algorithm ? 'conceptual' : own(own(doc, 'meta'), 'basis')) ?? null;
-}
-
-/** @param {string|null} basis @param {boolean} hasDiskRef @returns {string|null} */
-function defaultStatus(basis, hasDiskRef) {
-  switch (basis) {
-    case 'code-derived': return hasDiskRef ? 'verified' : 'inferred';
-    case 'runtime': case 'recorded': return 'verified';
-    case 'illustrative': case 'conceptual': case 'hypothetical': case 'proposed': return basis;
-    default: return null;
-  }
-}
-
-/** Count status-bearing elements once where written, excluding arbitrary payloads.
- * @param {object} doc @returns {Record<string,number>}
- */
-function evidenceCounts(doc) {
-  const counts = Object.create(null);
-  const sources = own(own(doc, 'rendered'), 'sources');
-  const entities = own(doc, 'entities');
-  const basis = effectiveBasis(doc);
-
-  function diskRef(ref) {
-    const src = typeof ref === 'string' ? parseRef(ref)?.src : own(ref, 'src');
-    return typeof src === 'string' && own(own(sources, src), 'origin') === 'disk';
-  }
-
-  function count(item, inherited) {
-    if (!item || typeof item !== 'object') return;
-    const refs = own(item, 'refs');
-    const status = own(item, 'status') ?? defaultStatus(inherited,
-      Array.isArray(refs) ? refs.some(diskRef) : diskRef(refs));
-    if (typeof status === 'string') counts[status] = (counts[status] ?? 0) + 1;
-  }
-
-  function cards(blocks, inherited) {
-    for (const block of blocks) {
-      if (own(block, 't') !== 'cards') continue;
-      for (const card of list(block, 'items')) count(card, inherited);
-    }
-  }
-
-  for (const entity of Object.values(entities ?? {})) {
-    count(entity, basis);
-    cards(list(entity, 'details'), basis);
-    cards(list(entity, 'advanced'), basis);
-  }
-  for (const flow of Object.values(own(doc, 'flows') ?? {})) {
-    for (const scenario of list(flow, 'scenarios')) {
-      const current = effectiveBasis(doc, { flow, scenario });
-      for (const step of list(scenario, 'steps')) {
-        if (own(step, 'use') !== undefined) continue;
-        count(step, current);
-        cards(list(step, 'blocks'), current);
-      }
-    }
-  }
-  for (const view of list(doc, 'views')) {
-    const current = effectiveBasis(doc, { view });
-    for (const side of [view, own(view, 'before'), own(view, 'after')]) {
-      for (const nodeItem of list(side, 'nodes')) {
-        const id = typeof nodeItem === 'string' ? nodeItem : own(nodeItem, 'id');
-        const entity = typeof id === 'string' && own(entities, id);
-        count(typeof nodeItem === 'string' ? entity : nodeItem, current);
-      }
-      for (const edge of list(side, 'edges')) count(edge, current);
-    }
-    for (const field of ['spans', 'stages', 'criteria', 'behavior', 'impacts']) {
-      for (const item of list(view, field)) count(item, current);
-    }
-    cards(list(view, 'notes'), current);
-    cards(list(view, 'blocks'), current);
-  }
-  for (const stop of list(own(doc, 'tour'), 'stops')) cards([own(stop, 'example')], basis);
-  return counts;
-}
-
-return { effectiveBasis, defaultStatus, evidenceCounts };
-})();
-
 // engine/src/shared/normalize.js
-const __vx_16 = (function () {
-const C = __vx_1;
-const { own, record, list, registered, SHAPES, describe } = __vx_12;
-const { isId, stepId } = __vx_2;
-const { parseRef } = __vx_3;
-const { rulesOf, expandScenario } = __vx_14;
-const { defaultStatus, effectiveBasis } = __vx_15;
+const __vx_54 = (function () {
+const C = __vx_3;
+const { own, record, list, registered, SHAPES, describe } = __vx_31;
+const { isId, stepId } = __vx_4;
+const { parseRef } = __vx_5;
+const { rulesOf, expandScenario } = __vx_53;
+const { defaultStatus, effectiveBasis } = __vx_36;
 const { LANG_BY_EXT, GRAMMAR_BY_LANG } = __vx_10;
 
 // Preserve paths and generated-id provenance without adding authored fields.
@@ -3779,10 +7575,10 @@ return { ORIGIN, detached, expressions, expandedPaths, templateFields, viewInfo,
 })();
 
 // engine/src/views/sequence/model.js
-const __vx_17 = (function () {
-const { expandedPaths } = __vx_16;
-const { list, own } = __vx_12;
-const { parseRich } = __vx_4;
+const __vx_55 = (function () {
+const { expandedPaths } = __vx_54;
+const { list, own } = __vx_31;
+const { parseRich } = __vx_6;
 
 /** @param {object} view @param {object} flow @param {object} [entities] */
 function participants(view, flow, entities) {
@@ -3925,79 +7721,10 @@ function beatPlayer(cursor, host, items, beats) {
 return { participants, sequenceModel, sequencePosition, travelMs, beatPlayer };
 })();
 
-// engine/src/core/keys.js
-const __vx_18 = (function () {
-const shortcuts = new Map([
-  ['Space', 'playPause'], ['ArrowRight', 'next'], ['ArrowLeft', 'prev'],
-  ['KeyR', 'restart'], ['KeyF', 'fit'], ['Equal', 'zoomIn'], ['NumpadAdd', 'zoomIn'],
-  ['Minus', 'zoomOut'], ['NumpadSubtract', 'zoomOut'],
-  ['BracketLeft', 'prevView'], ['BracketRight', 'nextView'], ['Slash', 'search'],
-  ['KeyG', 'tour'], ['KeyL', 'language'], ['KeyT', 'theme'],
-  ['Enter', 'nextStop'], ['NumpadEnter', 'nextStop'], ['PageDown', 'nextStop'],
-  ['PageUp', 'prevStop'], ['Escape', 'escape']
-]);
-const shifted = new Map([
-  ['Equal', 'zoomIn'], ['NumpadAdd', 'zoomIn'], ['Slash', 'help'],
-  ['Enter', 'prevStop'], ['NumpadEnter', 'prevStop']
-]);
-const always = new Set(['Space', 'ArrowRight', 'ArrowLeft', 'Escape']);
-const controlKeys = new Set(['Space', 'Enter', 'NumpadEnter', 'ArrowRight', 'ArrowLeft']);
-const controls = 'button, a[href], summary, [role="tab"], [role="slider"], [role="menuitem"], [role="option"], [role="switch"]';
-
-function shortcut(event, single) {
-  const { code, key, target, ctrlKey, metaKey, shiftKey } = event;
-  if (event.defaultPrevented || event.isComposing || event.altKey) return;
-  if (target?.isContentEditable || /^(input|textarea|select)$/i.test(target?.tagName)) return;
-  if (ctrlKey || metaKey) {
-    if (code === 'KeyK' && !shiftKey && !(ctrlKey && metaKey)) return 'search';
-    return;
-  }
-  if (!single && !always.has(code)) return;
-  if (controlKeys.has(code) && target?.closest?.(controls)) return;
-  if (single && (key === '?' || key === '؟')) return 'help';
-  if (shiftKey) return shifted.get(code);
-  if (/^Digit[1-5]$/.test(code)) return 'level';
-  return shortcuts.get(code);
-}
-
-/**
- * Handlers dispatch actions. Return false to leave the key to the browser.
- * Tab and native control activation always stay with the focused element.
- * @param {Record<string, Function>} actions
- * @param {{single?: boolean, guided?: () => boolean}} [options]
- */
-function createKeys(actions, { single = true, guided = () => false } = {}) {
-  function dispatch(event) {
-    const action = shortcut(event, single);
-    if (!action) return false;
-    if ((action === 'nextStop' || action === 'prevStop') && !guided()) return false;
-    if (action === 'escape') {
-      // Each layer returns false when there is nothing to close.
-      for (const name of ['closeOverlay', 'closeDrawer', 'closeSplit', 'clearSelection', 'tourExit']) {
-        if (actions[name] && actions[name]() !== false) {
-          event.preventDefault();
-          return true;
-        }
-      }
-    }
-    const handler = actions[action];
-    if (!handler) return false;
-    const handled = action === 'level' ? handler(Number(event.code.at(-1))) : handler();
-    if (handled === false) return false;
-    event.preventDefault();
-    return true;
-  }
-
-  return { dispatch, setSingle(value) { single = value; } };
-}
-
-return { createKeys };
-})();
-
 // engine/src/core/panzoom.js
-const __vx_19 = (function () {
+const __vx_56 = (function () {
 const { on } = __vx_0;
-const { createKeys } = __vx_18;
+const { createKeys } = __vx_1;
 
 /** @typedef {{x: number, y: number}} Point */
 /** @typedef {Point & {k: number}} Transform */
@@ -4150,137 +7877,12 @@ function createPanZoom(stage, { onChange, single = true }) {
 return { zoomAbout, fit, zoomStep, createPanZoom };
 })();
 
-// engine/src/core/a11y.js
-const __vx_20 = (function () {
-const { on } = __vx_0;
-
-/**
- * Use a dedicated text node in the caption strip for announcements.
- * @param {HTMLElement} el
- */
-function liveRegion(el) {
-  el.setAttribute('role', 'status');
-  el.setAttribute('aria-live', 'polite');
-  el.setAttribute('aria-atomic', 'true');
-  return function announce(text, { playing = false, manual = false } = {}) {
-    if (!playing || manual) el.textContent = text;
-  };
-}
-
-/** @param {HTMLElement} [fallback] @returns {() => void} */
-function saveFocus(fallback) {
-  const previous = document.activeElement;
-  return () => {
-    const target = previous?.isConnected && previous !== document.body ? previous : fallback;
-    target?.focus({ preventScroll: true });
-  };
-}
-
-/**
- * Supply the controls in reading order. Stage nodes use native Tab order.
- * @param {HTMLElement[]} items
- * @param {number} [initial]
- * @returns {() => void} Remove listeners and restore the original tab stops.
- */
-function rovingTabindex(items, initial = 0) {
-  const original = items.map(el => el.getAttribute('tabindex'));
-  const enabled = el => !el.hidden && !el.disabled && el.getAttribute('aria-disabled') !== 'true';
-
-  function activate(item) {
-    for (const el of items) el.tabIndex = el === item ? 0 : -1;
-  }
-  activate(items[initial] && enabled(items[initial]) ? items[initial] : items.find(enabled));
-
-  function move(event) {
-    if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey ||
-        event.metaKey || event.shiftKey) return;
-    const active = event.currentTarget;
-    const choices = items.filter(enabled);
-    if (!choices.length) return;
-    let index = choices.indexOf(active);
-    switch (event.code) {
-      case 'Home': index = 0; break;
-      case 'End': index = choices.length - 1; break;
-      case 'ArrowUp': index--; break;
-      case 'ArrowDown': index++; break;
-      case 'ArrowLeft':
-      case 'ArrowRight': {
-        const rtl = getComputedStyle(active).direction === 'rtl';
-        index += (event.code === 'ArrowLeft') === rtl ? 1 : -1;
-        break;
-      }
-      default: return;
-    }
-    event.preventDefault();
-    choices[(index + choices.length) % choices.length].focus();
-  }
-
-  const remove = items.flatMap(el => [
-    on(el, 'focus', () => activate(el)),
-    on(el, 'keydown', move)
-  ]);
-  return () => {
-    for (const off of remove) off();
-    items.forEach((el, i) => {
-      if (original[i] === null) el.removeAttribute('tabindex');
-      else el.setAttribute('tabindex', original[i]);
-    });
-  };
-}
-
-return { liveRegion, saveFocus, rovingTabindex };
-})();
-
-// engine/src/ui/status.js
-const __vx_21 = (function () {
-const { h, icon } = __vx_0;
-const { parseRef } = __vx_3;
-
-/** @typedef {import('./blocks.js').ComponentContext} ComponentContext */
-
-const scenarios = new Set(['success', 'failure', 'partial', 'neutral']);
-
-function badge(group, value, ctx) {
-  if (!value) return null;
-  return h('span', {
-    class: 'vx-badge', dir: ctx.dir, dataset: { vxStatus: value }
-  }, icon(value), h('bdi', { dir: ctx.dir }, ctx.t(group + '.' + value)));
-}
-
-/** @param {string} status @param {ComponentContext} ctx @param {unknown} [refs]
- * @returns {HTMLElement|null}
- */
-function statusBadge(status, ctx, refs) {
-  const el = badge('status', status, ctx);
-  const list = Array.isArray(refs) ? refs : refs ? [refs] : [];
-  if (status === 'verified' && list.length && list.every(ref => {
-    const id = parseRef(ref)?.src;
-    const records = ctx.doc.rendered?.sources;
-    const source = id && records && Object.hasOwn(records, id) && records[id];
-    return source?.origin === 'disk' && source.checked === true;
-  })) el.append(badge('status', 'checked', ctx));
-  return el;
-}
-
-/** @param {string} basis @param {ComponentContext} ctx @returns {HTMLElement|null} */
-function basisBadge(basis, ctx) {
-  return badge('basis', basis, ctx);
-}
-
-/** @param {string} outcome @param {ComponentContext} ctx @returns {HTMLElement|null} */
-function outcomeBadge(outcome, ctx) {
-  return badge(scenarios.has(outcome) ? 'scenario' : 'outcome', outcome, ctx);
-}
-
-return { statusBadge, basisBadge, outcomeBadge };
-})();
-
 // engine/src/views/sequence/schema.js
-const __vx_22 = (function () {
-const { SHAPES, object, array, enumeration, list, record } = __vx_12;
-const { MAX_PARTICIPANTS } = __vx_1;
-const { expandedPaths, ORIGIN } = __vx_16;
-const { participants } = __vx_17;
+const __vx_57 = (function () {
+const { SHAPES, object, array, enumeration, list, record } = __vx_31;
+const { MAX_PARTICIPANTS } = __vx_3;
+const { expandedPaths, ORIGIN } = __vx_54;
+const { participants } = __vx_55;
 
 const base = SHAPES.ViewBase;
 const participant = object({ id: 'Id', name: 'Label', kind: 'Kind' }, 'id', { label: 'name', title: 'name' });
@@ -4352,16 +7954,16 @@ return { schema };
 })();
 
 // engine/src/views/sequence/view.js
-const __vx_23 = (function () {
+const __vx_58 = (function () {
 const { h, icon, on } = __vx_0;
-const { zoomAbout } = __vx_19;
-const { renderLabel, sentence } = __vx_6;
-const { rovingTabindex } = __vx_20;
-const { statusBadge } = __vx_21;
-const { effectiveBasis, defaultStatus } = __vx_15;
-const { own } = __vx_12;
-const { schema } = __vx_22;
-const { beatPlayer, sequenceModel, sequencePosition, travelMs } = __vx_17;
+const { zoomAbout } = __vx_56;
+const { renderLabel, sentence } = __vx_9;
+const { rovingTabindex } = __vx_2;
+const { statusBadge } = __vx_40;
+const { effectiveBasis, defaultStatus } = __vx_36;
+const { own } = __vx_31;
+const { schema } = __vx_57;
+const { beatPlayer, sequenceModel, sequencePosition, travelMs } = __vx_55;
 
 /** Adapt the view host to the existing component renderers.
  * @param {object} host @param {object} cursor
@@ -4772,11 +8374,11 @@ return { context, statusOf, evidence, createStage, view };
 })();
 
 // engine/src/views/data/schema.js
-const __vx_24 = (function () {
-const { SHAPES, array, object, list, record } = __vx_12;
-const { expandedPaths, expressions } = __vx_16;
-const { MAX_STAGES, MAX_LINEAGE } = __vx_1;
-const { getPath } = __vx_7;
+const __vx_59 = (function () {
+const { SHAPES, array, object, list, record } = __vx_31;
+const { expandedPaths, expressions } = __vx_54;
+const { MAX_STAGES, MAX_LINEAGE } = __vx_3;
+const { getPath } = __vx_50;
 
 /** @param {string} end */
 function lineageEnd(end) {
@@ -4934,11 +8536,11 @@ return { lineageEnd, payloadSlot, schema };
 })();
 
 // engine/src/views/data/model.js
-const __vx_25 = (function () {
-const { diffJson, walkJson } = __vx_8;
-const { getPath } = __vx_7;
-const { jsonModel } = __vx_9;
-const { lineageEnd, payloadSlot } = __vx_24;
+const __vx_60 = (function () {
+const { diffJson, walkJson } = __vx_51;
+const { getPath } = __vx_50;
+const { jsonModel } = __vx_52;
+const { lineageEnd, payloadSlot } = __vx_59;
 
 // The JSON component already handles identity-matched arrays and type changes.
 // Keep deletion paths in the old coordinates and marks on both sides separately.
@@ -5008,16 +8610,16 @@ return { dataModel, dataPosition };
 })();
 
 // engine/src/views/data/view.js
-const __vx_26 = (function () {
+const __vx_61 = (function () {
 const { h, icon, clear, on } = __vx_0;
-const { dataText, renderLabel, renderRich } = __vx_6;
-const { getPath } = __vx_7;
-const { renderJson } = __vx_9;
+const { dataText, renderLabel, renderRich } = __vx_9;
+const { getPath } = __vx_50;
+const { renderJson } = __vx_52;
 const { renderCode } = __vx_11;
-const { beatPlayer } = __vx_17;
-const { context, createStage, evidence, statusOf } = __vx_23;
-const { schema } = __vx_24;
-const { dataModel, dataPosition } = __vx_25;
+const { beatPlayer } = __vx_55;
+const { context, createStage, evidence, statusOf } = __vx_58;
+const { schema } = __vx_59;
+const { dataModel, dataPosition } = __vx_60;
 
 // A collapsed field still has a visible anchor for lineage. The JSON viewer
 // below the anchor owns the full value and all expansion controls.
@@ -5234,7 +8836,7 @@ return { view };
 })();
 
 // engine/src/views/data/strings.js
-const __vx_27 = (function () {
+const __vx_62 = (function () {
 const strings = {
   ar: { stage: 'المرحلة', lineage: 'مسار الحقول', before: 'قبل', after: 'بعد', input: 'المدخل', output: 'المخرج' },
   en: { stage: 'Stage', lineage: 'Field lineage', before: 'Before', after: 'After', input: 'Input', output: 'Output' }
@@ -5244,7 +8846,7 @@ return { strings };
 })();
 
 // engine/src/core/measure.js
-const __vx_28 = (function () {
+const __vx_63 = (function () {
 const { h, on } = __vx_0;
 
 /**
@@ -5329,9 +8931,9 @@ return { bilingualLabel, createMeasure };
 })();
 
 // engine/src/views/graph/model.js
-const __vx_29 = (function () {
-const { edgeKey, isId } = __vx_2;
-const { list, own, record } = __vx_12;
+const __vx_64 = (function () {
+const { edgeKey, isId } = __vx_4;
+const { list, own, record } = __vx_31;
 
 /** Build the containment and coverage indexes once per view.
  * @param {object} view @returns {object}
@@ -5472,14 +9074,14 @@ return { topology, resolveEndpoint, keyedEdges, zoomBand, filtersOf, visibleMode
 })();
 
 // engine/src/views/graph/schema.js
-const __vx_30 = (function () {
-const { SHAPES, array, enumeration, object, own, list, record } = __vx_12;
-const { MAX_NODES, MAX_GROUPS, MAX_EDGES, MAX_GROUP_DEPTH, MIN_GRID_COORD, MAX_GRID_COORD, MIN_MANUAL_COORD, MAX_MANUAL_COORD } = __vx_1;
-const { expandedPaths, detached } = __vx_16;
-const { isId, stepId } = __vx_2;
-const { defaultStatus } = __vx_15;
-const { parseRef } = __vx_3;
-const { topology, resolveEndpoint, keyedEdges, visibleModel, connection } = __vx_29;
+const __vx_65 = (function () {
+const { SHAPES, array, enumeration, object, own, list, record } = __vx_31;
+const { MAX_NODES, MAX_GROUPS, MAX_EDGES, MAX_GROUP_DEPTH, MIN_GRID_COORD, MAX_GRID_COORD, MIN_MANUAL_COORD, MAX_MANUAL_COORD } = __vx_3;
+const { expandedPaths, detached } = __vx_54;
+const { isId, stepId } = __vx_4;
+const { defaultStatus } = __vx_36;
+const { parseRef } = __vx_5;
+const { topology, resolveEndpoint, keyedEdges, visibleModel, connection } = __vx_64;
 
 const variants = new Map([
   ['architecture', ['layered', 'TB', 'flow', 'process']],
@@ -5758,7 +9360,7 @@ return { endpoint, schema };
 })();
 
 // engine/src/views/graph/strings.js
-const __vx_31 = (function () {
+const __vx_66 = (function () {
 const ar = Object.create(null);
 const en = Object.create(null);
 const names = [
@@ -5792,7 +9394,7 @@ return { strings };
 })();
 
 // engine/src/views/graph/route.js
-const __vx_32 = (function () {
+const __vx_67 = (function () {
 /** @param {object} box @returns {{x:number,y:number}} */
 function center(box) {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
@@ -5994,8 +9596,8 @@ return { center, intersects, crossesBox, route, pointAt, edgeBox, obstaclesFor, 
 })();
 
 // engine/src/views/graph/layout.js
-const __vx_33 = (function () {
-const { edgeBox, intersects, routes } = __vx_32;
+const __vx_68 = (function () {
+const { edgeBox, intersects, routes } = __vx_67;
 
 const pad = 16;
 const gap = 40;
@@ -6281,12 +9883,12 @@ return { fitArea, fitBounds, project, layout };
 })();
 
 // engine/src/views/graph/packets.js
-const __vx_34 = (function () {
+const __vx_69 = (function () {
 const { h, icon } = __vx_0;
-const { renderLabel } = __vx_6;
-const { parseRich } = __vx_4;
-const { connection, resolveEndpoint } = __vx_29;
-const { obstaclesFor, pointAt, route } = __vx_32;
+const { renderLabel } = __vx_9;
+const { parseRich } = __vx_6;
+const { connection, resolveEndpoint } = __vx_64;
+const { obstaclesFor, pointAt, route } = __vx_67;
 
 function count(text) {
   let n = 0;
@@ -6449,21 +10051,21 @@ return { beatPlayer, marksAt, travelPath, packet };
 })();
 
 // engine/src/views/graph/view.js
-const __vx_35 = (function () {
+const __vx_70 = (function () {
 const { h, svg, icon, on, clear } = __vx_0;
-const { createMeasure } = __vx_28;
-const { createPanZoom, zoomStep } = __vx_19;
-const { renderLabel, sentence } = __vx_6;
-const { statusBadge } = __vx_21;
-const { defaultStatus, effectiveBasis } = __vx_15;
-const { own } = __vx_12;
-const { dirOf } = __vx_4;
-const { schema } = __vx_30;
-const { strings } = __vx_31;
-const { visibleModel, keyedEdges, filtersOf, zoomBand } = __vx_29;
-const { fitArea, fitBounds, layout, project } = __vx_33;
-const { center, edgeBox, pointAt, intersects, crossesBox } = __vx_32;
-const { marksAt, beatPlayer, packet, travelPath } = __vx_34;
+const { createMeasure } = __vx_63;
+const { createPanZoom, zoomStep } = __vx_56;
+const { renderLabel, sentence } = __vx_9;
+const { statusBadge } = __vx_40;
+const { defaultStatus, effectiveBasis } = __vx_36;
+const { own } = __vx_31;
+const { dirOf } = __vx_6;
+const { schema } = __vx_65;
+const { strings } = __vx_66;
+const { visibleModel, keyedEdges, filtersOf, zoomBand } = __vx_64;
+const { fitArea, fitBounds, layout, project } = __vx_68;
+const { center, edgeBox, pointAt, intersects, crossesBox } = __vx_67;
+const { marksAt, beatPlayer, packet, travelPath } = __vx_69;
 
 function hue(kind) {
   switch (kind) {
@@ -7467,14 +11069,14 @@ return { view };
 })();
 
 // engine/src/ui/blocks.js
-const __vx_36 = (function () {
+const __vx_71 = (function () {
 const { h, icon, mml } = __vx_0;
-const { dataText, plainText, renderLabel, renderLink, renderRich, visibleText } = __vx_6;
-const { DEFAULT_FIGURE_HEIGHT } = __vx_1;
-const { parseRef } = __vx_3;
-const { statusBadge, basisBadge } = __vx_21;
+const { dataText, plainText, renderLabel, renderLink, renderRich, visibleText } = __vx_9;
+const { DEFAULT_FIGURE_HEIGHT } = __vx_3;
+const { parseRef } = __vx_5;
+const { statusBadge, basisBadge } = __vx_40;
 const { renderCode } = __vx_11;
-const { renderJson } = __vx_9;
+const { renderJson } = __vx_52;
 
 /**
  * @typedef {object} ComponentContext
@@ -7739,10 +11341,10 @@ return { renderBlock, renderBlocks };
 })();
 
 // engine/src/views/notes/view.js
-const __vx_37 = (function () {
+const __vx_72 = (function () {
 const { h } = __vx_0;
-const { renderLabel } = __vx_6;
-const { renderBlocks } = __vx_36;
+const { renderLabel } = __vx_9;
+const { renderBlocks } = __vx_71;
 
 function create(host) {
   const { doc, viewDef } = host;
@@ -7786,9 +11388,9 @@ return { view };
 })();
 
 // engine/src/views/notes/schema.js
-const __vx_38 = (function () {
-const { SHAPES, object, array } = __vx_12;
-const { MAX_BLOCKS, MIN_LEVEL } = __vx_1;
+const __vx_73 = (function () {
+const { SHAPES, object, array } = __vx_31;
+const { MAX_BLOCKS, MIN_LEVEL } = __vx_3;
 
 const base = SHAPES.ViewBase;
 const schema = {
@@ -7809,7 +11411,7 @@ return { schema };
 })();
 
 // engine/src/views/notes/strings.js
-const __vx_39 = (function () {
+const __vx_74 = (function () {
 const strings = {
   ar: { notes: 'ملاحظات' },
   en: { notes: 'Notes' }
@@ -7819,7 +11421,7 @@ return { strings };
 })();
 
 // engine/src/views/sequence/strings.js
-const __vx_40 = (function () {
+const __vx_75 = (function () {
 const strings = {
   ar: {
     lanes: 'المشاركون', parallel: 'بالتوازي', active: 'حالي', visited: 'سابق', upcoming: 'قادم',
@@ -7836,9 +11438,585 @@ const strings = {
 return { strings };
 })();
 
+// engine/src/core/theme.js
+const __vx_76 = (function () {
+const tokens = ['bg', 'surface', 'surface-2', 'border', 'text', 'text-2', 'text-3', 'focus'];
+for (const hue of ['blue', 'purple', 'orange', 'green', 'red', 'cyan', 'gray', 'yellow', 'teal', 'pink']) {
+  tokens.push(hue + '-solid', hue + '-soft', hue + '-ink');
+}
+
+let cached;
+let cachedTheme;
+let prefersDark;
+
+/** @param {'light' | 'dark' | 'auto'} theme */
+function applyTheme(theme) {
+  const root = document.documentElement;
+  if (!['light', 'dark', 'auto'].includes(theme)) return;
+  if (root.dataset.theme === theme) return;
+  root.dataset.theme = theme;
+  cached = undefined;
+}
+
+/** @returns {Readonly<Record<string,string>>} Canvas colours keyed by token name without the leading dashes. */
+function colors() {
+  const root = document.documentElement;
+  let theme = root.dataset.theme;
+  if (theme === 'auto') {
+    prefersDark ??= matchMedia('(prefers-color-scheme: dark)');
+    theme = prefersDark.matches ? 'dark' : 'light';
+  }
+  if (cached && cachedTheme === theme) return cached;
+  const style = getComputedStyle(root);
+  const values = Object.create(null);
+  for (const name of tokens) values[name] = style.getPropertyValue('--' + name).trim();
+  cachedTheme = theme;
+  cached = Object.freeze(values);
+  return cached;
+}
+
+return { applyTheme, colors };
+})();
+
+// engine/src/core/replay.js
+const __vx_77 = (function () {
+const { MAX_CANVAS_PIXELS, DEFAULT_FONT, DEFAULT_STROKE } = __vx_3;
+const { checkDisplayList, visibleText } = __vx_17;
+const { dirOf } = __vx_6;
+const { colors } = __vx_76;
+
+const aliases = new Map([
+  ['text', 'text'], ['muted', 'text-2'], ['line', 'border'], ['surface', 'surface'], ['accent', 'focus']
+]);
+
+/**
+ * Coordinates are in CSS pixels. Invert x, y and scale for pointer events.
+ * @param {number} width @param {number} height @param {{width:number,height:number}} [world]
+ */
+function worldTransform(width, height, world) {
+  if (!world) return { x: 0, y: 0, scale: 1 };
+  const scale = Math.min(width / world.width, height / world.height);
+  return { x: (width - world.width * scale) / 2, y: (height - world.height * scale) / 2, scale };
+}
+
+function rect(ctx, x, y, w, h, radius) {
+  if (!radius) return ctx.rect(x, y, w, h);
+  const r = Math.min(radius, Math.abs(w) / 2, Math.abs(h) / 2);
+  ctx.moveTo(x + w / 2, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+/**
+ * @param {HTMLCanvasElement} canvas
+ * @param {unknown[][]} list
+ * @param {{width?:number,height?:number,world?:{width:number,height:number}}} [options]
+ * @returns {{ok:boolean,error:string|null}}
+ */
+function replay(canvas, list, { width = canvas.clientWidth, height = canvas.clientHeight, world } = {}) {
+  const result = checkDisplayList(list);
+  if (!result.ok) return result;
+  const ctx = canvas.getContext('2d');
+  if (!ctx || !(width > 0 && height > 0)) return { ok: false, error: 'Canvas unavailable.' };
+  const palette = colors();
+  const css = getComputedStyle(document.documentElement);
+  const ui = css.getPropertyValue('--font-ui');
+  const mono = css.getPropertyValue('--font-code');
+  const font = (size, options) => (options?.bold ? '600 ' : '400 ') + size + 'px ' + (options?.mono ? mono : ui);
+  const paint = name => name === null || name.startsWith('#') ? name : palette[aliases.get(name) ?? name + '-solid'];
+  const ratio = Math.min(devicePixelRatio, Math.sqrt(MAX_CANVAS_PIXELS / (width * height)));
+  const w = Math.floor(width * ratio);
+  const h = Math.floor(height * ratio);
+  if (canvas.width !== w) canvas.width = w;
+  if (canvas.height !== h) canvas.height = h;
+  const { x, y, scale } = worldTransform(width, height, world);
+  let fill = null;
+  let stroke = palette.text;
+  const stack = [];
+
+  function shape(closed) {
+    if (closed && fill) {
+      ctx.fillStyle = fill;
+      ctx.fill();
+    }
+    if (stroke) {
+      ctx.strokeStyle = stroke;
+      ctx.stroke();
+    }
+  }
+
+  function draw([name, a, b, c, d, e]) {
+    switch (name) {
+      case 'fill': fill = paint(a); return;
+      case 'stroke': stroke = paint(a); ctx.lineWidth = b ?? DEFAULT_STROKE; return;
+      case 'alpha': ctx.globalAlpha = a; return;
+      case 'dash': ctx.setLineDash(a || b ? [a, b] : []); return;
+      case 'font': ctx.font = font(a, b); return;
+      case 'save':
+        stack.push({ fill, stroke, alpha: ctx.globalAlpha, width: ctx.lineWidth, dash: ctx.getLineDash(),
+          font: ctx.font, transform: ctx.getTransform() });
+        return;
+      case 'restore': {
+        const saved = stack.pop();
+        if (!saved) return;
+        fill = saved.fill;
+        stroke = saved.stroke;
+        ctx.globalAlpha = saved.alpha;
+        ctx.lineWidth = saved.width;
+        ctx.setLineDash(saved.dash);
+        ctx.font = saved.font;
+        ctx.setTransform(saved.transform);
+        return;
+      }
+      case 'translate': ctx.translate(a, b); return;
+      case 'rotate': ctx.rotate(a); return;
+      case 'scale': ctx.scale(a, b); return;
+      case 'text':
+        ctx.fillStyle = fill ?? palette.text;
+        ctx.direction = dirOf(a);
+        ctx.textAlign = d?.align ?? 'start';
+        ctx.textBaseline = d?.baseline ?? 'middle';
+        ctx.fillText(visibleText(a), b, c);
+        return;
+    }
+    ctx.beginPath();
+    switch (name) {
+      case 'line':
+      case 'arrow': {
+        if (!stroke) return;
+        ctx.moveTo(a, b);
+        ctx.lineTo(c, d);
+        shape(false);
+        if (name === 'line') return;
+        const angle = Math.atan2(d - b, c - a);
+        const length = Math.max(6, 4 * ctx.lineWidth);
+        ctx.beginPath();
+        ctx.moveTo(c, d);
+        for (const offset of [-0.45, 0.45]) {
+          ctx.lineTo(c - length * Math.cos(angle + offset), d - length * Math.sin(angle + offset));
+        }
+        ctx.closePath();
+        ctx.fillStyle = stroke;
+        ctx.fill();
+        return;
+      }
+      case 'arc': ctx.arc(a, b, c, d, e); return shape(false);
+      case 'rect': rect(ctx, a, b, c, d, e); break;
+      case 'circle': ctx.arc(a, b, c, 0, Math.PI * 2); break;
+      case 'ellipse': ctx.ellipse(a, b, c, d, 0, 0, Math.PI * 2); break;
+      case 'poly':
+        if (!a.length) return;
+        ctx.moveTo(a[0][0], a[0][1]);
+        for (let i = 1; i < a.length; i++) ctx.lineTo(a[i][0], a[i][1]);
+        if (b) ctx.closePath();
+        return shape(b);
+    }
+    shape(true);
+  }
+
+  ctx.save();
+  try {
+    ctx.resetTransform();
+    ctx.clearRect(0, 0, w, h);
+    ctx.setTransform(ratio * scale, 0, 0, ratio * scale, ratio * x, ratio * y);
+    ctx.globalAlpha = 1;
+    ctx.setLineDash([]);
+    ctx.lineWidth = DEFAULT_STROKE;
+    ctx.font = font(DEFAULT_FONT);
+    for (const command of list) draw(command);
+  } finally {
+    ctx.restore();
+  }
+  return result;
+}
+
+return { worldTransform, replay };
+})();
+
+// engine/src/views/simulation/model.js
+const __vx_78 = (function () {
+const { MAX_FRAME_DELTA_MS, MAX_TICK_STEPS } = __vx_3;
+
+/** Seconds waiting for the Worker, never more than one batch behind.
+ * @param {number} acc @param {number} deltaMs @param {number} speed
+ * @param {number} dt @param {boolean} pending */
+function advance(acc, deltaMs, speed, dt, pending) {
+  acc += Math.min(MAX_FRAME_DELTA_MS, Math.max(0, deltaMs)) * speed / 1000;
+  let steps = 0;
+  while (acc >= dt && steps < MAX_TICK_STEPS) {
+    steps++;
+    acc -= dt;
+  }
+  const slow = acc >= dt;
+  if (slow) acc = 0;
+  if (steps && pending) {
+    acc = Math.min(acc + steps * dt, MAX_TICK_STEPS * dt);
+    steps = 0;
+  }
+  return { acc, steps, slow };
+}
+
+/** Replace a same-time redraw, clear on restart and retain the last window.
+ * @param {object[]} history @param {object} frame @param {number} limit */
+function samples(history, frame, limit) {
+  const last = history.at(-1);
+  const next = !last || frame.time < last.time ? [] :
+    history.slice(frame.time === last.time ? 0 : Math.max(0, history.length + 1 - limit));
+  if (next.at(-1)?.time === frame.time) next.pop();
+  next.push({ time: frame.time, readouts: frame.readouts });
+  return next;
+}
+
+/** @param {object[]} history @param {object} plot */
+function stripPath(history, plot) {
+  const values = history.slice(-plot.window).map(sample => sample.readouts[plot.y]);
+  const magnitude = Math.max(...values.map(Math.abs), Number.MIN_VALUE);
+  const scaled = values.map(n => n / magnitude);
+  const min = Math.min(...scaled), max = Math.max(...scaled);
+  return scaled.map((n, i) => (i ? 'L' : 'M') + i * 240 / (plot.window - 1) + ' ' +
+    (max === min ? 30 : 58 - (n - min) / (max - min) * 56)).join('');
+}
+
+return { advance, samples, stripPath };
+})();
+
+// engine/src/views/simulation/view.js
+const __vx_79 = (function () {
+const { h, on, svg } = __vx_0;
+const { createKeys } = __vx_1;
+const { speeds } = __vx_7;
+const { dataText, renderLabel } = __vx_9;
+const { replay, worldTransform } = __vx_77;
+const { defaultsOf } = __vx_16;
+const { basisBadge } = __vx_40;
+const { componentContext, inputToggle, environment, errorCard, observeStage } = __vx_15;
+const { advance, samples, stripPath } = __vx_78;
+
+function readouts(el, host) {
+  const { viewDef: def } = host;
+  const ctx = componentContext(host);
+  const time = h('bdi', { dir: 'ltr', dataset: { vxTime: '' } });
+  const warning = h('strong', { hidden: true, role: 'status' }, host.t('sim.slow'));
+  const list = h('dl', { class: 'vx-sim-values' },
+    h('div', null, h('dt', null, host.t('simulation.time')), h('dd', null, time, warning)));
+  const fields = (def.readouts ?? []).map(r => {
+    const value = h('bdi', { dir: 'ltr', dataset: { vxReadout: r.id } });
+    list.append(h('div', null, h('dt', null, renderLabel(r.label, ctx)),
+      h('dd', null, value, ' ', r.unit && dataText(r.unit, ctx)), r.text && h('dd', null, host.renderRich(r.text))));
+    return { r, value };
+  });
+  el.replaceChildren(list);
+  const plots = (def.plots ?? []).map(plot => {
+    const path = svg('path');
+    const graph = svg('svg', { role: 'img', 'aria-label': host.tx(plot.label).s, dir: 'ltr' }, path);
+    graph.setAttribute('viewBox', '0 0 240 60');
+    el.append(h('figure', { class: 'vx-sim-plot' }, h('figcaption', null, renderLabel(plot.label, ctx)), graph));
+    return { plot, path };
+  });
+  return (frame, history, slow) => {
+    warning.hidden = !slow;
+    time.textContent = frame.time.toFixed(3) + ' s';
+    for (const { r, value } of fields) value.textContent = frame.readouts[r.id].toFixed(r.digits);
+    for (const { plot, path } of plots) path.setAttribute('d', stripPath(history, plot));
+  };
+}
+
+function create(host) {
+  const { viewDef: def, sandbox, t } = host;
+  const ctx = componentContext(host);
+  const figure = host.mode === 'figure';
+  const cursor = figure ? { inputs: defaultsOf(def.params) } : host.cursor(def.id);
+  const limit = Math.max(1, ...(def.plots ?? []).map(p => p.window));
+  let root, canvas, top, controls, assumptions, panel, refresh, errors, play, step, reset, clock;
+  let frame, session, observer, unsubscribe, off, keys, sent, sentParams, fault;
+  let speed = 1, acc = 0, last, raf, slow = false, pending = false, revision = 0;
+  let history = [];
+
+  function buttons() {
+    play.textContent = t(raf ? 'play.pause' : 'play.play');
+    play.dataset.vxAction = raf ? 'pause' : 'play';
+    play.disabled = step.disabled = !session || !!fault;
+    reset.disabled = !session && !fault;
+  }
+
+  function pause() {
+    if (raf) cancelAnimationFrame(raf);
+    raf = null;
+    acc = 0;
+    buttons();
+  }
+
+  function fail(error, run) {
+    if (run !== revision || fault) return;
+    fault = error;
+    pause();
+    errors.replaceChildren(errorCard(host, error));
+  }
+
+  function request(promise) {
+    const run = revision;
+    return promise.catch(error => fail(error, run));
+  }
+
+  // Use the session's explicit tick so a rejected step can show its finding.
+  // The Worker owns all model state, including the simulation clock.
+  function animate(now) {
+    if (canvas.ownerDocument.hidden || !sandbox.state().running) return pause();
+    raf = requestAnimationFrame(animate);
+    const batch = advance(acc, now - last, speed, def.dt, pending);
+    last = now;
+    acc = batch.acc;
+    if (batch.slow) slow = true;
+    if (!batch.steps) return;
+    pending = true;
+    const run = revision;
+    request(session.tick(batch.steps)).finally(() => { if (revision === run) pending = false; });
+  }
+
+  function start() {
+    if (raf || fault || !session || figure || canvas.ownerDocument.hidden) return;
+    last = performance.now();
+    raf = requestAnimationFrame(animate);
+    buttons();
+  }
+
+  const continuous = {
+    kind: 'continuous',
+    get running() { return !!raf; },
+    get time() { return frame?.time ?? 0; },
+    play: start, pause,
+    step() {
+      pause();
+      if (session && !fault) return request(session.step());
+    },
+    reset() {
+      pause();
+      slow = false;
+      if (fault) return open(false);
+      if (session) return request(session.restart());
+    }
+  };
+
+  function labels() {
+    top.replaceChildren(basisBadge('illustrative', ctx));
+    const toggle = inputToggle(host, def.params);
+    if (toggle) top.append(toggle);
+    const action = (name, fn) => h('button', {
+      type: 'button', dataset: { vxAction: name }, onclick: fn
+    }, t('sim.' + name));
+    play = action('play', () => raf ? pause() : start());
+    step = action('step', continuous.step);
+    reset = action('reset', continuous.reset);
+    const select = h('select', {
+      'aria-label': t('play.speed'), dataset: { vxAction: 'speed' }, value: speed,
+      onchange: event => { speed = Number(event.target.value); }
+    }, ...speeds.map(value => h('option', { value }, value + '×')));
+    clock = h('bdi', { dir: 'ltr' });
+    controls.replaceChildren(play, step, reset, select, clock);
+    buttons();
+    canvas.setAttribute('aria-label', host.tx(def.title).s);
+    const [first, ...rest] = def.assumptions ?? [];
+    assumptions.replaceChildren(h('summary', { dataset: { vxAction: 'assumptions' } },
+      h('strong', null, t('sim.assumptions')), ' · ', first ? host.renderRich(first) : t('simulation.none')),
+    ...rest.map(item => h('p', null, host.renderRich(item))));
+    const update = readouts(panel, host);
+    refresh = (next, values, late) => {
+      clock.textContent = 't = ' + next.time.toFixed(2) + ' s';
+      update(next, values, late);
+    };
+    if (frame) refresh(frame, history, slow);
+    if (fault) errors.replaceChildren(errorCard(host, fault));
+  }
+
+  function draw() {
+    if (!frame || !canvas.clientWidth || !canvas.clientHeight) return;
+    const result = replay(canvas, frame.list, { world: def.world });
+    if (!result.ok) fail(result.error, revision);
+  }
+
+  function accept(next, run) {
+    if (run !== revision || fault) return;
+    if (!next.time && frame?.time) {
+      slow = false;
+      pause();
+    }
+    frame = next;
+    history = samples(history, frame, limit);
+    draw();
+    refresh(frame, history, slow);
+  }
+
+  function sync() {
+    if (!session || fault) return;
+    const next = environment(canvas, ctx, def.world);
+    if (Object.keys(next).some(k => next[k] !== sent[k])) {
+      sent = next;
+      request(session.env(sent));
+    }
+    if (sentParams !== cursor.inputs) {
+      sentParams = cursor.inputs;
+      request(session.params(sentParams));
+    }
+    draw();
+  }
+
+  async function open(resume) {
+    const run = ++revision;
+    if (session) sandbox.close(session);
+    session = null;
+    fault = null;
+    slow = pending = false;
+    history = [];
+    pause();
+    errors.replaceChildren();
+    sent = environment(canvas, ctx, def.world);
+    sentParams = cursor.inputs;
+    try {
+      const handle = await sandbox.openModel(def.model.file, {
+        view: sent, params: sentParams, readouts: (def.readouts ?? []).map(r => r.id),
+        dt: def.dt, onFrame: next => accept(next, run)
+      });
+      if (run !== revision) return sandbox.close(handle);
+      session = handle;
+      sync();
+      buttons();
+      if (resume) start();
+    } catch (error) { fail(error, run); }
+  }
+
+  function pointer(event) {
+    if (!session || fault || figure) return;
+    const rect = canvas.getBoundingClientRect();
+    const { x, y, scale } = worldTransform(rect.width, rect.height, def.world);
+    if (event.type === 'pointerdown' && event.isTrusted) canvas.setPointerCapture(event.pointerId);
+    const type = event.type === 'pointercancel' ? 'up' : event.type.slice(7);
+    request(session.pointer({ type, x: (event.clientX - rect.left - x) / scale,
+      y: (event.clientY - rect.top - y) / scale }));
+  }
+
+  function mount(el) {
+    canvas = h('canvas', { role: 'img', dir: 'ltr', onpointerdown: pointer,
+      onpointermove: pointer, onpointerup: pointer, onpointercancel: pointer });
+    top = h('header');
+    panel = h('aside');
+    controls = h('div', { class: 'vx-sim-controls', hidden: figure });
+    assumptions = h('details');
+    errors = h('div', { class: 'vx-sim-errors' });
+    root = h('section', { class: 'vx-scroll-stage vx-code-stage vx-sim' }, top,
+      h('div', { class: 'vx-sim-body' }, h('div', { class: 'vx-sim-world' }, canvas, errors), panel),
+      controls, assumptions);
+    el.replaceChildren(root);
+    labels();
+    observer = observeStage(host, canvas, sync);
+    off = on(canvas.ownerDocument, 'visibilitychange', () => { if (canvas.ownerDocument.hidden) pause(); });
+    if (!figure) keys = on(el, 'keydown', createKeys({
+      playPause: () => raf ? pause() : start(), next: continuous.step
+    }, { single: false }).dispatch);
+    unsubscribe = cursor.subscribe?.((next, old) => {
+      if ((next.generation ?? 0) !== (old?.generation ?? 0)) open(!!raf);
+      else sync();
+    });
+    open(false);
+  }
+
+  return {
+    mount,
+    update(changed) {
+      if (changed.has('lang')) labels();
+      if ((!unsubscribe && changed.has('inputs')) || changed.has('lang') || changed.has('theme') || changed.has('size')) sync();
+    },
+    // The current shell's transport accepts only cursors with beats.
+    player: () => figure || host.actions.setAlgorithmValues ? null : continuous,
+    continuous,
+    inputs: () => ({ list: def.params ?? [], presets: def.presets, apply: 'live' }),
+    panels: () => [{ id: 'readouts', tab: 'step', order: 10, title: t('simulation.readouts'),
+      render(el) { const update = readouts(el, host); if (frame) update(frame, history, slow); } }],
+    exportImage: () => new Promise(resolve => canvas.toBlob(resolve)),
+    reveal: () => null, focus() {},
+    selfCheck: () => host.checkDom(root),
+    unmount() {
+      revision++;
+      pause();
+      unsubscribe?.();
+      observer();
+      off();
+      keys?.();
+      if (session) sandbox.close(session);
+      session = null;
+    }
+  };
+}
+
+const view = { type: 'simulation', create };
+
+return { view };
+})();
+
+// engine/src/views/simulation/schema.js
+const __vx_80 = (function () {
+const { SHAPES, object, array, list, record } = __vx_31;
+const caps = __vx_3;
+const { codeFile, checkFile, checkInputs, uniqueIds } = __vx_37;
+
+const base = SHAPES.ViewBase;
+const size = { kind: 'number', min: caps.MIN_WORLD_SIZE, max: caps.MAX_WORLD_SIZE };
+const preset = object({ label: 'Label', values: SHAPES.Scenario.fields.given, text: 'Text' }, 'label values');
+const readout = object({
+  id: 'Id', label: 'Label', unit: 'String', text: 'Text',
+  digits: { kind: 'number', integer: true, min: caps.MIN_DIGITS, max: caps.MAX_DIGITS }
+}, 'id label');
+const plot = object({
+  id: 'Id', label: 'Label', y: 'Id',
+  window: { kind: 'number', integer: true, min: caps.MIN_PLOT_WINDOW, max: caps.MAX_PLOT_WINDOW }
+}, 'id label y');
+
+const schema = {
+  type: 'simulation', figure: true,
+  shape: object({
+    ...base.fields, type: { kind: 'const', value: 'simulation' }, model: codeFile,
+    params: SHAPES.Flow.fields.inputs, presets: array(preset), readouts: array(readout), plots: array(plot),
+    dt: { kind: 'number', min: caps.MIN_DT, max: caps.MAX_DT },
+    world: object({ width: size, height: size, unit: 'String' }, 'width height'), assumptions: array('Text')
+  }, 'id type title model', base.aliases),
+  normalize(view) {
+    if (view.level === undefined) view.level = 3;
+    if (view.dt === undefined) view.dt = caps.DEFAULT_DT;
+    for (const r of list(view.readouts)) if (record(r) && r.digits === undefined) r.digits = caps.DEFAULT_READOUT_DIGITS;
+    for (const p of list(view.plots)) if (record(p) && p.window === undefined) p.window = caps.DEFAULT_PLOT_WINDOW;
+  },
+  validate(view, ctx) {
+    checkFile(view.model, 'model', ctx);
+    const check = checkInputs(view.params, 'params', ctx);
+    list(view.presets).forEach((p, i) => check(p?.values, 'presets[' + i + '].values'));
+    const ids = uniqueIds(view.readouts, 'readouts', ctx);
+    list(view.plots).forEach((p, i) => {
+      if (!ids.has(p?.y)) ctx.report('E034', 'plots[' + i + '].y', p?.y);
+    });
+  },
+  refs() { return []; },
+  addressables() { return []; },
+  cursors(view) { return [{ key: view.id }]; }
+};
+
+return { schema };
+})();
+
+// engine/src/views/simulation/strings.js
+const __vx_81 = (function () {
+const strings = {
+  ar: { time: 'زمن المحاكاة', readouts: 'نتائج المحاكاة', none: 'لم تُذكر افتراضات' },
+  en: { time: 'Simulated time', readouts: 'Simulation results', none: 'No assumptions supplied' }
+};
+
+return { strings };
+})();
+
 // engine/src/views/timeline/model.js
-const __vx_41 = (function () {
-const { list, own, record } = __vx_12;
+const __vx_82 = (function () {
+const { list, own, record } = __vx_31;
 
 /** Unnamed spans and chronology cards need stable handles, never authored dependency ids.
  * @param {object} view
@@ -7899,7 +12077,7 @@ return { timelineItems, timelineModel, timelinePosition };
 })();
 
 // engine/src/views/timeline/layout.js
-const __vx_42 = (function () {
+const __vx_83 = (function () {
 /** Place true-duration bars and give short bars their own label space.
  * @param {object} model @param {number} viewport
  */
@@ -7972,15 +12150,15 @@ return { timelineLayout, nearestMoment, dependencyRoutes };
 })();
 
 // engine/src/views/timeline/view.js
-const __vx_43 = (function () {
+const __vx_84 = (function () {
 const { h, svg, icon, clear } = __vx_0;
-const { renderLabel, renderRich } = __vx_6;
+const { renderLabel, renderRich } = __vx_9;
 const { renderCode } = __vx_11;
-const { outcomeBadge } = __vx_21;
-const { beatPlayer } = __vx_17;
-const { context, createStage, evidence, statusOf } = __vx_23;
-const { timelineModel, timelinePosition } = __vx_41;
-const { timelineLayout, nearestMoment, dependencyRoutes } = __vx_42;
+const { outcomeBadge } = __vx_40;
+const { beatPlayer } = __vx_55;
+const { context, createStage, evidence, statusOf } = __vx_58;
+const { timelineModel, timelinePosition } = __vx_82;
+const { timelineLayout, nearestMoment, dependencyRoutes } = __vx_83;
 
 function dependencies(board, model, layout, buttons) {
   if (!model.dependencies.length) return;
@@ -8172,11 +12350,11 @@ return { view };
 })();
 
 // engine/src/views/timeline/schema.js
-const __vx_44 = (function () {
-const { SHAPES, object, array, enumeration, list, record } = __vx_12;
-const { MAX_LANES, MAX_SPANS, MAX_EVENTS } = __vx_1;
-const { effectiveBasis } = __vx_15;
-const { timelineItems } = __vx_41;
+const __vx_85 = (function () {
+const { SHAPES, object, array, enumeration, list, record } = __vx_31;
+const { MAX_LANES, MAX_SPANS, MAX_EVENTS } = __vx_3;
+const { effectiveBasis } = __vx_36;
+const { timelineItems } = __vx_82;
 
 const base = SHAPES.ViewBase;
 const step = SHAPES.Step.fields;
@@ -8298,7 +12476,7 @@ return { schema };
 })();
 
 // engine/src/views/timeline/strings.js
-const __vx_45 = (function () {
+const __vx_86 = (function () {
 const strings = {
   ar: {
     axis: 'اختر الوقت', spans: 'عند مؤشر الوقت', events: 'الأحداث', after: 'بعد',
@@ -8313,1527 +12491,89 @@ const strings = {
 return { strings };
 })();
 
-// engine/src/shared/protocol.js
-const __vx_46 = (function () {
-const caps = __vx_1;
-
-const messages = Object.freeze({
-  ready: 'ready', error: 'error', close: 'close', trace: 'trace', frames: 'frames',
-  init: 'sim.init', tick: 'sim.tick', params: 'sim.params', pointer: 'sim.pointer',
-  env: 'sim.env', frame: 'sim.frame', render: 'view.render', event: 'view.event',
-  tree: 'view.tree', select: 'select'
-});
-
-function names(words) {
-  return new Map(words.split(/\s+/).map(name => [name, true]));
-}
-
-const finite = Number.isFinite;
-const nonnegative = n => finite(n) && n >= 0;
-const bool = value => typeof value === 'boolean';
-const optional = check => value => value === null || check(value);
-const range = (min, max) => n => finite(n) && n >= min && n <= max;
-const oneOf = (...values) => value => values.includes(value);
-const reserved = new Set(['__proto__', 'constructor', 'prototype']);
-const pass = Object.freeze({ ok: true, error: null });
-const fail = error => ({ ok: false, error });
-
-/** @param {unknown} value @returns {boolean} */
-function plain(value) {
-  if (value === null || typeof value !== 'object') return false;
-  const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
-}
-
-function array(value, max) {
-  if (!Array.isArray(value) || value.length > max || Object.keys(value).length !== value.length) return false;
-  for (let i = 0; i < value.length; i++) if (!Object.hasOwn(value, i)) return false;
-  return true;
-}
-
-// Charge the encoded size as we walk. A structured clone can contain cycles,
-// aliases, sparse arrays and values that serialization would silently discard.
-function jsonChecker() {
-  // A message can alias one large object thousands of times. Charge its
-  // encoded size on every occurrence but only inspect it once at each depth.
-  const sizes = new WeakMap();
-  let remaining;
-  const encoder = new TextEncoder();
-  function charge(item) {
-    if (typeof item === 'string' && item.length > remaining) return false;
-    remaining -= encoder.encode(JSON.stringify(item)).length;
-    return remaining >= 0;
-  }
-  function visit(item, depth) {
-    if (remaining < 0) return false;
-    if (item === null || bool(item) || finite(item) || typeof item === 'string') return charge(item);
-    if (depth >= caps.MAX_JSON_DEPTH) return false;
-    const known = sizes.get(item);
-    if (known?.depth === depth) {
-      remaining -= known.bytes;
-      return remaining >= 0;
-    }
-    const before = remaining;
-    const list = Array.isArray(item);
-    if (list ? !array(item, remaining) : !plain(item)) return false;
-    const keys = Reflect.ownKeys(item);
-    remaining -= 2;
-    let first = true;
-    for (const key of keys) {
-      if (list && key === 'length') continue;
-      if (typeof key !== 'string' || reserved.has(key)) return false;
-      const prop = Object.getOwnPropertyDescriptor(item, key);
-      if (!prop.enumerable || !Object.hasOwn(prop, 'value')) return false;
-      if (!first) remaining--;
-      first = false;
-      if (!list) {
-        if (!charge(key)) return false;
-        remaining--;
-      }
-      if (!visit(prop.value, depth + 1)) return false;
-    }
-    if (remaining < 0) return false;
-    sizes.set(item, { depth, bytes: before - remaining });
-    return true;
-  }
-  return value => {
-    remaining = caps.MAX_JSON_BYTES;
-    return visit(value, 0);
-  };
-}
-
-/**
- * @param {unknown} frames
- * @param {{overflow?: boolean, checkFrame?: (frame: object) => boolean}} [options]
- * @returns {{ok:boolean,error:string|null}}
- */
-function checkFrames(frames, options = {}) {
-  try {
-    const { checkFrame = plain, overflow = false } = options;
-    if (overflow !== false || !array(frames, caps.MAX_FRAMES)) return fail('Invalid frame count or overflow.');
-    const json = jsonChecker();
-    for (const frame of frames) {
-      if (!plain(frame) || !json(frame) || checkFrame(frame) !== true) return fail('Invalid tracer frame.');
-    }
-    return pass;
-  } catch {
-    return fail('Invalid tracer frames.');
-  }
-}
-
-const colorNames = names('blue purple orange green red cyan gray yellow pink teal text muted line surface accent');
-const color = value => typeof value === 'string' && (colorNames.has(value) || /^#[\da-f]{3}(?:[\da-f]{3})?$/i.test(value));
-const fontOptions = new Map([['bold', bool], ['mono', bool]]);
-const textOptions = new Map([['align', oneOf('start', 'center', 'end')], ['baseline', oneOf('top', 'middle', 'bottom')]]);
-const options = table => value => plain(value) && Object.keys(value).every(k => table.get(k)?.(value[k]));
-const points = value => array(value, caps.MAX_POLY_POINTS) &&
-  value.every(pair => array(pair, 2) && pair.length === 2 && pair.every(finite));
-const text = value => typeof value === 'string' && value.length <= caps.MAX_DRAW_TEXT;
-
-const operations = new Map([
-  ['fill', [optional(color)]],
-  ['stroke', [optional(color), optional(range(caps.MIN_STROKE, caps.MAX_STROKE))]],
-  ['alpha', [range(0, 1)]], ['dash', [nonnegative, nonnegative]],
-  ['font', [range(caps.MIN_FONT, caps.MAX_FONT), optional(options(fontOptions))]],
-  ['save', []], ['restore', []],
-  ['translate', [finite, finite]], ['rotate', [finite]], ['scale', [finite, finite]],
-  ['line', [finite, finite, finite, finite]], ['arrow', [finite, finite, finite, finite]],
-  ['rect', [finite, finite, finite, finite, optional(nonnegative)]],
-  ['circle', [finite, finite, nonnegative]], ['ellipse', [finite, finite, nonnegative, nonnegative]],
-  ['arc', [finite, finite, nonnegative, finite, finite]],
-  ['poly', [points, optional(bool)]], ['text', [text, finite, finite, optional(options(textOptions))]]
-]);
-
-/** @param {unknown} list @returns {{ok:boolean,error:string|null}} */
-function checkDisplayList(list) {
-  try {
-    if (!array(list, caps.MAX_COMMANDS)) return fail('Invalid command count.');
-    let depth = 0;
-    let total = 0;
-    for (const command of list) {
-      if (!array(command, 6)) return fail('Invalid drawing command.');
-      const [name, ...args] = command;
-      const checks = operations.get(name);
-      if (!checks || checks.length !== args.length || !checks.every((check, i) => check(args[i]))) {
-        return fail('Invalid drawing command.');
-      }
-      if (name === 'save' && ++depth > caps.MAX_SAVE_DEPTH) return fail('Too many nested saves.');
-      if (name === 'restore' && depth) depth--;
-      if (name === 'poly' && (total += args[0].length) > caps.MAX_DRAW_POINTS) return fail('Too many points.');
-    }
-    return pass;
-  } catch {
-    return fail('Invalid display list.');
-  }
-}
-
-const htmlTags = names('div span p ul ol li strong em code pre small h3 h4 br hr table thead tbody tr th td button');
-const svgTags = names('svg g path rect circle ellipse line polyline polygon text tspan title');
-const eventTypes = names('click pointerdown pointermove pointerup pointerenter pointerleave keydown');
-const styleNames = names('color background border border-radius padding margin gap display flex-direction flex-wrap flex align-items justify-content grid-template-columns width height min-width max-width min-height max-height font-size font-weight text-align opacity');
-const svgAttributes = names('viewBox preserveAspectRatio width height x y x1 y1 x2 y2 cx cy r rx ry dx dy d points transform fill stroke stroke-width stroke-dasharray stroke-linecap stroke-linejoin opacity fill-opacity stroke-opacity text-anchor dominant-baseline font-size font-weight');
-const handler = new RegExp(`^[A-Za-z][A-Za-z0-9_-]{0,${caps.MAX_HANDLER - 1}}$`);
-const token = /^[a-z][a-z0-9-]{0,39}$/;
-const unsafe = /url\s*\(|javascript\s*:/i;
-const style = val => typeof val === 'string' && val.length <= caps.MAX_STYLE &&
-  /^[A-Za-z0-9 #%.,()/+-]+$/.test(val) && !unsafe.test(val);
-const scalar = val => typeof val === 'string' || bool(val) || finite(val);
-const span = val => Number.isInteger(val) && val >= 1 && val <= caps.MAX_SPAN;
-
-const attributes = new Map([
-  ['key', scalar], ['title', scalar], ['aria-label', scalar],
-  ['dir', oneOf('ltr', 'rtl')], ['lang', oneOf('ar', 'en')],
-  ['role', oneOf('img', 'list', 'listitem', 'group', 'status', 'button', 'table', 'row', 'cell', 'presentation')],
-  ['aria-hidden', oneOf(true, 'true')], ['aria-pressed', oneOf(true, false, 'true', 'false')],
-  ['tabindex', oneOf(0, -1)], ['data', (val, json) => json(val)],
-  ['class', val => typeof val === 'string' && val.split(/\s+/).every(c => token.test(c))],
-  ['style', val => plain(val) && Object.keys(val).every(k => styleNames.has(k) && style(val[k]))],
-  ['on', val => plain(val) && Object.keys(val).every(k =>
-    eventTypes.has(k) && typeof val[k] === 'string' && handler.test(val[k]))]
-]);
-const htmlAttributes = new Map([
-  ['colspan', span], ['rowspan', span], ['disabled', bool]
-]);
-
-function allowed(node, name, value, json) {
-  const max = name === 'd' || name === 'points' ? caps.MAX_PATH_ATTRIBUTE : caps.MAX_ATTRIBUTE;
-  if (typeof value === 'string' && (value.length > max || unsafe.test(value))) return false;
-  if (attributes.has(name)) return attributes.get(name)(value, json);
-  if (node.ns === 'svg') {
-    if (!svgAttributes.has(name)) return false;
-    return name === 'fill' || name === 'stroke' ? style(value) : scalar(value);
-  }
-  if (!htmlAttributes.has(name)) return false;
-  const correctTag = name === 'disabled' ? node.tag === 'button' : node.tag === 'td' || node.tag === 'th';
-  return correctTag && htmlAttributes.get(name)(value);
-}
-
-/**
- * @param {unknown} tree
- * @param {Map<string,Function>} [handlers] Registered handlers, available inside the Worker.
- * @returns {{ok:boolean,error:string|null}}
- */
-function checkTree(tree, handlers) {
-  let elements = 0;
-  let texts = 0;
-  const json = jsonChecker();
-  function visit(node, depth) {
-    if (typeof node === 'string') return depth > 1 && ++texts <= caps.MAX_TREE_ELEMENTS && node.length <= caps.MAX_TREE_TEXT;
-    if (++elements > caps.MAX_TREE_ELEMENTS || depth > caps.MAX_TREE_DEPTH || !plain(node) ||
-        Object.keys(node).length !== 4 || !plain(node.attrs) || !array(node.children, 2 * caps.MAX_TREE_ELEMENTS)) return false;
-    const tags = node.ns === 'html' ? htmlTags : node.ns === 'svg' ? svgTags : null;
-    if (!tags?.has(node.tag)) return false;
-    for (const name of Object.keys(node.attrs)) {
-      if (!allowed(node, name, node.attrs[name], json)) return false;
-    }
-    if (handlers && node.attrs.on && !Object.values(node.attrs.on).every(name => handlers.has(name))) return false;
-    return node.children.every(child => visit(child, depth + 1));
-  }
-  try {
-    return visit(tree, 1) ? pass : fail('Invalid custom element tree.');
-  } catch {
-    return fail('Invalid custom element tree.');
-  }
-}
-
-/** @param {string} text @returns {string} */
-function visibleText(text) {
-  return text.replace(/[\u202a-\u202e\u2066-\u2069\u200b-\u200f\u2060\u00ad\ufeff\u{e0000}-\u{e007f}]/gu,
-    ch => '‹U+' + ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0') + '›');
-}
-
-return { messages, plain, checkFrames, colorNames, operations, checkDisplayList, htmlTags, svgTags, eventTypes, styleNames, svgAttributes, attributes, htmlAttributes, checkTree, visibleText };
-})();
-
-// engine/src/tracers/strings.js
-const __vx_47 = (function () {
-const strings = { ar: Object.create(null), en: Object.create(null) };
-
-function wording(key, ar, en) {
-  strings.ar[key] = ar;
-  strings.en[key] = en;
-}
-
-wording('input.array', 'المصفوفة', 'Array');
-wording('input.target', 'القيمة المطلوبة', 'Target');
-wording('input.pivot', 'اختيار Pivot', 'Pivot');
-wording('input.start', 'عقدة البداية', 'Start node');
-wording('input.order', 'ترتيب الزيارة', 'Traversal order');
-wording('input.ops', 'العمليات', 'Operations');
-wording('input.n', 'قيمة n', 'n');
-wording('input.method', 'طريقة الحساب', 'Method');
-wording('counter.comparisons', 'المقارنات', 'Comparisons');
-wording('counter.swaps', 'التبديلات', 'Swaps');
-wording('counter.writes', 'عمليات الكتابة', 'Writes');
-wording('counter.visits', 'الزيارات', 'Visits');
-wording('counter.edgeChecks', 'مرات فحص الروابط', 'Edge checks');
-wording('counter.pushes', 'الإضافات', 'Pushes');
-wording('counter.pops', 'عمليات السحب', 'Pops');
-wording('counter.calls', 'الاستدعاءات', 'Calls');
-wording('counter.additions', 'عمليات الجمع', 'Additions');
-
-wording('linear-search.loop', 'نقرأ القيمة عند الفهرس {i}.', 'Read the value at index {i}.');
-wording('linear-search.found', 'وجدنا {target} عند الفهرس {i}.', 'Found {target} at index {i}.');
-wording('binary-search.init', 'نبدأ بالبحث في المصفوفة كاملة.', 'Start with the entire array.');
-wording('binary-search.loop', 'نبحث من الفهرس {lo} إلى {hi}.', 'Search from index {lo} through {hi}.');
-wording('binary-search.mid', 'فهرس المنتصف هو {mid}.', 'The middle index is {mid}.');
-wording('binary-search.go-left', 'القيمة أكبر من المطلوب، فنستبعد النصف الأيمن مع المنتصف.', 'The value is too large. Discard the midpoint and everything to its right.');
-wording('binary-search.go-right', 'القيمة أصغر من المطلوب، فنستبعد النصف الأيسر مع المنتصف.', 'The value is too small. Discard the midpoint and everything to its left.');
-wording('binary-search.found', 'وجدنا {target} عند الفهرس {mid}.', 'Found {target} at index {mid}.');
-for (const id of ['linear-search', 'binary-search']) {
-  wording(id + '.compare', 'نقارن {value} بالقيمة المطلوبة {target}.', 'Compare {value} with the target {target}.');
-  wording(id + '.not-found', 'انتهى البحث ولم نجد {target}.', 'The search ended without finding {target}.');
-}
-
-wording('bubble-sort.outer', 'ننقل أكبر قيمة متبقية إلى الفهرس {end}.', 'Move the largest remaining value to index {end}.');
-wording('bubble-sort.inner', 'نقرأ العنصرين المتجاورين عند {i} و{j}.', 'Read the adjacent items at {i} and {j}.');
-wording('bubble-sort.compare', 'هل {left} أكبر من {right}؟', 'Is {left} greater than {right}?');
-wording('bubble-sort.swap', 'نبدّل موضعي {left} و{right}.', 'Swap {left} and {right}.');
-wording('insertion-sort.outer', 'نوسّع الجزء المرتّب ليشمل الفهرس {i}.', 'Extend the sorted prefix through index {i}.');
-wording('insertion-sort.pick', 'نحتفظ بالقيمة {key} لإدراجها.', 'Hold {key} for insertion.');
-wording('insertion-sort.compare', 'هل نحتاج إلى إزاحة {value} لإدراج {key}؟', 'Does {value} need to move to make room for {key}?');
-wording('insertion-sort.shift', 'نزيح {value} خانة إلى اليمين.', 'Shift {value} one place to the right.');
-wording('insertion-sort.insert', 'نكتب {key} عند الفهرس {j}.', 'Write {key} at index {j}.');
-wording('merge-sort.split', 'نفحص الجزء من {lo} إلى {hi} ونحدّد منتصفه عند {mid}.', 'Examine indices {lo} through {hi}, with midpoint {mid}.');
-wording('merge-sort.merge', 'ننسخ النصفين المرتّبين إلى المصفوفة المساعدة.', 'Copy both sorted halves to the auxiliary array.');
-wording('merge-sort.compare', 'نقارن {left} و{right} لاختيار القيمة التالية.', 'Compare {left} and {right} to choose the next value.');
-wording('merge-sort.write', 'نكتب {value} عند الفهرس {k}.', 'Write {value} at index {k}.');
-wording('quick-sort.partition', 'نفحص الجزء من الفهرس {lo} إلى {hi}.', 'Examine the partition from index {lo} through {hi}.');
-wording('quick-sort.pivot', 'نضع Pivot بقيمة {pivot} في نهاية الجزء.', 'Put pivot {pivot} at the end of the partition.');
-wording('quick-sort.compare', 'هل {value} أصغر من Pivot بقيمة {pivot}؟', 'Is {value} smaller than pivot {pivot}?');
-wording('quick-sort.swap', 'ننقل {value} إلى الجزء الأصغر بتبديل الفهرسين {i} و{j}.', 'Swap indices {i} and {j} to move {value} into the smaller partition.');
-wording('quick-sort.place-pivot', 'استقرّ Pivot بقيمة {pivot} عند الفهرس {i}.', 'Pivot {pivot} is in its final position at index {i}.');
-for (const id of ['merge-sort', 'quick-sort']) {
-  wording(id + '.recurse-left', 'نرتّب الجزء الأيسر أولًا.', 'Sort the left part first.');
-  wording(id + '.recurse-right', 'نرتّب الجزء الأيمن.', 'Sort the right part.');
-}
-for (const id of ['bubble-sort', 'insertion-sort', 'merge-sort', 'quick-sort']) {
-  wording(id + '.done', 'اكتمل ترتيب المصفوفة تصاعديًا.', 'The array is sorted in ascending order.');
-}
-
-for (const id of ['bfs', 'dfs']) {
-  wording(id + '.init', 'نبدأ من العقدة {start}.', 'Start at node {start}.');
-  wording(id + '.visit', 'نضيف {node} إلى ترتيب الزيارة.', 'Append {node} to the visit order.');
-  wording(id + '.neighbor', 'نفحص الرابط من {node} إلى {next}.', 'Check the edge from {node} to {next}.');
-  wording(id + '.done', 'زرنا كل العقد التي يمكن الوصول إليها من {start} وعددها {visits}.', 'Visited all {visits} nodes reachable from {start}.');
-}
-wording('bfs.loop', 'العقدة {node} في مقدمة Queue.', 'Node {node} is at the front of the queue.');
-wording('bfs.dequeue', 'نسحب {node} من مقدمة Queue.', 'Dequeue {node} from the front.');
-wording('bfs.enqueue', 'نضيف {next} إلى نهاية Queue ونسجّل المسافة.', 'Enqueue {next} and record its distance.');
-wording('dfs.loop', 'العقدة {node} أعلى Stack.', 'Node {node} is on top of the stack.');
-wording('dfs.pop', 'انتهى فحص جيران {node}، فنزيلها من Stack.', 'All neighbors of {node} have been checked. Pop it from the stack.');
-wording('dfs.push', 'نضع {next} أعلى Stack لزيارتها الآن.', 'Push {next} onto the stack to visit it next.');
-wording('tree-traversal.visit', 'نضيف قيمة العقدة {node} إلى الناتج.', 'Append the value of node {node} to the output.');
-wording('tree-traversal.go-left', 'ننتقل من {node} إلى الفرع الأيسر {child}.', 'Descend from {node} to the left child {child}.');
-wording('tree-traversal.go-right', 'ننتقل من {node} إلى الفرع الأيمن {child}.', 'Descend from {node} to the right child {child}.');
-wording('tree-traversal.return', 'اكتملت زيارة الفرع الذي يبدأ عند {node}.', 'Return from the subtree rooted at {node}.');
-wording('tree-traversal.enqueue', 'نضيف {node} إلى نهاية Queue.', 'Enqueue {node} at the back.');
-wording('tree-traversal.dequeue', 'نسحب {node} من مقدمة Queue.', 'Dequeue {node} from the front.');
-wording('tree-traversal.done', 'اكتملت زيارة الشجرة بترتيب {order}.', 'Finished the {order} traversal.');
-
-wording('stack-queue.push', 'نضيف {value} أعلى Stack.', 'Push {value} onto the stack.');
-wording('stack-queue.pop', 'نسحب {value} من أعلى Stack.', 'Pop {value} from the stack.');
-wording('stack-queue.enqueue', 'نضيف {value} إلى نهاية Queue.', 'Enqueue {value} at the back.');
-wording('stack-queue.dequeue', 'نسحب {value} من مقدمة Queue.', 'Dequeue {value} from the front.');
-wording('stack-queue.underflow', 'تعذّر تنفيذ {op} لأن البنية فارغة.', 'Cannot perform {op} on an empty structure.');
-wording('stack-queue.done', 'انتهينا من معالجة {operations} من العمليات.', 'Processed all {operations} operations.');
-wording('fibonacci.base', 'عند {k} نستخدم القيمة الأساسية {value}.', 'Use the base value {value} at index {k}.');
-wording('fibonacci.recurse', 'لحساب الحد {k} نحتاج إلى الحدّين السابقين.', 'Find the two preceding terms to compute term {k}.');
-wording('fibonacci.memo-hit', 'نستخدم القيمة المحفوظة {value} للحد {k}.', 'Reuse the cached value {value} for term {k}.');
-wording('fibonacci.memo-store', 'نحفظ {value} للحد {k} لاستخدامها لاحقًا.', 'Cache {value} for term {k}.');
-wording('fibonacci.add', 'نجمع {previous} و{beforePrevious} فنحصل على {value}.', 'Add {previous} and {beforePrevious} to get {value}.');
-wording('fibonacci.return', 'نعيد القيمة {value} للحد {k}.', 'Return {value} for term {k}.');
-wording('fibonacci.done', 'قيمة الحد {n} هي {value}.', 'Term {n} is {value}.');
-
-/** @param {{key:string,params?:object}} wording @returns {{ar:string,en:string}} */
-function caption({ key, params = {} }) {
-  const fill = template => template.replace(/\{(\w+)\}/g, (_, name) => String(params[name]));
-  return { ar: fill(strings.ar[key]), en: fill(strings.en[key]) };
-}
-
-return { strings, caption };
-})();
-
-// engine/src/tracers/frames.js
-const __vx_48 = (function () {
-const { MAX_EXPR, MAX_FRAMES, MAX_LABEL, MAX_STRUCTURES, MAX_TEXT, MAX_WATCH } = __vx_1;
-const { isId } = __vx_2;
-const { coerceInput, defaultsOf, overlay } = __vx_13;
-const { checkFrames, plain } = __vx_46;
-const { caption } = __vx_47;
-
-const events = new Set([
-  'compare', 'swap', 'write', 'read', 'visit', 'push', 'pop', 'call', 'return',
-  'found', 'not-found', 'done', 'info'
-]);
-const roles = new Set([
-  'active', 'compare', 'swap', 'write', 'read', 'visited', 'frontier',
-  'sorted', 'found', 'pivot', 'min', 'dim', 'error'
-]);
-const fields = new Map([
-  ['array', ['values', 'ptr', 'hl', 'range', 'sorted']],
-  ['bars', ['values', 'ptr', 'hl', 'range', 'sorted']],
-  ['matrix', ['rows', 'ptr', 'hl', 'rowLabels', 'colLabels']],
-  ['list', ['nodes', 'head', 'ptr', 'hl']],
-  ['tree', ['nodes', 'root', 'ptr', 'hl']],
-  ['graph', ['nodes', 'edges', 'hl', 'ehl', 'labels']],
-  ['stack', ['items', 'hl']],
-  ['queue', ['items', 'hl']],
-  ['map', ['entries', 'hl']],
-  ['callstack', ['frames']]
-]);
-
-const string = value => typeof value === 'string';
-const only = (value, keys) => plain(value) && Object.keys(value).every(k => keys.includes(k));
-const optional = (obj, key, check) => !Object.hasOwn(obj, key) || check(obj[key]);
-const list = (value, check) => Array.isArray(value) && value.every(check);
-const record = (value, check) => plain(value) && Object.keys(value).every(k => check(value[k], k));
-const watch = value => plain(value) && Object.keys(value).length <= MAX_WATCH;
-const index = (n, length) => Number.isInteger(n) && n >= 0 && n < length;
-const decimal = key => /^(0|[1-9]\d*)$/.test(key);
-const pair = value => Array.isArray(value) && value.length === 2;
-
-function text(value, max) {
-  const short = s => string(s) && s.length <= max;
-  return short(value) || (only(value, ['ar', 'en']) && Object.keys(value).length > 0 && record(value, short));
-}
-
-function calc(item) {
-  if (!only(item, ['label', 'unit', 'expr', 'show', 'value']) ||
-      !optional(item, 'label', v => text(v, MAX_LABEL)) || !optional(item, 'unit', string)) return false;
-  if (Object.hasOwn(item, 'expr')) {
-    return string(item.expr) && item.expr.length <= MAX_EXPR && !('show' in item) && !('value' in item);
-  }
-  return string(item.show) && Object.hasOwn(item, 'value');
-}
-
-function nodesValid(type, state, nodes, ids) {
-  for (const node of nodes) {
-    if (!plain(node) || !isId(node.id) || ids.has(node.id)) return false;
-    ids.add(node.id);
-  }
-  const known = id => ids.has(id);
-  const pointer = id => id === null || known(id);
-  if (type === 'graph') {
-    if (!nodes.every(node => only(node, ['id', 'label']) && optional(node, 'label', string)) ||
-        !optional(state, 'labels', v => record(v, (label, id) => known(id) && string(label)))) return false;
-    const keys = new Set();
-    if (!optional(state, 'edges', edges => list(edges, edge => {
-      if (!only(edge, ['from', 'to', 'w', 'directed']) || !known(edge.from) || !known(edge.to) ||
-          !optional(edge, 'w', Number.isFinite) || !optional(edge, 'directed', v => typeof v === 'boolean')) return false;
-      keys.add(edge.from + '>' + edge.to);
-      if (!edge.directed) keys.add(edge.to + '>' + edge.from);
-      return true;
-    }))) return false;
-    return optional(state, 'ehl', v => record(v, (role, k) => keys.has(k) && roles.has(role)));
-  }
-  if (!optional(state, 'ptr', v => record(v, pointer))) return false;
-  if (type === 'list') {
-    return optional(state, 'head', pointer) && nodes.every(node =>
-      only(node, ['id', 'value', 'next']) && Object.hasOwn(node, 'value') && optional(node, 'next', pointer));
-  }
-  return optional(state, 'root', known) && nodes.every(node =>
-    only(node, ['id', 'value', 'left', 'right', 'children']) && Object.hasOwn(node, 'value') &&
-    optional(node, 'left', known) && optional(node, 'right', known) && optional(node, 'children', v => list(v, known)));
-}
-
-function validState(type, state, content) {
-  if (!Array.isArray(content)) return false;
-  const inBounds = i => index(i, content.length);
-  let keyValid = k => decimal(k) && inBounds(Number(k));
-  switch (type) {
-    case 'array':
-    case 'bars':
-      if ((type === 'bars' && !content.every(Number.isFinite)) ||
-          !optional(state, 'ptr', v => record(v, inBounds)) ||
-          !optional(state, 'sorted', v => list(v, inBounds)) ||
-          !optional(state, 'range', v => pair(v) && v.every(inBounds) && v[0] <= v[1])) return false;
-      break;
-    case 'matrix': {
-      const cell = v => pair(v) && inBounds(v[0]) && index(v[1], content[v[0]].length);
-      if (!content.every(Array.isArray) || !optional(state, 'ptr', v => record(v, cell)) ||
-          !optional(state, 'rowLabels', v => list(v, string)) ||
-          !optional(state, 'colLabels', v => list(v, string))) return false;
-      keyValid = k => /^(0|[1-9]\d*),(0|[1-9]\d*)$/.test(k) && cell(k.split(',').map(Number));
-      break;
-    }
-    case 'map': {
-      if (!content.every(v => pair(v) && string(v[0]))) return false;
-      const keys = new Set(content.map(v => v[0]));
-      keyValid = k => keys.has(k);
-      break;
-    }
-    case 'callstack':
-      return content.every(f => only(f, ['fn', 'vars', 'ret', 'state']) && string(f.fn) &&
-        optional(f, 'vars', watch) && optional(f, 'state', v => roles.has(v)));
-    case 'list':
-    case 'tree':
-    case 'graph': {
-      const ids = new Set();
-      if (!nodesValid(type, state, content, ids)) return false;
-      keyValid = k => ids.has(k);
-      break;
-    }
-  }
-  return optional(state, 'hl', v => record(v, (role, k) => roles.has(role) && keyValid(k)));
-}
-
-/**
- * Create the shape callback for shared/protocol.checkFrames, once per sequence.
- * Protocol checks plain JSON and size. Only persistent fields carry across frames.
- * @param {{id:string,type:string}[]} structures @param {number} [lastLine]
- * @returns {(frame:object) => boolean}
- */
-function createFrameValidator(structures, lastLine = Infinity) {
-  if (!Array.isArray(structures) || !structures.length || structures.length > MAX_STRUCTURES ||
-      !structures.every(s => plain(s) && isId(s.id) && fields.has(s.type))) return () => false;
-  const types = new Map(structures.map(s => [s.id, s.type]));
-  if (types.size !== structures.length) return () => false;
-  const previous = new Map();
-  const line = n => Number.isInteger(n) && n >= 1 && n <= lastLine;
-  return frame => {
-    if (!only(frame, ['line', 'text', 'event', 'vars', 's', 'counters', 'calc']) ||
-        !optional(frame, 'line', v => line(v) || (list(v, line) && v.length > 0)) ||
-        !optional(frame, 'text', v => text(v, MAX_TEXT)) ||
-        !optional(frame, 'event', v => events.has(v)) || !optional(frame, 'vars', watch) ||
-        !optional(frame, 'counters', v => record(v, Number.isFinite)) ||
-        !optional(frame, 'calc', v => list(v, calc)) || !optional(frame, 's', plain)) return false;
-    for (const [id, patch] of Object.entries(frame.s ?? {})) {
-      const type = types.get(id);
-      const keys = fields.get(type);
-      if (!keys || !only(patch, keys)) return false;
-      const state = Object.create(null);
-      const old = previous.get(id);
-      for (const key of keys) {
-        if (Object.hasOwn(patch, key)) state[key] = patch[key];
-        else if (key !== 'hl' && key !== 'ehl' && old && Object.hasOwn(old, key)) state[key] = old[key];
-      }
-      if (!validState(type, state, state[keys[0]])) return false;
-      previous.set(id, state);
-    }
-    return true;
-  };
-}
-
-/** @param {string} id @param {number} value @param {number} [min] @param {number} [max] */
-function numberInput(id, value, min = -999, max = 999) {
-  return { id, label: caption({ key: 'input.' + id }), type: 'number', value, min, max, step: 1 };
-}
-
-/** @param {number[]} value @param {boolean} [search] */
-function numbers(value, search = false) {
-  return {
-    id: 'array', label: caption({ key: 'input.array' }), type: 'list', itemType: 'number',
-    min: -999, max: 999, minItems: search ? 1 : 2, maxItems: search ? 24 : 16, value
-  };
-}
-
-/** @param {string} id @param {string[]} choices */
-function select(id, choices) {
-  return {
-    id, label: caption({ key: 'input.' + id }), type: 'select', value: choices[0],
-    options: choices.map(value => ({ value, label: value }))
-  };
-}
-
-function fits(input, value) {
-  if (input.type === 'graph' || input.type === 'tree') return true;
-  if (input.type === 'number' && !Number.isInteger(value)) return false;
-  if (input.type === 'list') {
-    if (!Array.isArray(value) || value.length < input.minItems || value.length > input.maxItems) return false;
-    for (let i = 0; i < value.length; i++) {
-      if (!Object.hasOwn(value, i) || (input.itemType === 'number' && !Number.isInteger(value[i]))) return false;
-    }
-  }
-  return coerceInput(input, value).ok;
-}
-
-/** Array snapshot description. Pointers and sorted indices reset explicitly on each step.
- * @param {unknown[]} values @param {object} [ptr] @param {object} [hl]
- * @param {number[]} [sorted] @param {number[]} [range]
- */
-function cells(values, ptr = {}, hl = {}, sorted = [], range = [0, values.length - 1]) {
-  const state = { values, ptr, hl, sorted };
-  if (values.length) state.range = range;
-  return state;
-}
-
-/** @param {number} start @param {number} end Inclusive. */
-function indices(start, end) {
-  return Array.from({ length: end - start + 1 }, (_, i) => start + i);
-}
-
-function finding(code, path, message, hint) {
-  return { code, path, severity: 'error', message, hint };
-}
-
-// Preserve null prototypes on node and edge tables when copying a snapshot.
-function snapshot(value) {
-  if (value === null || typeof value !== 'object') return value;
-  if (Array.isArray(value)) return value.map(snapshot);
-  const copy = Object.getPrototypeOf(value) === null ? Object.create(null) : {};
-  for (const key of Object.keys(value)) copy[key] = snapshot(value[key]);
-  return copy;
-}
-
-/**
- * Each pseudocode line names one anchor. Its wording key and parameters are
- * recoverable from the wire-format line and vars, with no extra Frame fields.
- * @param {object} spec
- * @param {Function} execute
- * @returns {object} trace(values) returns {ok, frames, result, finding, truncated, overflow}.
- * run(values) returns the frame array on success or the failed trace including its finding.
- */
-function defineTracer(spec, execute) {
-  const { id, inputs, lines, counters, structures, hint } = spec;
-  const defaults = defaultsOf(inputs);
-  const kinds = Object.create(null);
-  for (const input of inputs) kinds[input.id] = input.type;
-  const anchors = Object.keys(lines);
-  const pseudocode = Object.values(lines).join('\n');
-  const schema = Object.entries(structures).map(([id, type]) => ({ id, type }));
-  const row = hint + ' | ' + schema.map(s => s.id + ': ' + s.type).join(', ') + ' | ' + counters.join(', ');
-  const controls = inputs.filter(i => i.type !== 'graph' && i.type !== 'tree')
-    .map(({ minItems, ...control }) => control);
-
-  function inputsFor(values = defaults) {
-    if (!defaults.graph) return controls;
-    const nodes = (values.graph ?? defaults.graph).nodes;
-    return nodes.length === 1 ? [] : [select('start', nodes)];
-  }
-
-  function explain(frame) {
-    return { key: id + '.' + anchors[frame.line - 1], params: frame.vars };
-  }
-
-  function trace(values = {}) {
-    const frames = [];
-    function fail(finding, truncated = false) {
-      return { ok: false, frames, result: null, finding, truncated, overflow: truncated };
-    }
-    function invalid(key) {
-      return fail(finding('E070', key ? 'values.' + key : 'values', 'Invalid input for ' + id + '.', row));
-    }
-    let data;
-    try {
-      // The protocol's default check accepts plain, bounded JSON records only.
-      if (!checkFrames([values]).ok || Object.keys(values).some(k => !Object.hasOwn(defaults, k))) return invalid();
-      data = snapshot(overlay(defaults, values));
-      for (const input of inputs) {
-        const key = input.id;
-        if (key === 'start') {
-          if (!Object.hasOwn(values, key)) data.start = data.graph.nodes[0];
-          if (!data.graph.nodes.includes(data.start)) return invalid(key);
-        } else if (!fits(input, data[key])) return invalid(key);
-        if (spec.checks?.[key] && !spec.checks[key](data[key])) return invalid(key);
-      }
-    } catch {
-      return invalid();
-    }
-    const totals = Object.fromEntries(counters.map(key => [key, 0]));
-    const stop = Symbol();
-    function emit(anchor, event, vars, s) {
-      if (frames.length === MAX_FRAMES) throw stop;
-      const line = anchors.indexOf(anchor) + 1;
-      const text = caption(explain({ line, vars }));
-      frames.push(snapshot({ line, text, event, vars, s, counters: totals }));
-    }
-    let result;
-    let overflow = false;
-    try {
-      result = execute(data, emit, totals);
-    } catch (error) {
-      if (error !== stop) throw error;
-      overflow = true;
-    }
-    const checked = checkFrames(frames, { checkFrame: createFrameValidator(schema, anchors.length) });
-    if (!checked.ok) {
-      frames.length = 0;
-      return fail(finding('E071', 'frames', checked.error, 'Check the declared structures.'));
-    }
-    if (overflow) return fail(finding('E006', 'frames', 'error.budget', 'Use at most ' + MAX_FRAMES + ' frames.'), true);
-    return { ok: true, frames, result, finding: null, truncated: false, overflow: false };
-  }
-
-  function run(values) {
-    const output = trace(values);
-    return output.ok ? output.frames : output;
-  }
-
-  return {
-    id, name: id, kinds, inputs: controls, inputsFor, defaults, structures: schema,
-    counters, pseudocode, anchors, explain, trace, run
-  };
-}
-
-return { createFrameValidator, numberInput, numbers, select, cells, indices, defineTracer };
-})();
-
-// engine/src/tracers/bfs.js
-const __vx_49 = (function () {
-const { isId } = __vx_2;
-const { plain } = __vx_46;
-const { cells, defineTracer, select } = __vx_48;
-
-const graph = {
-  nodes: ['A', 'B', 'C', 'D', 'E', 'F'],
-  edges: [['A', 'B'], ['A', 'C'], ['B', 'D'], ['C', 'D'], ['D', 'E'], ['E', 'F']]
-};
-
-function validGraph(g) {
-  if (!plain(g) || Object.keys(g).some(k => !['nodes', 'edges', 'directed'].includes(k)) ||
-      (Object.hasOwn(g, 'directed') && typeof g.directed !== 'boolean') ||
-      !Array.isArray(g.nodes) || !g.nodes.length || g.nodes.length > 16 ||
-      !Array.isArray(g.edges) || g.edges.length > 40) return false;
-  const ids = new Set(g.nodes);
-  if (ids.size !== g.nodes.length || !Array.from(ids).every(isId)) return false;
-  for (const edge of g.edges) {
-    if (!Array.isArray(edge) || edge.length !== 2 || !ids.has(edge[0]) || !ids.has(edge[1])) return false;
-  }
-  return true;
-}
-
-/** Shared adjacency, edge accounting and stage snapshots for the two traversals.
- * @param {string} id @param {object} lines @param {Function} walk
- */
-function graphTracer(id, lines, walk) {
-  const container = id === 'bfs' ? 'queue' : 'stack';
-  return defineTracer({
-    id, lines,
-    inputs: [{ id: 'graph', type: 'graph', value: graph }, select('start', graph.nodes)],
-    checks: { graph: validGraph },
-    hint: id + ' | graph: 1–16 distinct node ids, up to 40 edges, optional directed boolean, ' +
-      JSON.stringify(graph) + ' | start: node id, first by default',
-    structures: { graph: 'graph', [container]: container, order: 'array' },
-    counters: ['visits', 'edgeChecks']
-  }, ({ graph, start }, emit, count) => {
-    const nodes = graph.nodes.map(id => ({ id }));
-    const neighbors = new Map(graph.nodes.map(id => [id, []]));
-    const directed = graph.directed ?? false;
-    const edges = graph.edges.map(([from, to]) => {
-      neighbors.get(from).push(to);
-      if (!directed && from !== to) neighbors.get(to).push(from);
-      return { from, to, directed };
-    });
-    const order = [];
-    const frontier = [start];
-    const labels = Object.create(null);
-    function step(anchor, event, node, next) {
-      if (event === 'visit') {
-        order.push(node);
-        count.visits++;
-      }
-      const hl = Object.create(null);
-      const ehl = Object.create(null);
-      const vars = { start, node };
-      for (const id of frontier) hl[id] = 'frontier';
-      for (const id of order) hl[id] = 'visited';
-      hl[node] = 'active';
-      if (next !== undefined) {
-        vars.next = next;
-        ehl[node + '>' + next] = event === 'push' ? 'frontier' : 'read';
-        if (anchor === 'neighbor') count.edgeChecks++;
-      }
-      const active = frontier.indexOf(next ?? node);
-      emit(anchor, event, vars, {
-        graph: { nodes, edges, hl, ehl, labels },
-        [container]: { items: frontier, hl: active < 0 ? {} : { [active]: 'active' } },
-        order: cells(order, {}, event === 'visit' ? { [order.length - 1]: 'write' } : {})
-      });
-    }
-    walk(frontier, neighbors, step, labels);
-    const hl = Object.create(null);
-    for (const id of order) hl[id] = 'visited';
-    emit('done', 'done', { start, visits: order.length }, {
-      graph: { nodes, edges, hl, ehl: {}, labels },
-      [container]: { items: frontier, hl: {} }, order: cells(order)
-    });
-    return order;
-  });
-}
-
-const tracer = graphTracer('bfs', {
-  init: 'queue = [start], distance[start] = 0',
-  loop: 'while queue is not empty',
-  dequeue: '  node = dequeue()',
-  visit: '  visit(node)',
-  neighbor: '  for each next in neighbors[node]',
-  enqueue: '    if unseen then distance[next] = distance[node] + 1, enqueue(next)',
-  done: 'return order'
-}, (queue, neighbors, step, labels) => {
-  labels[queue[0]] = '0';
-  step('init', 'push', queue[0]);
-  while (queue.length) {
-    step('loop', 'info', queue[0]);
-    const node = queue.shift();
-    step('dequeue', 'pop', node);
-    step('visit', 'visit', node);
-    for (const next of neighbors.get(node)) {
-      step('neighbor', 'read', node, next);
-      if (Object.hasOwn(labels, next)) continue;
-      labels[next] = String(Number(labels[node]) + 1);
-      queue.push(next);
-      step('enqueue', 'push', node, next);
-    }
-  }
-});
-
-return { graphTracer, tracer };
-})();
-
-// engine/src/tracers/binary-search.js
-const __vx_50 = (function () {
-const { cells, defineTracer, numberInput, numbers } = __vx_48;
-
-const tracer = defineTracer({
-  id: 'binary-search',
-  inputs: [numbers([2, 5, 8, 12, 16, 23, 38, 56], true), numberInput('target', 23)],
-  checks: { array: a => a.every((v, i) => !i || a[i - 1] <= v) },
-  hint: 'binary-search | array: 1–24 ascending integers [-999,999], [2,5,8,12,16,23,38,56] | target: integer [-999,999], 23',
-  structures: { array: 'array' },
-  counters: ['comparisons'],
-  lines: {
-    init: 'lo = 0, hi = length(array) - 1',
-    loop: 'while lo <= hi',
-    mid: '  mid = floor((lo + hi) / 2)',
-    compare: '  compare array[mid] with target',
-    'go-left': '  if greater then hi = mid - 1',
-    'go-right': '  if smaller then lo = mid + 1',
-    found: '  if equal then return mid',
-    'not-found': 'return -1'
-  }
-}, ({ array, target }, emit, count) => {
-  let lo = 0;
-  let hi = array.length - 1;
-  function step(anchor, event = 'info', mid) {
-    const vars = { lo, hi, target };
-    const ptr = lo <= hi ? { lo, hi } : {};
-    const hl = {};
-    if (mid !== undefined) {
-      vars.mid = mid;
-      vars.value = array[mid];
-      ptr.mid = mid;
-      hl[mid] = event;
-    }
-    if (lo > hi) array.forEach((_, i) => { hl[i] = 'dim'; });
-    emit(anchor, event, vars, { array: cells(array, ptr, hl, [], lo <= hi ? [lo, hi] : undefined) });
-  }
-
-  step('init');
-  while (lo <= hi) {
-    step('loop');
-    const mid = Math.floor((lo + hi) / 2);
-    step('mid', 'read', mid);
-    count.comparisons++;
-    step('compare', 'compare', mid);
-    if (array[mid] === target) {
-      step('found', 'found', mid);
-      return mid;
-    }
-    if (array[mid] > target) {
-      hi = mid - 1;
-      step('go-left');
-    } else {
-      lo = mid + 1;
-      step('go-right');
-    }
-  }
-  step('not-found', 'not-found');
-  return -1;
-});
-
-return { tracer };
-})();
-
-// engine/src/tracers/bubble-sort.js
-const __vx_51 = (function () {
-const { cells, defineTracer, indices, numbers } = __vx_48;
-
-const tracer = defineTracer({
-  id: 'bubble-sort',
-  inputs: [numbers([5, 2, 9, 1, 6])],
-  hint: 'bubble-sort | array: 2–16 integers [-999,999], [5,2,9,1,6]',
-  structures: { array: 'bars' },
-  counters: ['comparisons', 'swaps'],
-  lines: {
-    outer: 'for end = length(array) - 1 downto 1',
-    inner: '  for i = 0 to end - 1',
-    compare: '    if array[i] > array[i + 1]',
-    swap: '      swap array[i], array[i + 1]',
-    done: 'return array'
-  }
-}, ({ array }, emit, count) => {
-  const last = array.length - 1;
-  for (let end = last; end > 0; end--) {
-    const sorted = indices(end + 1, last);
-    emit('outer', 'info', { end }, { array: cells(array, { end }, {}, sorted) });
-    for (let i = 0; i < end; i++) {
-      const j = i + 1;
-      const vars = { end, i, j, left: array[i], right: array[j] };
-      function step(anchor, event) {
-        emit(anchor, event, vars, { array: cells(array, { i, j }, { [i]: event, [j]: event }, sorted) });
-      }
-      step('inner', 'read');
-      count.comparisons++;
-      step('compare', 'compare');
-      if (array[i] > array[j]) {
-        [array[i], array[j]] = [array[j], array[i]];
-        count.swaps++;
-        step('swap', 'swap');
-      }
-    }
-  }
-  emit('done', 'done', {}, { array: cells(array, {}, {}, indices(0, last)) });
-  return array;
-});
-
-return { tracer };
-})();
-
-// engine/src/tracers/dfs.js
-const __vx_52 = (function () {
-const { graphTracer } = __vx_49;
-
-const tracer = graphTracer('dfs', {
-  init: 'stack = [start]',
-  loop: 'while stack is not empty, node = top(stack)',
-  visit: '  on first arrival visit(node)',
-  pop: '  if all neighbors checked then pop() and continue',
-  neighbor: '  next = next unchecked neighbor of node',
-  push: '  if next is unvisited then push(next)',
-  done: 'return order'
-}, (stack, neighbors, step) => {
-  const cursor = new Map();
-  step('init', 'push', stack[0]);
-  while (stack.length) {
-    const node = stack.at(-1);
-    step('loop', 'info', node);
-    if (!cursor.has(node)) {
-      cursor.set(node, 0);
-      step('visit', 'visit', node);
-    }
-    const i = cursor.get(node);
-    if (i === neighbors.get(node).length) {
-      stack.pop();
-      step('pop', 'pop', node);
-      continue;
-    }
-    const next = neighbors.get(node)[i];
-    cursor.set(node, i + 1);
-    step('neighbor', 'read', node, next);
-    if (!cursor.has(next)) {
-      stack.push(next);
-      step('push', 'push', node, next);
-    }
-  }
-});
-
-return { tracer };
-})();
-
-// engine/src/tracers/fibonacci.js
-const __vx_53 = (function () {
-const { cells, defineTracer, numberInput, select } = __vx_48;
-
-const tracer = defineTracer({
-  id: 'fibonacci',
-  inputs: [numberInput('n', 6, 0, 12), select('method', ['recursive', 'memo', 'iterative'])],
-  hint: 'fibonacci | n: integer 0–12, 6 | method: recursive (default), memo or iterative',
-  structures: { calls: 'callstack', memo: 'map', values: 'array' },
-  counters: ['calls', 'additions'],
-  lines: {
-    'memo-hit': 'if memo contains k then return memo[k]',
-    base: 'if k < 2 then value = k',
-    recurse: 'else if recursive or memo then find fib(k - 1) and fib(k - 2)',
-    add: 'if k >= 2 then value = values[k - 1] + values[k - 2]',
-    'memo-store': 'if memoizing then memo[k] = value',
-    return: 'return value',
-    done: 'return fib(n), or values[n] after iterating k = 0 to n'
-  }
-}, ({ n, method }, emit, count) => {
-  const calls = [];
-  const memo = new Map();
-  const values = Array(n + 1).fill(null);
-  function step(anchor, event, k, extra = {}) {
-    const role = event === 'done' ? 'found' : event === 'call' ? 'active' : event === 'return' ? 'read' : event;
-    emit(anchor, event, { n, method, k, ...extra }, {
-      calls: { frames: calls },
-      memo: { entries: Array.from(memo), hl: anchor.startsWith('memo-') ? { [k]: role } : {} },
-      values: cells(values, { k }, { [k]: role })
-    });
-  }
-  function base(k) {
-    values[k] = k;
-    step('base', 'write', k, { value: k });
-  }
-  function add(k, previous, beforePrevious) {
-    values[k] = previous + beforePrevious;
-    count.additions++;
-    step('add', 'write', k, { previous, beforePrevious, value: values[k] });
-  }
-  function fib(k) {
-    count.calls++;
-    const frame = { fn: 'fib', vars: { k } };
-    calls.push(frame);
-    const key = String(k);
-    if (memo.has(key)) {
-      values[k] = memo.get(key);
-      step('memo-hit', 'read', k, { value: values[k] });
-    } else {
-      if (k < 2) base(k);
-      else {
-        step('recurse', 'call', k);
-        add(k, fib(k - 1), fib(k - 2));
-      }
-      if (method === 'memo') {
-        memo.set(key, values[k]);
-        step('memo-store', 'write', k, { value: values[k] });
-      }
-    }
-    frame.ret = values[k];
-    step('return', 'return', k, { value: frame.ret });
-    calls.pop();
-    return frame.ret;
-  }
-  if (method === 'iterative') {
-    for (let k = 0; k <= n; k++) {
-      if (k < 2) base(k);
-      else add(k, values[k - 1], values[k - 2]);
-    }
-  } else fib(n);
-  step('done', 'done', n, { value: values[n] });
-  return values[n];
-});
-
-return { tracer };
-})();
-
-// engine/src/tracers/linear-search.js
-const __vx_54 = (function () {
-const { cells, defineTracer, numberInput, numbers } = __vx_48;
-
-const tracer = defineTracer({
-  id: 'linear-search',
-  inputs: [numbers([7, 3, 9, 4, 12, 5], true), numberInput('target', 4)],
-  hint: 'linear-search | array: 1–24 integers [-999,999], [7,3,9,4,12,5] | target: integer [-999,999], 4',
-  structures: { array: 'array' },
-  counters: ['comparisons'],
-  lines: {
-    loop: 'for i = 0 to length(array) - 1',
-    compare: '  if array[i] == target',
-    found: '    return i',
-    'not-found': 'return -1'
-  }
-}, ({ array, target }, emit, count) => {
-  for (let i = 0; i < array.length; i++) {
-    const vars = { i, target, value: array[i] };
-    function step(anchor, event, role) {
-      emit(anchor, event, vars, { array: cells(array, { i }, { [i]: role }) });
-    }
-    step('loop', 'read', 'read');
-    count.comparisons++;
-    step('compare', 'compare', 'compare');
-    if (array[i] === target) {
-      step('found', 'found', 'found');
-      return i;
-    }
-  }
-  emit('not-found', 'not-found', { target }, { array: cells(array) });
-  return -1;
-});
-
-return { tracer };
-})();
-
-// engine/src/tracers/insertion-sort.js
-const __vx_55 = (function () {
-const { cells, defineTracer, indices, numbers } = __vx_48;
-
-const tracer = defineTracer({
-  id: 'insertion-sort',
-  inputs: [numbers([5, 2, 9, 1, 6])],
-  hint: 'insertion-sort | array: 2–16 integers [-999,999], [5,2,9,1,6]',
-  structures: { array: 'bars' },
-  counters: ['comparisons', 'writes'],
-  lines: {
-    outer: 'for i = 1 to length(array) - 1',
-    pick: '  key = array[i], j = i',
-    compare: '  while j > 0 and array[j - 1] > key',
-    shift: '    array[j] = array[j - 1], j = j - 1',
-    insert: '  array[j] = key',
-    done: 'return array'
-  }
-}, ({ array }, emit, count) => {
-  for (let i = 1; i < array.length; i++) {
-    const prefix = indices(0, i - 1);
-    emit('outer', 'info', { i }, { array: cells(array, { i }, { [i]: 'active' }, prefix) });
-    const key = array[i];
-    let j = i;
-    emit('pick', 'read', { i, key, j }, { array: cells(array, { i }, { [i]: 'read' }, prefix) });
-    while (j > 0) {
-      const value = array[j - 1];
-      count.comparisons++;
-      emit('compare', 'compare', { i, j, key, value }, {
-        array: cells(array, { j }, { [j - 1]: 'compare', [j]: 'active' })
-      });
-      if (value <= key) break;
-      array[j] = value;
-      count.writes++;
-      j--;
-      emit('shift', 'write', { i, j, key, value }, {
-        array: cells(array, { j }, { [j]: 'active', [j + 1]: 'write' })
-      });
-    }
-    array[j] = key;
-    count.writes++;
-    emit('insert', 'write', { i, j, key }, {
-      array: cells(array, { j }, { [j]: 'write' }, indices(0, i))
-    });
-  }
-  emit('done', 'done', {}, { array: cells(array, {}, {}, indices(0, array.length - 1)) });
-  return array;
-});
-
-return { tracer };
-})();
-
-// engine/src/tracers/merge-sort.js
-const __vx_56 = (function () {
-const { cells, defineTracer, indices, numbers } = __vx_48;
-
-const tracer = defineTracer({
-  id: 'merge-sort',
-  inputs: [numbers([6, 3, 8, 1, 7, 2])],
-  hint: 'merge-sort | array: 2–16 integers [-999,999], [6,3,8,1,7,2]',
-  structures: { array: 'bars', aux: 'array', calls: 'callstack' },
-  counters: ['comparisons', 'writes'],
-  lines: {
-    split: 'mergeSort(lo, hi): if lo >= hi return, else mid = floor((lo + hi) / 2)',
-    'recurse-left': '  mergeSort(lo, mid)',
-    'recurse-right': '  mergeSort(mid + 1, hi)',
-    merge: '  copy array[lo..hi] into aux, i = lo, j = mid + 1',
-    compare: '  for k = lo to hi choose the smaller remaining head (left on ties)',
-    write: '    array[k] = aux[head], advance head',
-    done: 'return array'
-  }
-}, ({ array }, emit, count) => {
-  const calls = [];
-  const aux = array.map(() => null);
-  function sort(lo, hi) {
-    const mid = Math.floor((lo + hi) / 2);
-    const vars = { lo, mid, hi };
-    calls.push({ fn: 'mergeSort', vars: { lo, hi } });
-    function step(anchor, event, extra = {}, hl = {}, auxHl = {}) {
-      emit(anchor, event, { ...vars, ...extra }, {
-        array: cells(array, {}, hl, [], [lo, hi]),
-        aux: cells(aux, {}, auxHl, [], [lo, hi]),
-        calls: { frames: calls }
-      });
-    }
-    step('split', 'call', {}, { [mid]: 'active' });
-    if (lo < hi) {
-      step('recurse-left', 'call', {}, { [lo]: 'active' });
-      sort(lo, mid);
-      step('recurse-right', 'call', {}, { [mid + 1]: 'active' });
-      sort(mid + 1, hi);
-      for (let k = lo; k <= hi; k++) aux[k] = array[k];
-      let i = lo;
-      let j = mid + 1;
-      step('merge', 'read', { i, j }, {}, { [i]: 'read', [j]: 'read' });
-      for (let k = lo; k <= hi; k++) {
-        if (i <= mid && j <= hi) {
-          count.comparisons++;
-          step('compare', 'compare', { i, j, k, left: aux[i], right: aux[j] },
-            { [k]: 'active' }, { [i]: 'compare', [j]: 'compare' });
-        }
-        const head = j > hi || (i <= mid && aux[i] <= aux[j]) ? i++ : j++;
-        array[k] = aux[head];
-        count.writes++;
-        step('write', 'write', { i, j, k, value: array[k] }, { [k]: 'write' }, { [head]: 'read' });
-      }
-    }
-    calls.pop();
-  }
-  sort(0, array.length - 1);
-  emit('done', 'done', {}, {
-    array: cells(array, {}, {}, indices(0, array.length - 1)),
-    aux: cells(aux), calls: { frames: calls }
-  });
-  return array;
-});
-
-return { tracer };
-})();
-
-// engine/src/tracers/quick-sort.js
-const __vx_57 = (function () {
-const { cells, defineTracer, indices, numbers, select } = __vx_48;
-
-const tracer = defineTracer({
-  id: 'quick-sort',
-  inputs: [numbers([6, 3, 8, 1, 7, 2]), select('pivot', ['last', 'first', 'middle'])],
-  hint: 'quick-sort | array: 2–16 integers [-999,999], [6,3,8,1,7,2] | pivot: last (default), first or middle',
-  structures: { array: 'bars', calls: 'callstack' },
-  counters: ['comparisons', 'swaps'],
-  lines: {
-    partition: 'quickSort(lo, hi): if lo >= hi return',
-    pivot: '  move chosen pivot to hi, i = lo',
-    compare: '  for j = lo to hi - 1 if array[j] < pivot',
-    swap: '    swap array[i], array[j] and advance i',
-    'place-pivot': '  swap array[i], array[hi]',
-    'recurse-left': '  quickSort(lo, i - 1)',
-    'recurse-right': '  quickSort(i + 1, hi)',
-    done: 'return array'
-  }
-}, ({ array, pivot }, emit, count) => {
-  const calls = [];
-  const sorted = [];
-  function swap(i, j) {
-    if (i === j) return;
-    [array[i], array[j]] = [array[j], array[i]];
-    count.swaps++;
-  }
-  function sort(lo, hi) {
-    const vars = { lo, hi };
-    calls.push({ fn: 'quickSort', vars: { lo, hi } });
-    function step(anchor, event, hl, ptr = {}) {
-      emit(anchor, event, vars, {
-        array: cells(array, ptr, hl, sorted, [lo, hi]), calls: { frames: calls }
-      });
-    }
-    if (lo === hi) sorted.push(lo);
-    step('partition', 'call', { [lo]: 'active' });
-    if (lo < hi) {
-      const p = pivot === 'last' ? hi : pivot === 'first' ? lo : Math.floor((lo + hi) / 2);
-      vars.pivot = array[p];
-      swap(p, hi);
-      let i = lo;
-      vars.i = i;
-      step('pivot', p === hi ? 'read' : 'swap', { [p]: 'swap', [hi]: 'pivot' }, { i });
-      for (let j = lo; j < hi; j++) {
-        vars.i = i;
-        vars.j = j;
-        vars.value = array[j];
-        count.comparisons++;
-        step('compare', 'compare', { [hi]: 'pivot', [j]: 'compare' }, { i, j });
-        if (array[j] < vars.pivot) {
-          if (i !== j) {
-            swap(i, j);
-            step('swap', 'swap', { [i]: 'swap', [j]: 'swap', [hi]: 'pivot' }, { i, j });
-          }
-          i++;
-        }
-      }
-      delete vars.j;
-      delete vars.value;
-      vars.i = i;
-      swap(i, hi);
-      sorted.push(i);
-      step('place-pivot', i === hi ? 'info' : 'swap', { [hi]: 'swap', [i]: 'pivot' }, { i });
-      if (lo < i) {
-        step('recurse-left', 'call', { [i]: 'sorted', [lo]: 'active' });
-        sort(lo, i - 1);
-      }
-      if (i < hi) {
-        step('recurse-right', 'call', { [i]: 'sorted', [hi]: 'active' });
-        sort(i + 1, hi);
-      }
-    }
-    calls.pop();
-  }
-  sort(0, array.length - 1);
-  emit('done', 'done', {}, {
-    array: cells(array, {}, {}, indices(0, array.length - 1)), calls: { frames: calls }
-  });
-  return array;
-});
-
-return { tracer };
-})();
-
-// engine/src/tracers/tree-traversal.js
-const __vx_58 = (function () {
-const { isId } = __vx_2;
-const { plain } = __vx_46;
-const { cells, defineTracer, select } = __vx_48;
-
-const tree = {
-  root: 'n8',
-  nodes: [
-    { id: 'n8', value: 8, left: 'n3', right: 'n10' },
-    { id: 'n3', value: 3, left: 'n1', right: 'n6' },
-    { id: 'n10', value: 10, right: 'n14' },
-    { id: 'n1', value: 1 }, { id: 'n6', value: 6 }, { id: 'n14', value: 14 }
-  ]
-};
-
-function validTree(tree) {
-  if (!plain(tree) || Object.keys(tree).some(k => k !== 'root' && k !== 'nodes') ||
-      !isId(tree.root) || !Array.isArray(tree.nodes) || !tree.nodes.length || tree.nodes.length > 15) return false;
-  const nodes = new Map();
-  for (const node of tree.nodes) {
-    if (!plain(node) || Object.keys(node).some(k => !['id', 'value', 'left', 'right'].includes(k)) ||
-        !isId(node.id) || nodes.has(node.id)) return false;
-    const v = node.value;
-    if (typeof v !== 'string' && (!Number.isInteger(v) || Math.abs(v) > 999)) return false;
-    nodes.set(node.id, node);
-  }
-  const pending = [tree.root];
-  while (pending.length) {
-    const id = pending.pop();
-    const node = nodes.get(id);
-    if (!node) return false; // Missing, repeated or cyclic child.
-    nodes.delete(id);
-    for (const key of ['left', 'right']) {
-      if (Object.hasOwn(node, key)) pending.push(node[key]);
-    }
-  }
-  return nodes.size === 0;
-}
-
-const tracer = defineTracer({
-  id: 'tree-traversal',
-  inputs: [
-    { id: 'tree', type: 'tree', value: tree },
-    select('order', ['inorder', 'preorder', 'postorder', 'level'])
-  ],
-  checks: { tree: validTree },
-  hint: 'tree-traversal | tree: binary tree of 1–15 nodes with distinct ids and string or integer [-999,999] values, ' +
-    JSON.stringify(tree) + ' | order: inorder (default), preorder, postorder or level',
-  structures: { tree: 'tree', calls: 'callstack', queue: 'queue', output: 'array' },
-  counters: ['visits'],
-  lines: {
-    visit: 'visit(node): append value before, between or after the two recursive calls',
-    'go-left': '  if left then traverse(left)',
-    'go-right': '  if right then traverse(right)',
-    return: '  return',
-    enqueue: 'level: enqueue root, then enqueue each visited node’s children left to right',
-    dequeue: '  while queue is not empty, visit(dequeue())',
-    done: 'return output'
-  }
-}, ({ tree, order }, emit, count) => {
-  const { root, nodes } = tree;
-  const byId = new Map(nodes.map(node => [node.id, node]));
-  const visited = new Set();
-  const output = [];
-  const calls = [];
-  const queue = [];
-
-  function step(anchor, event, node, child) {
-    const hl = Object.create(null);
-    for (const id of visited) hl[id] = 'visited';
-    for (const id of queue) hl[id] = 'frontier';
-    const vars = { order };
-    const ptr = {};
-    if (node !== undefined) {
-      vars.node = node;
-      ptr.node = node;
-      hl[node] = 'active';
-    }
-    if (child !== undefined) {
-      vars.child = child;
-      hl[child] = 'frontier';
-    }
-    emit(anchor, event, vars, {
-      tree: { nodes, root, ptr, hl },
-      calls: { frames: calls },
-      queue: { items: queue, hl: event === 'push' ? { [queue.length - 1]: 'frontier' } : {} },
-      output: cells(output, {}, event === 'visit' ? { [output.length - 1]: 'write' } : {})
-    });
-  }
-
-  function visit(id) {
-    visited.add(id);
-    output.push(byId.get(id).value);
-    count.visits++;
-    step('visit', 'visit', id);
-  }
-  function traverse(id) {
-    const { left, right } = byId.get(id);
-    calls.push({ fn: 'traverse', vars: { node: id } });
-    if (order === 'preorder') visit(id);
-    if (left) {
-      step('go-left', 'call', id, left);
-      traverse(left);
-    }
-    if (order === 'inorder') visit(id);
-    if (right) {
-      step('go-right', 'call', id, right);
-      traverse(right);
-    }
-    if (order === 'postorder') visit(id);
-    step('return', 'return', id);
-    calls.pop();
-  }
-
-  if (order === 'level') {
-    queue.push(root);
-    step('enqueue', 'push', root);
-    while (queue.length) {
-      const id = queue.shift();
-      step('dequeue', 'pop', id);
-      visit(id);
-      const { left, right } = byId.get(id);
-      for (const child of [left, right]) {
-        if (!child) continue;
-        queue.push(child);
-        step('enqueue', 'push', child);
-      }
-    }
-  } else traverse(root);
-  step('done', 'done');
-  return output;
-});
-
-return { tracer };
-})();
-
-// engine/src/tracers/stack-queue.js
-const __vx_59 = (function () {
-const { defineTracer } = __vx_48;
-const { caption } = __vx_47;
-
-const ops = ['push 3', 'push 7', 'pop', 'enqueue 4', 'enqueue 9', 'dequeue'];
-
-function validOp(op) {
-  return op === 'pop' || op === 'dequeue' ||
-    (/^(push|enqueue) -?\d+$/.test(op) && Math.abs(Number(op.split(' ')[1])) <= 999);
-}
-
-const tracer = defineTracer({
-  id: 'stack-queue',
-  inputs: [{ id: 'ops', type: 'list', itemType: 'string', minItems: 1, maxItems: 20, value: ops, label: caption({ key: 'input.ops' }) }],
-  checks: { ops: list => list.every(validOp) },
-  hint: 'stack-queue | ops: 1–20 of push N, pop, enqueue N, dequeue, integer N in [-999,999], ' + JSON.stringify(ops),
-  structures: { stack: 'stack', queue: 'queue' },
-  counters: ['pushes', 'pops'],
-  lines: {
-    push: 'push N: append N to stack',
-    pop: 'pop: remove last item of stack if present',
-    enqueue: 'enqueue N: append N to queue',
-    dequeue: 'dequeue: remove first item of queue if present',
-    underflow: 'if removal failed then report underflow and continue',
-    done: 'return stack, queue'
-  }
-}, ({ ops }, emit, count) => {
-  const stack = [];
-  const queue = [];
-  for (const [i, op] of ops.entries()) {
-    const [name, arg] = op.split(' ');
-    const items = name === 'push' || name === 'pop' ? stack : queue;
-    const vars = { i, op };
-    const state = { stack: { items: stack, hl: {} }, queue: { items: queue, hl: {} } };
-    const hl = items === stack ? state.stack.hl : state.queue.hl;
-    if (arg !== undefined) {
-      vars.value = Number(arg);
-      items.push(vars.value);
-      count.pushes++;
-      hl[items.length - 1] = 'write';
-      emit(name, 'push', vars, state);
-    } else if (items.length) {
-      vars.value = items === stack ? items.pop() : items.shift();
-      count.pops++;
-      if (items.length) hl[items === stack ? items.length - 1 : 0] = 'active';
-      emit(name, 'pop', vars, state);
-    } else {
-      emit('underflow', 'info', vars, state);
-    }
-  }
-  emit('done', 'done', { operations: ops.length }, {
-    stack: { items: stack, hl: {} }, queue: { items: queue, hl: {} }
-  });
-  return { stack, queue };
-});
-
-return { tracer };
-})();
-
-// engine/src/tracers/index.js
-const __vx_60 = (function () {
-const { tracer: linearSearch } = __vx_54;
-const { tracer: binarySearch } = __vx_50;
-const { tracer: bubbleSort } = __vx_51;
-const { tracer: insertionSort } = __vx_55;
-const { tracer: mergeSort } = __vx_56;
-const { tracer: quickSort } = __vx_57;
-const { tracer: bfs } = __vx_49;
-const { tracer: dfs } = __vx_52;
-const { tracer: treeTraversal } = __vx_58;
-const { tracer: stackQueue } = __vx_59;
-const { tracer: fibonacci } = __vx_53;
-
-const TRACERS = Object.create(null);
-for (const tracer of [
-  linearSearch, binarySearch, bubbleSort, insertionSort, mergeSort, quickSort,
-  bfs, dfs, treeTraversal, stackQueue, fibonacci
-]) TRACERS[tracer.id] = tracer;
-
-return { TRACERS };
-})();
-
 // engine/src/generated/registry.js
-const __vx_61 = (function () {
-const { view: binding0 } = __vx_26;
-const { schema: binding1 } = __vx_24;
-const { strings: binding2 } = __vx_27;
-const { view: binding3 } = __vx_35;
-const { schema: binding4 } = __vx_30;
-const { strings: binding5 } = __vx_31;
-const { view: binding6 } = __vx_37;
-const { schema: binding7 } = __vx_38;
-const { strings: binding8 } = __vx_39;
-const { view: binding9 } = __vx_23;
-const { schema: binding10 } = __vx_22;
-const { strings: binding11 } = __vx_40;
-const { view: binding12 } = __vx_43;
-const { schema: binding13 } = __vx_44;
-const { strings: binding14 } = __vx_45;
-const { tracer: binding15 } = __vx_49;
-const { tracer: binding16 } = __vx_50;
-const { tracer: binding17 } = __vx_51;
-const { tracer: binding18 } = __vx_52;
-const { tracer: binding19 } = __vx_53;
-const { tracer: binding20 } = __vx_48;
-const { tracer: binding21 } = __vx_60;
-const { tracer: binding22 } = __vx_55;
-const { tracer: binding23 } = __vx_54;
-const { tracer: binding24 } = __vx_56;
-const { tracer: binding25 } = __vx_57;
-const { tracer: binding26 } = __vx_59;
-const { tracer: binding27 } = __vx_47;
-const { tracer: binding28 } = __vx_58;
+const __vx_87 = (function () {
+const { view: binding0 } = __vx_35;
+const { schema: binding1 } = __vx_38;
+const { strings: binding2 } = __vx_39;
+const { view: binding3 } = __vx_43;
+const { schema: binding4 } = __vx_44;
+const { strings: binding5 } = __vx_45;
+const { view: binding6 } = __vx_47;
+const { schema: binding7 } = __vx_48;
+const { strings: binding8 } = __vx_49;
+const { view: binding9 } = __vx_61;
+const { schema: binding10 } = __vx_59;
+const { strings: binding11 } = __vx_62;
+const { view: binding12 } = __vx_70;
+const { schema: binding13 } = __vx_65;
+const { strings: binding14 } = __vx_66;
+const { view: binding15 } = __vx_72;
+const { schema: binding16 } = __vx_73;
+const { strings: binding17 } = __vx_74;
+const { view: binding18 } = __vx_58;
+const { schema: binding19 } = __vx_57;
+const { strings: binding20 } = __vx_75;
+const { view: binding21 } = __vx_79;
+const { schema: binding22 } = __vx_80;
+const { strings: binding23 } = __vx_81;
+const { view: binding24 } = __vx_84;
+const { schema: binding25 } = __vx_85;
+const { strings: binding26 } = __vx_86;
+const { tracer: binding27 } = __vx_25;
+const { tracer: binding28 } = __vx_20;
+const { tracer: binding29 } = __vx_21;
+const { tracer: binding30 } = __vx_26;
+const { tracer: binding31 } = __vx_29;
+const { tracer: binding32 } = __vx_18;
+const { tracer: binding33 } = __vx_30;
+const { tracer: binding34 } = __vx_22;
+const { tracer: binding35 } = __vx_19;
+const { tracer: binding36 } = __vx_23;
+const { tracer: binding37 } = __vx_24;
+const { tracer: binding38 } = __vx_28;
+const { tracer: binding39 } = __vx_12;
+const { tracer: binding40 } = __vx_27;
 const VIEWS = Object.create(null);
 const SCHEMAS = Object.create(null);
 const TRACERS = Object.create(null);
-VIEWS["data"] = { view: binding0, schema: binding1, strings: binding2 };
-SCHEMAS["data"] = binding1;
-VIEWS["graph"] = { view: binding3, schema: binding4, strings: binding5 };
-SCHEMAS["graph"] = binding4;
-VIEWS["notes"] = { view: binding6, schema: binding7, strings: binding8 };
-SCHEMAS["notes"] = binding7;
-VIEWS["sequence"] = { view: binding9, schema: binding10, strings: binding11 };
-SCHEMAS["sequence"] = binding10;
-VIEWS["timeline"] = { view: binding12, schema: binding13, strings: binding14 };
-SCHEMAS["timeline"] = binding13;
-TRACERS["bfs"] = binding15;
-TRACERS["binary-search"] = binding16;
-TRACERS["bubble-sort"] = binding17;
-TRACERS["dfs"] = binding18;
-TRACERS["fibonacci"] = binding19;
-TRACERS["frames"] = binding20;
-TRACERS["index"] = binding21;
-TRACERS["insertion-sort"] = binding22;
-TRACERS["linear-search"] = binding23;
-TRACERS["merge-sort"] = binding24;
-TRACERS["quick-sort"] = binding25;
-TRACERS["stack-queue"] = binding26;
-TRACERS["strings"] = binding27;
-TRACERS["tree-traversal"] = binding28;
+VIEWS["algorithm"] = { view: binding0, schema: binding1, strings: binding2 };
+SCHEMAS["algorithm"] = binding1;
+VIEWS["chart"] = { view: binding3, schema: binding4, strings: binding5 };
+SCHEMAS["chart"] = binding4;
+VIEWS["custom"] = { view: binding6, schema: binding7, strings: binding8 };
+SCHEMAS["custom"] = binding7;
+VIEWS["data"] = { view: binding9, schema: binding10, strings: binding11 };
+SCHEMAS["data"] = binding10;
+VIEWS["graph"] = { view: binding12, schema: binding13, strings: binding14 };
+SCHEMAS["graph"] = binding13;
+VIEWS["notes"] = { view: binding15, schema: binding16, strings: binding17 };
+SCHEMAS["notes"] = binding16;
+VIEWS["sequence"] = { view: binding18, schema: binding19, strings: binding20 };
+SCHEMAS["sequence"] = binding19;
+VIEWS["simulation"] = { view: binding21, schema: binding22, strings: binding23 };
+SCHEMAS["simulation"] = binding22;
+VIEWS["timeline"] = { view: binding24, schema: binding25, strings: binding26 };
+SCHEMAS["timeline"] = binding25;
+TRACERS["bfs"] = binding27;
+TRACERS["binary-search"] = binding28;
+TRACERS["bubble-sort"] = binding29;
+TRACERS["dfs"] = binding30;
+TRACERS["fibonacci"] = binding31;
+TRACERS["frames"] = binding32;
+TRACERS["index"] = binding33;
+TRACERS["insertion-sort"] = binding34;
+TRACERS["linear-search"] = binding35;
+TRACERS["merge-sort"] = binding36;
+TRACERS["quick-sort"] = binding37;
+TRACERS["stack-queue"] = binding38;
+TRACERS["strings"] = binding39;
+TRACERS["tree-traversal"] = binding40;
 return { VIEWS, SCHEMAS, TRACERS };
 })();
 
 // engine/src/shared/codes.js
-const __vx_62 = (function () {
+const __vx_88 = (function () {
 // The phase belongs to the rule. The input schema is chosen independently.
 const definitions = {
   E001: ["schema", "The supported vx version is 1",
@@ -10034,17 +12774,17 @@ return { CODES };
 })();
 
 // engine/src/shared/validate.js
-const __vx_63 = (function () {
-const C = __vx_1;
-const { CODES } = __vx_62;
-const { BLOCKS, SHAPES, describe, list, own, record, registered, typesOf } = __vx_12;
-const { detached, expandedPaths, expressions, ORIGIN, templateFields } = __vx_16;
-const { parseExpr, evalExpr, namesOf } = __vx_5;
-const { defaultsOf, overlay, coerceInput } = __vx_13;
-const { effectiveBasis } = __vx_15;
-const { classifyLink, dirOf } = __vx_4;
-const { parseRef } = __vx_3;
-const { getPath } = __vx_7;
+const __vx_89 = (function () {
+const C = __vx_3;
+const { CODES } = __vx_88;
+const { BLOCKS, SHAPES, describe, list, own, record, registered, typesOf } = __vx_31;
+const { detached, expandedPaths, expressions, ORIGIN, templateFields } = __vx_54;
+const { parseExpr, evalExpr, namesOf } = __vx_8;
+const { defaultsOf, overlay, coerceInput } = __vx_16;
+const { effectiveBasis } = __vx_36;
+const { classifyLink, dirOf } = __vx_6;
+const { parseRef } = __vx_5;
+const { getPath } = __vx_50;
 const { GRAMMAR_BY_LANG } = __vx_10;
 
 const MAX_FINDINGS = 100;
@@ -11259,10 +13999,10 @@ return { validate };
 })();
 
 // engine/src/core/sandbox.js
-const __vx_64 = (function () {
-const caps = __vx_1;
-const { isId } = __vx_2;
-const { messages: msg, eventTypes, plain, checkFrames, checkDisplayList, checkTree, visibleText } = __vx_46;
+const __vx_90 = (function () {
+const caps = __vx_3;
+const { isId } = __vx_4;
+const { messages: msg, eventTypes, plain, checkFrames, checkDisplayList, checkTree, visibleText } = __vx_17;
 
 const issued = new Set();
 let vxPolicy;
@@ -11836,7 +14576,7 @@ return { createSandboxPolicy, createSandbox };
 })();
 
 // engine/src/core/store.js
-const __vx_65 = (function () {
+const __vx_91 = (function () {
 /**
  * Actions supply shallow patches. Each flush observes one snapshot, even if
  * a listener dispatches another action during notification.
@@ -11891,7 +14631,7 @@ return { createStore };
 })();
 
 // engine/src/core/motion.js
-const __vx_66 = (function () {
+const __vx_92 = (function () {
 /**
  * @param {{now?: () => number, raf?: (fn: FrameRequestCallback) => number,
  *   caf?: (id: number) => void}} [clock]
@@ -11977,10 +14717,10 @@ return { createMotion };
 })();
 
 // engine/src/core/prefs.js
-const __vx_67 = (function () {
-const { langsOf } = __vx_4;
-const { getPath } = __vx_7;
-const { record } = __vx_12;
+const __vx_93 = (function () {
+const { langsOf } = __vx_6;
+const { getPath } = __vx_50;
+const { record } = __vx_31;
 
 const themes = ['auto', 'light', 'dark'];
 
@@ -12050,12 +14790,12 @@ return { themes, preferences, resolvePrefs, createPrefs };
 })();
 
 // engine/src/shared/tour.js
-const __vx_68 = (function () {
-const { MAX_GENERATED_STOPS, MAX_LEVEL, MIN_LEVEL } = __vx_1;
-const { startCursor, resolve, landing } = __vx_14;
-const { detached, viewInfo } = __vx_16;
-const { list, own, record } = __vx_12;
-const { renderTemplates } = __vx_5;
+const __vx_94 = (function () {
+const { MAX_GENERATED_STOPS, MAX_LEVEL, MIN_LEVEL } = __vx_3;
+const { startCursor, resolve, landing } = __vx_53;
+const { detached, viewInfo } = __vx_54;
+const { list, own, record } = __vx_31;
+const { renderTemplates } = __vx_8;
 
 function stop(stops, view, title, text, extra = {}) {
   if (!view?.id || !title || !text) return;
@@ -12149,82 +14889,14 @@ function generatedTour(doc) {
 return { generatedTour };
 })();
 
-// engine/src/core/playback.js
-const __vx_69 = (function () {
-const { parseRich, pickText } = __vx_4;
-
-const speeds = [0.5, 1, 1.5, 2, 4];
-
-function length(tokens) {
-  let count = 0;
-  for (const token of tokens) {
-    if (token.text) count += [...token.text].length;
-    if (token.children) count += length(token.children);
-    if (token.items) for (const row of token.items) count += length(row);
-  }
-  return count;
-}
-
-/** Position duration in milliseconds. Steps already contain evaluated text.
- * @param {object[]} steps @param {string} lang @param {number} [speed] @param {string} [kind] */
-function beatDuration(steps, lang, speed = 1, kind = 'flow') {
-  if (kind === 'algorithm') return 450 / speed;
-  const sync = steps.filter(step => !step.async);
-  const durations = (sync.length ? sync : steps).map(step => step.dur ?? 1);
-  const travel = kind === 'flow' ? Math.min(4, Math.max(0.5, ...durations)) : 1;
-  let count = 0;
-  for (const step of steps) {
-    for (const field of [step.label ?? step.title, step.text, kind === 'data' && step.op]) {
-      if (field) count += length(parseRich(pickText(field, lang).s));
-    }
-  }
-  return (900 * travel + Math.min(12000, Math.max(1200, 60 * count))) / speed;
-}
-
-/** One timer for the active player. Remaining time is measured at speed one,
- * independently of decorative animation and reduced motion.
- * @param {Function} advance */
-function createPlayback(advance) {
-  let timer, started, remaining, speed, key, pos;
-
-  function stop() {
-    clearTimeout(timer);
-    timer = undefined;
-  }
-
-  function sync(player, state) {
-    if (!state.playing || player?.key !== state.playing) return stop();
-    const now = performance.now();
-    if (timer !== undefined && key === player.key && pos === player.pos) {
-      if (speed === state.speed) return;
-      remaining = Math.max(0, remaining - (now - started) * speed);
-    } else {
-      key = player.key;
-      pos = player.pos;
-      remaining = pos < 0 || state.tour?.playInto ? 0 : player.ms(pos);
-    }
-    stop();
-    started = now;
-    speed = state.speed;
-    timer = setTimeout(() => {
-      timer = undefined;
-      advance(key);
-    }, remaining / speed);
-  }
-  return { sync, stop };
-}
-
-return { speeds, beatDuration, createPlayback };
-})();
-
 // engine/src/core/cursors.js
-const __vx_70 = (function () {
-const { landing, resolve, select, startCursor } = __vx_14;
-const { defaultsOf, overlay } = __vx_13;
-const { own } = __vx_12;
-const { viewInfo } = __vx_16;
-const { pickText } = __vx_4;
-const { beatDuration } = __vx_69;
+const __vx_95 = (function () {
+const { landing, resolve, select, startCursor } = __vx_53;
+const { defaultsOf, overlay } = __vx_16;
+const { own } = __vx_31;
+const { viewInfo } = __vx_54;
+const { pickText } = __vx_6;
+const { beatDuration } = __vx_7;
 
 const priority = ['error', 'retry', 'wait', 'warn', 'skip', 'info', 'ok'];
 
@@ -12420,15 +15092,15 @@ return { firstView, boundFlow, reflow, recompute, activate, cursorAt, inputCurso
 })();
 
 // engine/src/core/hash.js
-const __vx_71 = (function () {
-const { parseSel, formatSel } = __vx_2;
-const { coerceInput, defaultsOf, overlay } = __vx_13;
-const { parseExpr, evalExpr } = __vx_5;
-const { viewInfo } = __vx_16;
-const { own, record } = __vx_12;
-const { generatedTour } = __vx_68;
-const { preferences } = __vx_67;
-const { activate, cursorAt, firstView, inputCursors, playerFor } = __vx_70;
+const __vx_96 = (function () {
+const { parseSel, formatSel } = __vx_4;
+const { coerceInput, defaultsOf, overlay } = __vx_16;
+const { parseExpr, evalExpr } = __vx_8;
+const { viewInfo } = __vx_54;
+const { own, record } = __vx_31;
+const { generatedTour } = __vx_94;
+const { preferences } = __vx_93;
+const { activate, cursorAt, firstView, inputCursors, playerFor } = __vx_95;
 
 const maxInputs = 2000;
 
@@ -12592,10 +15264,10 @@ return { selectionFor, checkedValues, decodeHash, encodeHash, createHistory };
 })();
 
 // engine/src/shared/index.js
-const __vx_72 = (function () {
-const { detached, expandedPaths, viewInfo } = __vx_16;
-const { list, own, record } = __vx_12;
-const { MAX_VIEWS, MAX_FLOWS } = __vx_1;
+const __vx_97 = (function () {
+const { detached, expandedPaths, viewInfo } = __vx_54;
+const { list, own, record } = __vx_31;
+const { MAX_VIEWS, MAX_FLOWS } = __vx_3;
 
 function entries(value) {
   return record(value) ? Object.entries(value) : [];
@@ -12699,16 +15371,16 @@ return { usageIndex, dependencies, dependents };
 })();
 
 // engine/src/core/actions.js
-const __vx_73 = (function () {
-const { beatOfStep, expandScenario, pickScenario: pick, select: choose, startCursor } = __vx_14;
-const { defaultsOf, overlay } = __vx_13;
-const { generatedTour } = __vx_68;
-const { dependencies, dependents, usageIndex } = __vx_72;
-const { langsOf } = __vx_4;
-const { activate, beatItems, boundFlow, cursorAt, firstView, inputCursors, playerFor, recompute, reflow } = __vx_70;
-const { checkedValues, selectionFor } = __vx_71;
-const { speeds } = __vx_69;
-const { resolvePrefs, themes } = __vx_67;
+const __vx_98 = (function () {
+const { beatOfStep, expandScenario, pickScenario: pick, select: choose, startCursor } = __vx_53;
+const { defaultsOf, overlay } = __vx_16;
+const { generatedTour } = __vx_94;
+const { dependencies, dependents, usageIndex } = __vx_97;
+const { langsOf } = __vx_6;
+const { activate, beatItems, boundFlow, cursorAt, firstView, inputCursors, playerFor, recompute, reflow } = __vx_95;
+const { checkedValues, selectionFor } = __vx_96;
+const { speeds } = __vx_7;
+const { resolvePrefs, themes } = __vx_93;
 
 function put(state, cursor) {
   return { ...state, cursors: new Map(state.cursors).set(cursor.key, cursor) };
@@ -13246,17 +15918,17 @@ return { closeSplit, go, level, setLang, setTheme, pickScenario, followInputs, i
 })();
 
 // engine/src/version.js
-const __vx_74 = (function () {
+const __vx_99 = (function () {
 const VERSION = '0.1.0';
 
 return { VERSION };
 })();
 
 // engine/src/core/api.js
-const __vx_75 = (function () {
-const { VERSION } = __vx_74;
-const { cursorAt, playerFor } = __vx_70;
-const { focusOwner } = __vx_73;
+const __vx_100 = (function () {
+const { VERSION } = __vx_99;
+const { cursorAt, playerFor } = __vx_95;
+const { focusOwner } = __vx_98;
 
 function plain(value) {
   return JSON.parse(JSON.stringify(value));
@@ -13344,8 +16016,8 @@ return { snapshot, publicApi };
 })();
 
 // engine/src/core/i18n.js
-const __vx_76 = (function () {
-const { pickText } = __vx_4;
+const __vx_101 = (function () {
+const { pickText } = __vx_6;
 
 /**
  * @param {{strings: {ar: Record<string,string>, en: Record<string,string>},
@@ -13382,379 +16054,11 @@ function createI18n({ strings, getLang }) {
 return { createI18n };
 })();
 
-// engine/src/core/theme.js
-const __vx_77 = (function () {
-const tokens = ['bg', 'surface', 'surface-2', 'border', 'text', 'text-2', 'text-3', 'focus'];
-for (const hue of ['blue', 'purple', 'orange', 'green', 'red', 'cyan', 'gray', 'yellow', 'teal', 'pink']) {
-  tokens.push(hue + '-solid', hue + '-soft', hue + '-ink');
-}
-
-let cached;
-let cachedTheme;
-let prefersDark;
-
-/** @param {'light' | 'dark' | 'auto'} theme */
-function applyTheme(theme) {
-  const root = document.documentElement;
-  if (!['light', 'dark', 'auto'].includes(theme)) return;
-  if (root.dataset.theme === theme) return;
-  root.dataset.theme = theme;
-  cached = undefined;
-}
-
-/** @returns {Readonly<Record<string,string>>} Canvas colours keyed by token name without the leading dashes. */
-function colors() {
-  const root = document.documentElement;
-  let theme = root.dataset.theme;
-  if (theme === 'auto') {
-    prefersDark ??= matchMedia('(prefers-color-scheme: dark)');
-    theme = prefersDark.matches ? 'dark' : 'light';
-  }
-  if (cached && cachedTheme === theme) return cached;
-  const style = getComputedStyle(root);
-  const values = Object.create(null);
-  for (const name of tokens) values[name] = style.getPropertyValue('--' + name).trim();
-  cachedTheme = theme;
-  cached = Object.freeze(values);
-  return cached;
-}
-
-return { applyTheme, colors };
-})();
-
-// engine/src/ui/strings.js
-const __vx_78 = (function () {
-// viewer.md §7. Keep each pair together so changes to either language are visible.
-const ar = Object.create(null);
-const en = Object.create(null);
-
-function word(key, arabic, english) {
-  ar[key] = arabic;
-  en[key] = english;
-}
-
-// Levels and tabs
-word('level.1', 'الصورة الكبيرة', 'Big picture');
-word('level.2', 'المكوّنات', 'Components');
-word('level.3', 'المسار', 'Flow');
-word('level.4', 'الداخل', 'Internals');
-word('level.5', 'متقدّم', 'Advanced');
-word('tab.step', 'الآن', 'Now');
-word('tab.item', 'العنصر', 'Item');
-word('tab.doc', 'نظرة عامة', 'Overview');
-
-// TopBar, ViewBar and stage tools
-word('top.search', 'بحث', 'Search');
-word('top.tour', 'جولة مع شرح', 'Guided tour');
-word('top.lang', 'English', 'العربية');
-word('top.more', 'خيارات أكثر', 'More options');
-word('top.theme', 'المظهر', 'Theme');
-word('theme.auto', 'تلقائي', 'Auto');
-word('theme.light', 'فاتح', 'Light');
-word('theme.dark', 'داكن', 'Dark');
-word('top.fullscreen', 'ملء الشاشة', 'Full screen');
-word('top.help', 'مساعدة', 'Help');
-word('top.export', 'تصدير', 'Export');
-word('top.inspector', 'اللوحة الجانبية', 'Side panel');
-word('viewbar.all.code', 'كل شي هنا مؤكَّد من الكود', 'Everything here is verified in the code');
-word('viewbar.all', 'كل شي هنا: {basis}', 'Everything here: {basis}');
-word('viewbar.except', 'ما عدا المعلَّم: {n}', 'except the marked: {n}');
-word('tool.fit', 'ملاءمة', 'Fit');
-word('tool.zoomin', 'تكبير', 'Zoom in');
-word('tool.zoomout', 'تصغير', 'Zoom out');
-word('legend', 'مفتاح الرموز', 'Legend');
-word('focus.chip', 'التركيز: {owner}', 'Focus: {owner}');
-word('focus.tour', 'الجولة', 'the tour');
-word('focus.selection', 'العنصر المحدَّد', 'the selection');
-word('focus.step', 'الخطوة {n}', 'step {n}');
-word('focus.filter', 'الفلتر', 'the filter');
-word('focus.clear', 'إلغاء التركيز', 'Clear focus');
-
-// Status words
-word('status.verified', 'مؤكَّد', 'Verified');
-word('status.inferred', 'استنتاج', 'Inferred');
-word('status.illustrative', 'مثال توضيحي', 'Illustrative');
-word('status.conceptual', 'فكرة عامة', 'Conceptual');
-word('status.proposed', 'مقترح', 'Proposed');
-word('status.hypothetical', 'ماذا لو', 'What-if');
-word('status.measured', 'قياس فعلي', 'Measured');
-word('status.assumed', 'افتراض ما تحققنا منه', 'Assumed, not checked');
-word('status.unknown', 'غير معروف', 'Unknown');
-word('status.missing', 'ناقص', 'Missing');
-word('status.checked', 'فحصه المولِّد', 'Renderer-checked');
-
-// Basis words
-word('basis.illustrative', 'مثال توضيحي', 'Illustrative');
-word('basis.code-derived', 'من الكود', 'From the code');
-word('basis.runtime', 'تشغيل فعلي', 'Live run');
-word('basis.recorded', 'تشغيل مسجَّل', 'Recorded run');
-word('basis.hypothetical', 'ماذا لو', 'What-if');
-word('basis.conceptual', 'فكرة عامة', 'Conceptual');
-word('basis.proposed', 'مقترح', 'Proposed');
-
-// Outcomes
-word('outcome.ok', 'تم', 'OK');
-word('outcome.error', 'خطأ', 'Error');
-word('outcome.warn', 'تنبيه', 'Warning');
-word('outcome.wait', 'انتظار', 'Waiting');
-word('outcome.retry', 'إعادة محاولة', 'Retry');
-word('outcome.skip', 'تخطّي', 'Skipped');
-word('outcome.info', 'معلومة', 'Info');
-word('scenario.success', 'نجاح', 'Success');
-word('scenario.failure', 'فشل', 'Failure');
-word('scenario.partial', 'نجاح جزئي', 'Partial');
-word('scenario.neutral', 'محايد', 'Neutral');
-
-// Playback bar
-word('play.restart', 'إعادة من البداية', 'Restart');
-word('play.prev', 'السابق', 'Previous');
-word('play.play', 'تشغيل', 'Play');
-word('play.pause', 'إيقاف مؤقت', 'Pause');
-word('play.next', 'التالي', 'Next');
-word('play.replay', 'إعادة التشغيل', 'Replay');
-word('play.speed', 'السرعة', 'Speed');
-word('play.predict', 'خمّن قبل', 'Predict first');
-word('play.steps', 'قائمة الخطوات', 'Steps list');
-word('play.options', 'خيارات التشغيل', 'Playback options');
-word('sim.step', 'خطوة واحدة', 'Single step');
-word('sim.reset', 'إعادة ضبط', 'Reset');
-word('sim.slow', 'أبطأ من الوقت الحقيقي', 'Slower than real time');
-word('sim.diverged', 'توقّف النموذج: قيمة غير منتهية', 'Model stopped: a value is not finite');
-word('sim.assumptions', 'الافتراضات', 'Assumptions');
-
-// Caption strip
-word('counter.step', 'الخطوة {i} من {n}', 'Step {i} of {n}');
-word('counter.stage', 'المرحلة {i} من {n}', 'Stage {i} of {n}');
-word('counter.moment', 'اللحظة {i} من {n}', 'Moment {i} of {n}');
-word('caption.invite', 'اضغط تشغيل وتابع: {title}', 'Press play and follow: {title}');
-word('caption.more', 'المزيد', 'More');
-word('caption.less', 'أقل', 'Less');
-word('caption.paused', 'متوقف · Space يكمل', 'Paused · Space resumes');
-word('caption.fork', 'المسار يتغيّر بعد الخطوة {k}', 'The path changes after step {k}');
-word('caption.fork.start', 'المسار يختلف من أول خطوة', 'The path differs from the first step');
-word('caption.outside', 'خارج هذا العرض', 'Outside this view');
-word('caption.attempt', 'المحاولة {n}', 'Attempt {n}');
-word('stepslist.off', 'ما تنفّذ مع هذي المدخلات', 'Not run with these inputs');
-word('caption.end', 'انتهى المسار: {outcome}', 'Path finished: {outcome}');
-word('recap.failure', 'جرّب مسار الفشل', 'Try the failure path');
-word('recap.inputs', 'غيّر المدخلات', 'Change the inputs');
-word('recap.again', 'أعد', 'Replay');
-word('template.failed', 'تعذّر حساب القيمة', 'Value could not be computed');
-
-// Scenario strip and inputs
-word('why.auto', 'السيناريو: {title}، لأن {because}', 'Scenario: {title}, because {because}');
-word('why.auto.plain', 'السيناريو: {title}', 'Scenario: {title}');
-word('why.manual', 'اختيارك أنت. بهذي المدخلات القواعد تختار: {title}', 'Picked by hand. With these inputs the rules choose: {title}');
-word('why.follow', 'اتبع المدخلات', 'Follow inputs');
-word('why.fixed', 'سيناريو ثابت في هذا العرض', 'Fixed scenario in this view');
-word('strip.failure', 'انتقل لنقطة الفشل', 'Jump to failure');
-word('strip.compare', 'قارن مع…', 'Compare with…');
-word('strip.diverge', 'هنا يفترق المساران', 'Paths diverge here');
-word('strip.close', 'إغلاق المقارنة', 'Close comparison');
-word('inputs.open', 'غيّر المدخلات ({n})', 'Change inputs ({n})');
-word('inputs.apply', 'طبّق', 'Apply');
-word('inputs.random', 'عشوائي', 'Random');
-word('inputs.reset', 'إعادة ضبط', 'Reset');
-word('inputs.resetone', 'رجّع الافتراضي', 'Back to default');
-word('input.invalid', 'قيمة غير صالحة', 'Invalid value');
-word('input.down', 'متوقف', 'Down');
-word('failure.point', 'نقطة الفشل', 'Failure point');
-word('failure.suspected', 'نقطة فشل محتملة', 'Suspected failure point');
-
-// Inspector
-word('item.empty', 'اختر أي مكوّن', 'Pick any component');
-word('item.details', 'تفاصيل', 'Details');
-word('item.open', 'افتح من الداخل', 'Open inside');
-word('item.what', 'وش هو', 'What it is');
-word('item.does', 'وش يسوّي', 'What it does');
-word('item.why', 'ليش موجود', 'Why it exists');
-word('item.receives', 'يستقبل', 'Receives');
-word('item.produces', 'ينتج', 'Produces');
-word('item.depends', 'يعتمد على', 'Depends on');
-word('item.usedby', 'يستخدمه', 'Used by');
-word('item.alldeps', 'كل اللي يعتمد عليه', 'Everything this depends on');
-word('item.allusers', 'كل اللي يعتمد على هذا', 'Everything that depends on this');
-word('item.reach', 'وصول بنيوي، استنتاج', 'Structural reachability, inferred');
-word('item.state', 'حالته الآن', 'State now');
-word('item.controls', 'مفاتيح التجربة', 'What-if controls');
-word('item.elsewhere', 'يظهر أيضاً في', 'Also appears in');
-word('item.absent', 'مو ظاهر هنا · موجود في: {views}', 'Not shown here · found in: {views}');
-word('item.internals', 'الداخل', 'Internals');
-word('item.advanced', 'متقدّم', 'Advanced');
-word('item.code', 'وين في الكود', 'Where in the code');
-word('item.more', '+{n} أخرى', '+{n} more');
-word('item.members', '{n} عناصر', '{n} items');
-word('data.base', 'مقارنة مع الخطوة {n}: {label}', 'Compared with step {n}: {label}');
-word('data.changes', 'إظهار التغييرات', 'Show changes');
-word('data.plain', 'بدون تعليم', 'Plain');
-word('data.types', 'الأنواع', 'Types');
-word('data.showmore', 'عرض المزيد', 'Show more');
-word('mark.added', 'مضاف', 'Added');
-word('mark.removed', 'محذوف', 'Removed');
-word('mark.modified', 'معدَّل', 'Modified');
-word('mark.transformed', 'محوَّل', 'Transformed');
-word('mark.rejected', 'مرفوض', 'Rejected');
-word('mark.masked', 'محجوب', 'Masked');
-word('code.copy', 'نسخ المسار', 'Copy path');
-word('code.copied', 'تم النسخ', 'Copied');
-word('code.expand', 'عرض كل الأسطر', 'Show all lines');
-word('origin.disk.commit', 'مقروء من الملف عند commit {sha}', 'Read from disk at commit {sha}');
-word('origin.disk', 'مقروء من الملف', 'Read from disk');
-word('origin.inline', 'مقطع كتبه المؤلف', 'Inline snippet written by the author');
-word('origin.snapshot', 'نسخة مضمَّنة، ما أُعيدت قراءتها', 'Embedded snapshot, not re-read');
-word('origin.cite', 'مرجع خارجي', 'Citation');
-word('origin.reference', 'تطبيق مرجعي', 'Reference implementation');
-word('origin.missing', 'الملف غير موجود', 'File not found');
-word('origin.approx', 'تلوين تقريبي', 'Approximate colouring');
-
-// Overview tab and start card
-word('start.title', 'ابدأ من هنا', 'Start here');
-word('frame.what', 'وش هو', 'What it is');
-word('frame.does', 'وش يسوّي', 'What it does');
-word('frame.solves', 'وش يحل', 'What it solves');
-word('frame.why', 'ليش يهم', 'Why it matters');
-word('frame.fits', 'وين مكانه', 'Where it fits');
-word('analogy.limits', 'وين يوقف التشبيه', 'Where the analogy stops');
-word('start.play', 'شغّل: {title}', 'Play: {title}');
-word('start.tour', 'جولة مع شرح ({n})', 'Guided tour ({n})');
-word('start.pick', 'اختر أي مكوّن', 'Pick any component');
-word('doc.objectives', 'الأهداف', 'Objectives');
-word('doc.caveats', 'تنبيهات', 'Caveats');
-word('doc.evidence', 'ملخّص الأدلة', 'Evidence summary');
-word('doc.glossary', 'المصطلحات', 'Glossary');
-word('doc.embedded', 'المحتوى المضمَّن', 'Embedded content');
-word('doc.facts', 'عن المستند', 'About this document');
-word('compare.criteria', 'المعايير', 'Criteria');
-word('compare.verdict', 'الخلاصة', 'Verdict');
-word('compare.when', 'اختر هذا إذا', 'Choose this when');
-word('compare.best', 'الأفضل', 'Best');
-word('compare.only', 'هنا فقط', 'Only here');
-word('changes.summary', 'الملخّص', 'Summary');
-word('changes.impact', 'الأثر', 'Impact');
-word('changes.verify', 'التحقق', 'Verify');
-
-// Guided mode, predictions and blocks
-word('tour.next', 'التالي', 'Next');
-word('tour.prev', 'السابق', 'Previous');
-word('tour.exit', 'خروج', 'Exit');
-word('tour.reveal', 'اكشف الجواب', 'Reveal the answer');
-word('tour.resume', 'كمّل من الوقفة {n}', 'Continue from stop {n}');
-word('tour.start', 'من البداية', 'From the start');
-word('tour.recap', 'وش تعلّمنا', 'What we covered');
-word('tour.can', 'أقدر أشرح {objective}', 'I can explain {objective}');
-word('tour.deeper', 'تعمّق أكثر', 'Go deeper');
-word('quiz.right', 'صح', 'Correct');
-word('quiz.wrong', 'مو صحيح', 'Not correct');
-word('steps.clear', 'مسح العلامات', 'Clear ticks');
-word('hyp.confirmed', 'مؤكَّدة', 'Confirmed');
-word('hyp.suspected', 'محتملة', 'Suspected');
-word('hyp.ruled-out', 'مستبعدة', 'Ruled out');
-word('hyp.untested', 'ما اختُبرت', 'Untested');
-word('hyp.for', 'يدعمها', 'For');
-word('hyp.against', 'ينفيها', 'Against');
-word('log.illustrative', 'مثال توضيحي، مو سجل حقيقي', 'Illustrative example, not a real log');
-word('trace.ours', 'كودنا', 'Our code');
-word('figure.open', 'افتح', 'Open');
-word('diff.before', 'قبل', 'Before');
-word('diff.after', 'بعد', 'After');
-word('formula.failed', 'تعذّر عرض المعادلة', 'The formula could not be drawn');
-word('tone.info', 'معلومة', 'Note');
-word('tone.tip', 'نصيحة', 'Tip');
-word('tone.warn', 'تنبيه', 'Warning');
-word('tone.danger', 'خطر', 'Danger');
-word('tone.analogy', 'تشبيه', 'Analogy');
-word('tone.model', 'الصورة الذهنية', 'Mental model');
-word('tone.question', 'سؤال', 'Question');
-word('tone.conflict', 'تعارض', 'Conflict');
-
-// Views
-word('timeline.illustrative', 'توضيحي', 'Illustrative');
-word('event.compare', 'مقارنة', 'Compare');
-word('event.swap', 'تبديل', 'Swap');
-word('event.write', 'كتابة', 'Write');
-word('event.read', 'قراءة', 'Read');
-word('event.visit', 'زيارة', 'Visit');
-word('event.push', 'إضافة', 'Push');
-word('event.pop', 'سحب', 'Pop');
-word('event.call', 'استدعاء', 'Call');
-word('event.return', 'رجوع', 'Return');
-word('event.found', 'وُجد', 'Found');
-word('event.not-found', 'ما وُجد', 'Not found');
-word('event.done', 'انتهى', 'Done');
-word('event.info', 'ملاحظة', 'Note');
-word('changes.side', 'جنباً إلى جنب', 'Side by side');
-word('changes.overlay', 'فوق بعض', 'Overlay');
-word('changes.files', 'الملفات', 'Files');
-word('changes.both', 'الاثنين', 'Both');
-word('changes.scope', '{m} من {n} ملفات متغيّرة معروضة', '{m} of {n} changed files shown');
-word('changes.withheld', 'محجوب: ملف حسّاس', 'Withheld: sensitive file');
-word('changes.untracked', 'غير متتبَّع', 'Untracked');
-word('changes.binary', 'ملف ثنائي', 'Binary file');
-word('changes.truncated', 'مقتطع', 'Truncated');
-
-// Search, help and export
-word('search.placeholder', 'ابحث عن مكوّن، عرض أو مصطلح', 'Search components, views or terms');
-word('empty.search', 'ما فيه نتائج', 'No results');
-word('help.title', 'اختصارات لوحة المفاتيح', 'Keyboard shortcuts');
-word('help.keys', 'اختصارات بمفتاح واحد', 'Single-key shortcuts');
-word('help.close', 'إغلاق', 'Close');
-word('help.prevView', 'العرض السابق', 'Previous view');
-word('help.nextView', 'العرض التالي', 'Next view');
-word('help.status', 'حالة الدليل', 'Evidence status');
-word('help.basis', 'أساس الشرح', 'Basis');
-word('help.edges', 'أنواع الروابط', 'Edge styles');
-word('help.temporary', 'رابط مؤقت', 'Temporary connector');
-word('help.playback', 'شغّل المسار أو تنقّل خطوة بخطوة. الخطوات المتوازية تتحرك معاً. اختيار عنصر أو تغيير المدخلات يوقف التشغيل مؤقتاً.',
-  'Play the path or move one position at a time. Parallel steps advance together. Selecting an item or changing a flow input pauses playback.');
-word('doc.bytes', '{n} بايت', '{n} bytes');
-word('doc.files', 'ملفات الكود: {n}', 'Code files: {n}');
-word('export.png', 'تنزيل PNG', 'Download PNG');
-word('export.svg', 'تنزيل SVG', 'Download SVG');
-word('export.link', 'نسخ الرابط', 'Copy link');
-word('export.doc', 'تنزيل المستند (.vx.json)', 'Download document (.vx.json)');
-
-// Empty and error states
-word('empty.view', 'ما فيه شي يُعرض هنا', 'Nothing to show here');
-word('error.document', 'المستند فيه أخطاء وما يمكن عرضه', 'The document has errors and cannot be shown');
-word('error.view', 'تعذّر عرض هذا العرض', 'This view could not be shown');
-word('error.worker', 'تعذّر تشغيل الكود المخصّص لهذا العرض', 'The custom code of this view could not start');
-word('error.budget', 'الكود المخصّص تجاوز الحد المسموح وتوقّف', 'The custom code exceeded its limit and was stopped');
-
-// Type changes, accessible names and Unicode tooltips without a §7 wording entry.
-word('data.transition', 'من {from} إلى {to}', '{from} to {to}');
-word('data.expand', 'توسيع', 'Expand');
-word('data.collapse', 'طيّ', 'Collapse');
-word('unicode.ad', 'واصلة اختيارية', 'Soft hyphen');
-word('unicode.200b', 'مسافة بعرض صفري', 'Zero width space');
-word('unicode.200c', 'مانع وصل بعرض صفري', 'Zero width non-joiner');
-word('unicode.200d', 'واصل بعرض صفري', 'Zero width joiner');
-word('unicode.200e', 'علامة من اليسار إلى اليمين', 'Left-to-right mark');
-word('unicode.200f', 'علامة من اليمين إلى اليسار', 'Right-to-left mark');
-word('unicode.202a', 'تضمين من اليسار إلى اليمين', 'Left-to-right embedding');
-word('unicode.202b', 'تضمين من اليمين إلى اليسار', 'Right-to-left embedding');
-word('unicode.202c', 'إنهاء تنسيق الاتجاه', 'Pop directional formatting');
-word('unicode.202d', 'فرض الاتجاه من اليسار إلى اليمين', 'Left-to-right override');
-word('unicode.202e', 'فرض الاتجاه من اليمين إلى اليسار', 'Right-to-left override');
-word('unicode.2060', 'واصل كلمات', 'Word joiner');
-word('unicode.2066', 'عزل من اليسار إلى اليمين', 'Left-to-right isolate');
-word('unicode.2067', 'عزل من اليمين إلى اليسار', 'Right-to-left isolate');
-word('unicode.2068', 'عزل باتجاه أول حرف قوي', 'First strong isolate');
-word('unicode.2069', 'إنهاء عزل الاتجاه', 'Pop directional isolate');
-word('unicode.feff', 'مسافة غير فاصلة بعرض صفري', 'Zero width no-break space');
-word('unicode.tag', 'محرف وسم يونيكود', 'Unicode tag character');
-word('unicode.language', 'وسم اللغة', 'Language tag');
-word('unicode.cancel', 'إلغاء الوسم', 'Cancel tag');
-
-const strings = { ar, en };
-
-return { strings };
-})();
-
 // engine/src/ui/topbar.js
-const __vx_79 = (function () {
+const __vx_102 = (function () {
 const { h, icon } = __vx_0;
-const { renderLabel } = __vx_6;
-const { langsOf } = __vx_4;
+const { renderLabel } = __vx_9;
+const { langsOf } = __vx_6;
 
 /** @param {string} action @param {string} name @param {Function} onclick @param {object} [props] */
 function button(action, name, onclick, props = {}, ...children) {
@@ -13800,13 +16104,13 @@ return { button, topbar };
 })();
 
 // engine/src/ui/viewbar.js
-const __vx_80 = (function () {
+const __vx_103 = (function () {
 const { h } = __vx_0;
-const { renderLabel } = __vx_6;
-const { cursorAt } = __vx_70;
-const { effectiveBasis, defaultStatus } = __vx_15;
-const { basisBadge } = __vx_21;
-const { button } = __vx_79;
+const { renderLabel } = __vx_9;
+const { cursorAt } = __vx_95;
+const { effectiveBasis, defaultStatus } = __vx_36;
+const { basisBadge } = __vx_40;
+const { button } = __vx_102;
 
 /** @param {object} state @param {object} ui */
 function viewbar(state, { ctx, actions }) {
@@ -13844,42 +16148,14 @@ function viewbar(state, { ctx, actions }) {
 return { viewbar };
 })();
 
-// engine/src/ui/errors.js
-const __vx_81 = (function () {
-const { h } = __vx_0;
-const { plainText } = __vx_6;
-const { strings } = __vx_78;
-
-/** @param {HTMLElement} root @param {object[]} findings */
-function documentError(root, findings) {
-  const lang = document.documentElement.lang === 'en' ? 'en' : 'ar';
-  const list = h('ol');
-  for (const finding of findings) {
-    list.append(h('li', null, h('code', { dir: 'ltr' }, finding.code + ' ' + plainText(finding.path || '$')),
-      h('p', { dir: 'auto' }, plainText(finding.message))));
-  }
-  root.replaceChildren(h('main', { class: 'vx-error', role: 'alert', dataset: { vxError: 'document' } },
-    h('h1', null, strings[lang]['error.document']), list));
-}
-
-/** @param {string} id @param {Error} error @param {Function} t */
-function viewError(id, error, t) {
-  return h('section', { class: 'vx-error', role: 'alert', dataset: { vxError: 'view' } },
-    h('h2', null, t('error.view')), h('code', { dir: 'ltr' }, id),
-    h('p', { dir: 'auto' }, plainText(String(error.message ?? error))));
-}
-
-return { documentError, viewError };
-})();
-
 // engine/src/ui/stage.js
-const __vx_82 = (function () {
+const __vx_104 = (function () {
 const { h } = __vx_0;
-const { colors } = __vx_77;
-const { renderRich } = __vx_6;
-const { cursorAt, cursorHandle, playerFor } = __vx_70;
-const { focusOwner } = __vx_73;
-const { viewError } = __vx_81;
+const { colors } = __vx_76;
+const { renderRich } = __vx_9;
+const { cursorAt, cursorHandle, playerFor } = __vx_95;
+const { focusOwner } = __vx_98;
+const { viewError } = __vx_14;
 
 function checkDom(el, view) {
   const findings = new Map();
@@ -14017,12 +16293,12 @@ return { createStage };
 })();
 
 // engine/src/ui/legend.js
-const __vx_83 = (function () {
+const __vx_105 = (function () {
 const { h, icon } = __vx_0;
-const { focusOwner } = __vx_73;
-const { cursorAt, inputCursors } = __vx_70;
-const { defaultStatus, effectiveBasis } = __vx_15;
-const { button } = __vx_79;
+const { focusOwner } = __vx_98;
+const { cursorAt, inputCursors } = __vx_95;
+const { defaultStatus, effectiveBasis } = __vx_36;
+const { button } = __vx_102;
 
 /** @param {object} state @param {object} ui */
 function legend(state, { ctx, actions, legendOpen, stage }) {
@@ -14086,16 +16362,16 @@ return { legend };
 })();
 
 // engine/src/ui/caption.js
-const __vx_84 = (function () {
+const __vx_106 = (function () {
 const { h, icon } = __vx_0;
-const { dataText, renderLabel, renderRich, sentence } = __vx_6;
-const { beatItems } = __vx_70;
-const { expandScenario } = __vx_14;
-const { overlay } = __vx_13;
-const { effectiveBasis, defaultStatus } = __vx_15;
-const { viewInfo } = __vx_16;
-const { statusBadge, outcomeBadge } = __vx_21;
-const { button } = __vx_79;
+const { dataText, renderLabel, renderRich, sentence } = __vx_9;
+const { beatItems } = __vx_95;
+const { expandScenario } = __vx_53;
+const { overlay } = __vx_16;
+const { effectiveBasis, defaultStatus } = __vx_36;
+const { viewInfo } = __vx_54;
+const { statusBadge, outcomeBadge } = __vx_40;
+const { button } = __vx_102;
 
 function endpoint(id, state, { ctx, actions }) {
   const entity = state.doc.entities?.[id];
@@ -14257,12 +16533,12 @@ return { caption };
 })();
 
 // engine/src/ui/inputs.js
-const __vx_85 = (function () {
+const __vx_107 = (function () {
 const { h, on } = __vx_0;
-const { dataText, plainText, renderLabel, renderRich } = __vx_6;
-const { coerceInput, overlay } = __vx_13;
-const { evalExpr, parseExpr } = __vx_5;
-const { DEFAULT_NUMBER_STEP, DEFAULT_RANGE_STEPS, DEFAULT_TEXT_LENGTH } = __vx_1;
+const { dataText, plainText, renderLabel, renderRich } = __vx_9;
+const { coerceInput, overlay } = __vx_16;
+const { evalExpr, parseExpr } = __vx_8;
+const { DEFAULT_NUMBER_STEP, DEFAULT_RANGE_STEPS, DEFAULT_TEXT_LENGTH } = __vx_3;
 
 /** @typedef {import('./blocks.js').ComponentContext} ComponentContext */
 /** @typedef {{ok:boolean,value:unknown,error:string|null}} Result */
@@ -14402,17 +16678,17 @@ return { renderInput, renderInputs };
 })();
 
 // engine/src/ui/scenario-strip.js
-const __vx_86 = (function () {
+const __vx_108 = (function () {
 const { h, icon } = __vx_0;
-const { dataText, renderLabel, renderRich, sentence, plainText } = __vx_6;
-const { inputCursors } = __vx_70;
-const { checkedValues } = __vx_71;
-const { defaultsOf } = __vx_13;
-const { beatOfStep, expandScenario } = __vx_14;
-const { effectiveBasis } = __vx_15;
-const { basisBadge, outcomeBadge } = __vx_21;
-const { renderInputs } = __vx_85;
-const { button } = __vx_79;
+const { dataText, renderLabel, renderRich, sentence, plainText } = __vx_9;
+const { inputCursors } = __vx_95;
+const { checkedValues } = __vx_96;
+const { defaultsOf } = __vx_16;
+const { beatOfStep, expandScenario } = __vx_53;
+const { effectiveBasis } = __vx_36;
+const { basisBadge, outcomeBadge } = __vx_40;
+const { renderInputs } = __vx_107;
+const { button } = __vx_102;
 
 function why(cursor, { ctx, actions }) {
   const match = cursor.resolution.pick;
@@ -14553,15 +16829,15 @@ return { scenarioStrip };
 })();
 
 // engine/src/ui/playback.js
-const __vx_87 = (function () {
+const __vx_109 = (function () {
 const { h, icon, on } = __vx_0;
-const { cursorAt, inputCursors, beatItems } = __vx_70;
-const { speeds } = __vx_69;
-const { beatOfStep, expandScenario } = __vx_14;
-const { defaultStatus, effectiveBasis } = __vx_15;
-const { dataText, renderLabel } = __vx_6;
-const { statusBadge } = __vx_21;
-const { button } = __vx_79;
+const { cursorAt, inputCursors, beatItems } = __vx_95;
+const { speeds } = __vx_7;
+const { beatOfStep, expandScenario } = __vx_53;
+const { defaultStatus, effectiveBasis } = __vx_36;
+const { dataText, renderLabel } = __vx_9;
+const { statusBadge } = __vx_40;
+const { button } = __vx_102;
 
 function marks(player, cursor, pending, ctx) {
   const ticks = h('div', { class: 'vx-ticks', 'aria-hidden': true });
@@ -14774,13 +17050,13 @@ return { createTransport, stepsList };
 })();
 
 // engine/src/ui/landing.js
-const __vx_88 = (function () {
+const __vx_110 = (function () {
 const { h, icon } = __vx_0;
-const { renderLabel, renderRich, sentence } = __vx_6;
-const { boundFlow, playerFor, activate } = __vx_70;
-const { startCursor } = __vx_14;
-const { button } = __vx_79;
-const { renderBlock } = __vx_36;
+const { renderLabel, renderRich, sentence } = __vx_9;
+const { boundFlow, playerFor, activate } = __vx_95;
+const { startCursor } = __vx_53;
+const { button } = __vx_102;
+const { renderBlock } = __vx_71;
 
 /** @param {object} state */
 function playTarget(state) {
@@ -14833,14 +17109,14 @@ return { playTarget, landing };
 })();
 
 // engine/src/ui/tab-doc.js
-const __vx_89 = (function () {
+const __vx_111 = (function () {
 const { h } = __vx_0;
-const { renderLabel, renderRich, sentence, dataText } = __vx_6;
-const { evidenceCounts } = __vx_15;
-const { basisBadge, statusBadge } = __vx_21;
-const { renderBlocks } = __vx_36;
-const { landing } = __vx_88;
-const { button } = __vx_79;
+const { renderLabel, renderRich, sentence, dataText } = __vx_9;
+const { evidenceCounts } = __vx_36;
+const { basisBadge, statusBadge } = __vx_40;
+const { renderBlocks } = __vx_71;
+const { landing } = __vx_110;
+const { button } = __vx_102;
 
 function embedded(doc, ctx) {
   const { rendered, sources } = doc;
@@ -14896,16 +17172,16 @@ return { tabDoc };
 })();
 
 // engine/src/ui/tab-step.js
-const __vx_90 = (function () {
+const __vx_112 = (function () {
 const { h } = __vx_0;
-const { dataText, renderLabel, sentence } = __vx_6;
-const { beatItems } = __vx_70;
-const { expandScenario } = __vx_14;
-const { overlay } = __vx_13;
-const { renderBlocks } = __vx_36;
-const { renderJson } = __vx_9;
+const { dataText, renderLabel, sentence } = __vx_9;
+const { beatItems } = __vx_95;
+const { expandScenario } = __vx_53;
+const { overlay } = __vx_16;
+const { renderBlocks } = __vx_71;
+const { renderJson } = __vx_52;
 const { renderCode } = __vx_11;
-const { button } = __vx_79;
+const { button } = __vx_102;
 
 function valueText(value) {
   return value === undefined ? '—' : JSON.stringify(value);
@@ -15042,10 +17318,10 @@ return { watchRows, stepScopes, tabStep };
 })();
 
 // engine/src/ui/whatif.js
-const __vx_91 = (function () {
+const __vx_113 = (function () {
 const { on } = __vx_0;
-const { inputCursors } = __vx_70;
-const { renderInputs } = __vx_85;
+const { inputCursors } = __vx_95;
+const { renderInputs } = __vx_107;
 
 // Use the same validated draft and debounce for a control in either location.
 // A timer may only apply the exact draft it was created for.
@@ -15110,23 +17386,23 @@ return { createWhatIf, targetInputs };
 })();
 
 // engine/src/ui/tab-item.js
-const __vx_92 = (function () {
+const __vx_114 = (function () {
 const { h, icon } = __vx_0;
-const { renderRich, renderLabel, dataText } = __vx_6;
-const { boundFlow, cursorAt } = __vx_70;
-const { seekStep } = __vx_73;
-const { pickText } = __vx_4;
-const { dependencies, dependents } = __vx_72;
-const { defaultStatus, effectiveBasis } = __vx_15;
-const { parseRef } = __vx_3;
-const { renderBlocks } = __vx_36;
+const { renderRich, renderLabel, dataText } = __vx_9;
+const { boundFlow, cursorAt } = __vx_95;
+const { seekStep } = __vx_98;
+const { pickText } = __vx_6;
+const { dependencies, dependents } = __vx_97;
+const { defaultStatus, effectiveBasis } = __vx_36;
+const { parseRef } = __vx_5;
+const { renderBlocks } = __vx_71;
 const { renderCode } = __vx_11;
-const { renderJson } = __vx_9;
-const { statusBadge } = __vx_21;
-const { strings } = __vx_78;
-const { button } = __vx_79;
-const { watchRows } = __vx_90;
-const { targetInputs } = __vx_91;
+const { renderJson } = __vx_52;
+const { statusBadge } = __vx_40;
+const { strings } = __vx_13;
+const { button } = __vx_102;
+const { watchRows } = __vx_112;
+const { targetInputs } = __vx_113;
 
 function list(value) {
   return Array.isArray(value) ? value : value == null ? [] : [value];
@@ -15331,16 +17607,16 @@ return { describeItem, itemTitle, tabItem };
 })();
 
 // engine/src/ui/inspector.js
-const __vx_93 = (function () {
+const __vx_115 = (function () {
 const { h, icon } = __vx_0;
-const { rovingTabindex } = __vx_20;
-const { cursorAt } = __vx_70;
-const { renderLabel } = __vx_6;
-const { effectiveBasis } = __vx_15;
-const { button } = __vx_79;
-const { tabDoc } = __vx_89;
-const { tabStep } = __vx_90;
-const { describeItem, itemTitle, tabItem } = __vx_92;
+const { rovingTabindex } = __vx_2;
+const { cursorAt } = __vx_95;
+const { renderLabel } = __vx_9;
+const { effectiveBasis } = __vx_36;
+const { button } = __vx_102;
+const { tabDoc } = __vx_111;
+const { tabStep } = __vx_112;
+const { describeItem, itemTitle, tabItem } = __vx_114;
 
 function renderPanels(el, tab, pane, ctx, builtins = []) {
   const panels = (pane?.invoke('panels') ?? []).filter(panel => panel.tab === tab);
@@ -15425,11 +17701,11 @@ return { createInspector };
 })();
 
 // engine/src/ui/search.js
-const __vx_94 = (function () {
+const __vx_116 = (function () {
 const { h, icon, on } = __vx_0;
-const { pickText } = __vx_4;
-const { dataText } = __vx_6;
-const { button } = __vx_79;
+const { pickText } = __vx_6;
+const { dataText } = __vx_9;
+const { button } = __vx_102;
 
 // Keep offsets into the original spelling for highlights across removed marks.
 function folded(text) {
@@ -15514,11 +17790,11 @@ return { searchResults, search };
 })();
 
 // engine/src/ui/help.js
-const __vx_95 = (function () {
+const __vx_117 = (function () {
 const { h, icon } = __vx_0;
-const { createKeys } = __vx_18;
-const { strings } = __vx_78;
-const { basisBadge, statusBadge } = __vx_21;
+const { createKeys } = __vx_1;
+const { strings } = __vx_13;
+const { basisBadge, statusBadge } = __vx_40;
 
 // Probe physical positions through the real dispatcher, including its modifier
 // and guided-mode rules. No separate key-to-command mapping lives in Help.
@@ -15601,8 +17877,8 @@ return { help };
 })();
 
 // engine/src/core/export.js
-const __vx_96 = (function () {
-const { encodeHash } = __vx_71;
+const __vx_118 = (function () {
+const { encodeHash } = __vx_96;
 
 /** @param {Blob} blob @param {string} name */
 function download(blob, name) {
@@ -15629,10 +17905,10 @@ return { download, downloadDocument, copyLink };
 })();
 
 // engine/src/ui/export.js
-const __vx_97 = (function () {
+const __vx_119 = (function () {
 const { h } = __vx_0;
-const { copyLink, download, downloadDocument } = __vx_96;
-const { button } = __vx_79;
+const { copyLink, download, downloadDocument } = __vx_118;
+const { button } = __vx_102;
 
 /** @param {object} ui */
 function exportMenu({ ctx, stage, get }) {
@@ -15669,14 +17945,14 @@ return { exportMenu };
 })();
 
 // engine/src/ui/tour.js
-const __vx_98 = (function () {
+const __vx_120 = (function () {
 const { h, icon } = __vx_0;
-const { renderLabel, renderRich, sentence } = __vx_6;
-const { beatItems } = __vx_70;
-const { expandScenario } = __vx_14;
-const { renderBlock } = __vx_36;
-const { button } = __vx_79;
-const { stepScopes } = __vx_90;
+const { renderLabel, renderRich, sentence } = __vx_9;
+const { beatItems } = __vx_95;
+const { expandScenario } = __vx_53;
+const { renderBlock } = __vx_71;
+const { button } = __vx_102;
+const { stepScopes } = __vx_112;
 
 function chapters(state) {
   let previous;
@@ -15808,34 +18084,34 @@ return { predictionCard, tourCard, resumeTour };
 })();
 
 // engine/src/ui/shell.js
-const __vx_99 = (function () {
+const __vx_121 = (function () {
 const { h, icon, on } = __vx_0;
-const { createI18n } = __vx_76;
-const { renderRich, dataText } = __vx_6;
-const { applyTheme } = __vx_77;
-const { createKeys } = __vx_18;
-const { createHistory } = __vx_71;
-const { themes } = __vx_67;
-const { cursorAt, inputCursors, beatItems } = __vx_70;
-const { createActions } = __vx_73;
-const { createPlayback } = __vx_69;
-const { liveRegion, saveFocus } = __vx_20;
-const { strings } = __vx_78;
-const { button, topbar } = __vx_79;
-const { viewbar } = __vx_80;
-const { createStage } = __vx_82;
-const { legend } = __vx_83;
-const { caption } = __vx_84;
-const { scenarioStrip } = __vx_86;
-const { createTransport, stepsList } = __vx_87;
+const { createI18n } = __vx_101;
+const { renderRich, dataText } = __vx_9;
+const { applyTheme } = __vx_76;
+const { createKeys } = __vx_1;
+const { createHistory } = __vx_96;
+const { themes } = __vx_93;
+const { cursorAt, inputCursors, beatItems } = __vx_95;
+const { createActions } = __vx_98;
+const { createPlayback } = __vx_7;
+const { liveRegion, saveFocus } = __vx_2;
+const { strings } = __vx_13;
+const { button, topbar } = __vx_102;
+const { viewbar } = __vx_103;
+const { createStage } = __vx_104;
+const { legend } = __vx_105;
+const { caption } = __vx_106;
+const { scenarioStrip } = __vx_108;
+const { createTransport, stepsList } = __vx_109;
 const { renderCode } = __vx_11;
-const { createInspector } = __vx_93;
-const { describeItem } = __vx_92;
-const { search } = __vx_94;
-const { help } = __vx_95;
-const { exportMenu } = __vx_97;
-const { tourCard, resumeTour, predictionCard } = __vx_98;
-const { createWhatIf } = __vx_91;
+const { createInspector } = __vx_115;
+const { describeItem } = __vx_114;
+const { search } = __vx_116;
+const { help } = __vx_117;
+const { exportMenu } = __vx_119;
+const { tourCard, resumeTour, predictionCard } = __vx_120;
+const { createWhatIf } = __vx_113;
 
 function dictionary(views) {
   const tables = { ar: Object.create(null), en: Object.create(null) };
@@ -16259,20 +18535,20 @@ return { mountShell };
 })();
 
 // engine/src/main.js
-const __vx_100 = (function () {
-const { VIEWS, SCHEMAS, TRACERS } = __vx_61;
-const { normalize } = __vx_16;
-const { validate } = __vx_63;
-const { createSandboxPolicy, createSandbox } = __vx_64;
-const { createStore } = __vx_65;
-const { createMeasure } = __vx_28;
-const { createMotion } = __vx_66;
-const { createPrefs } = __vx_67;
-const { decodeHash } = __vx_71;
-const { initialState } = __vx_73;
-const { publicApi } = __vx_75;
-const { mountShell } = __vx_99;
-const { documentError } = __vx_81;
+const __vx_122 = (function () {
+const { VIEWS, SCHEMAS, TRACERS } = __vx_87;
+const { normalize } = __vx_54;
+const { validate } = __vx_89;
+const { createSandboxPolicy, createSandbox } = __vx_90;
+const { createStore } = __vx_91;
+const { createMeasure } = __vx_63;
+const { createMotion } = __vx_92;
+const { createPrefs } = __vx_93;
+const { decodeHash } = __vx_96;
+const { initialState } = __vx_98;
+const { publicApi } = __vx_100;
+const { mountShell } = __vx_121;
+const { documentError } = __vx_14;
 
 function codeFiles(doc) {
   const files = [];

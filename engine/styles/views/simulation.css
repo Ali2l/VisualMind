@@ -1,0 +1,46 @@
+.vx-sim { display: flex; flex-direction: column; gap: var(--space-12); }
+.vx-sim > header, .vx-sim-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  flex-wrap: wrap;
+}
+.vx-sim > header { justify-content: space-between; }
+.vx-sim-controls { justify-content: center; }
+.vx-sim-body {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(12rem, 22%);
+  min-block-size: 16rem;
+  gap: var(--space-12);
+}
+.vx-sim-world {
+  position: relative;
+  background: var(--surface);
+  border: var(--vx-line);
+  border-radius: var(--radius-panel);
+  overflow: clip;
+}
+.vx-sim canvas { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; touch-action: none; }
+.vx-sim-errors:not(:empty) { position: absolute; inset: 0; overflow: auto; background: var(--surface); }
+.vx-sim aside { overflow: auto; }
+.vx-sim-values { display: flex; flex-wrap: wrap; gap: var(--space-8); margin: 0; }
+.vx-sim-values > div {
+  flex: 1 1 8rem;
+  background: var(--surface-2);
+  padding: var(--space-12);
+  border-radius: var(--radius-card);
+}
+.vx-sim-values dt { color: var(--text-2); }
+.vx-sim-values dd { margin: 0; }
+.vx-sim-values dd > bdi:first-child { font: var(--size-20) var(--font-code); }
+.vx-sim-values strong { display: block; color: var(--orange-ink); }
+.vx-sim-plot { margin: var(--space-12) 0; }
+.vx-sim-plot svg { inline-size: 100%; max-block-size: 7rem; stroke: var(--blue-solid); stroke-width: 2; fill: none; }
+.vx-sim summary { cursor: pointer; padding-block: var(--space-8); }
+@media (width < 700px) {
+  .vx-sim-body { display: flex; flex-direction: column; flex: none; }
+  .vx-sim-world { block-size: 34vh; }
+  .vx-sim aside { max-block-size: 20vh; }
+  .vx-sim-values > div { padding: var(--space-8); }
+}

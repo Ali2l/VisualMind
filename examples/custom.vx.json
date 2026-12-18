@@ -1,0 +1,50 @@
+{
+  "vx": 1,
+  "meta": {
+    "title": { "ar": "توزيع المقاعد", "en": "Seat assignment" },
+    "basis": "illustrative"
+  },
+  "views": [
+    {
+      "id": "guide",
+      "type": "notes",
+      "title": { "ar": "اختر مقعدك", "en": "Pick a seat" },
+      "intro": { "ar": "تقدر تختار مقعد واحد. إذا اخترت مقعد ثاني، يلغى اختيارك الأول.", "en": "Choose one seat. Picking a different seat clears your first choice." },
+      "blocks": [
+        {
+          "t": "json",
+          "title": "custom.vx.json",
+          "value": {
+            "vx": 1,
+            "meta": {
+              "title": { "ar": "توزيع المقاعد", "en": "Seat assignment" },
+              "basis": "illustrative"
+            },
+            "views": [
+              {
+                "id": "customDemo",
+                "type": "custom",
+                "title": { "ar": "اختر مقعدك", "en": "Pick a seat" },
+                "code": {
+                  "file": "seat.js"
+                },
+                "data": [
+                  "1A",
+                  "1B",
+                  "1C"
+                ],
+                "height": 180
+              }
+            ]
+          }
+        },
+        {
+          "t": "code",
+          "title": "seat.js",
+          "lang": "javascript",
+          "code": "vx.view({\n  init() { return null; },\n  on: {\n    choose(state, event) { return event.data; }\n  },\n  render(selected, { h, data, t }) {\n    return h('div', null,\n      h('p', null, t({ ar: 'اختر مقعد واحد', en: 'Pick one seat' })),\n      ...data.map(seat => h('button', {\n        key: seat, data: seat, 'aria-pressed': seat === selected,\n        on: { click: 'choose' }\n      }, seat === selected ? '✓ ' + seat : seat))\n    );\n  }\n});\n"
+        }
+      ]
+    }
+  ]
+}
