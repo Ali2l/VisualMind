@@ -1,0 +1,103 @@
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-ui);
+}
+
+:where(body, body [lang]) {
+  font-size: var(--size-body);
+  line-height: var(--line-body);
+}
+
+button, input, select, textarea {
+  font: inherit;
+  color: inherit;
+}
+
+code, pre, kbd, samp {
+  font-family: var(--font-code);
+}
+
+table, output, .vx-counter, .vx-readout {
+  font-variant-numeric: tabular-nums;
+}
+
+:lang(ar) {
+  letter-spacing: normal;
+}
+
+em:lang(ar), i:lang(ar) {
+  font-style: normal;
+  font-weight: var(--weight-semibold);
+}
+
+:focus-visible {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-width);
+}
+
+/* Labels, substituted values and technical runs carry their own explicit dir. */
+bdi[dir], code[dir], .vx-isolate[dir] {
+  unicode-bidi: isolate;
+}
+
+.vx-ltr[dir="ltr"], pre[dir="ltr"], math {
+  direction: ltr;
+}
+
+.vx-rtl[dir="rtl"] {
+  direction: rtl;
+}
+
+[dir="rtl"] {
+  --inline-direction: -1;
+}
+
+[dir="ltr"] {
+  --inline-direction: 1;
+}
+
+.vx-arrow {
+  display: inline-block;
+  vertical-align: middle;
+  transform: scaleX(var(--inline-direction, 1));
+}
+
+.vx-bilingual {
+  display: inline-grid;
+}
+
+.vx-bilingual > * {
+  grid-area: 1 / 1;
+}
+
+.vx-bilingual > [aria-hidden="true"] {
+  visibility: hidden;
+}
+
+#vx-root > h1, #vx-root > p {
+  max-inline-size: 72ch;
+  margin-inline: auto;
+  padding-inline: var(--space-24);
+  overflow-wrap: anywhere;
+}
+
+#vx-root > h1 {
+  margin-block: var(--space-48) var(--space-16);
+  font-size: var(--size-28);
+  font-weight: var(--weight-semibold);
+}
+
+#vx-root > p {
+  margin-block: var(--space-16);
+  color: var(--text-2);
+}
