@@ -9,8 +9,8 @@ import { dirOf } from '../../shared/text.js';
 import { schema } from './schema.js';
 import { strings } from './strings.js';
 import { visibleModel, keyedEdges, filtersOf, zoomBand } from './model.js';
-import { fitArea, fitBounds, layout, project } from './layout.js';
-import { center, edgeBox, pointAt, intersects, crossesBox } from './route.js';
+import { fitBounds, layout, project, stageArea } from './layout.js';
+import { center, edgeBox, pointAt, intersects, crossesBox, titleBox } from './route.js';
 import { marksAt, beatPlayer, packet, travelPath } from './packets.js';
 
 function hue(kind) {
@@ -49,7 +49,7 @@ function labelScale(k) {
 }
 
 function textScale(el, k) {
-  el.style.setProperty('--vg-min', 11 / k + 'px');
+  el.style.setProperty('--vg-min', 12 / k + 'px');
   el.style.setProperty('--vg-ar-min', 13 / k + 'px');
 }
 
@@ -126,7 +126,7 @@ function create(host) {
   let order = [], focused, selection = host.selection, spotlight = [], hovered, timer, tapped;
   let legendOpen = false, suppressStep = false, fitting = false, fitted = false, reported = false;
   let transform = { x: 0, y: 0, k: 1 }, adjustment = { x: 0, y: 0, k: 1 };
-  let firstScale = 1, syncing = false, fittedArea;
+  let firstScale = 1, syncing = false, manual = false, fittedArea;
   const viewport = () => ({ width: stage.clientWidth, height: stage.clientHeight });
   const paused = () => actions.pause?.();
   const getCursor = () => key ? host.cursor(key) : null;
@@ -218,7 +218,7 @@ function create(host) {
   function readSizes(k = 1) {
     const bin = h('div', { class: 'vg-world vg-sizing', 'aria-hidden': true, dataset: { band: tierAt(k) } });
     textScale(bin, k);
-    const nodes = new Map(), labels = new Map(), entries = [];
+    const nodes = new Map(), titles = new Map(), labels = new Map(), entries = [];
     function add(table, key, el) {
       const serial = entries.length;
       table.set(serial, el);
@@ -228,7 +228,10 @@ function create(host) {
     for (const v of familyViews) {
       const index = visibleModel(v).index;
       for (const n of v.nodes) add(nodes, n.id, nodeCard(n));
-      for (const g of v.groups ?? []) add(nodes, g.id, groupTab({ ...g, collapsed: true, count: index.members.get(g.id) }));
+      for (const g of v.groups ?? []) {
+        add(nodes, g.id, groupTab({ ...g, collapsed: true, count: index.members.get(g.id) }));
+        add(titles, g.id, groupTab({ ...g, collapsed: false }));
+      }
       for (const e of keyedEdges(v)) {
         const plate = edgePlate(e);
         if (plate.dataset.blank !== 'true') add(labels, e.key, plate);
@@ -236,6 +239,7 @@ function create(host) {
     }
     stage.append(bin);
     const measured = measure.read(nodes, labels);
+    const headers = measure.read(titles, new Map()).nodes;
     bin.remove();
     function maxima(values, baseline) {
       const result = new Map(baseline);
@@ -249,13 +253,14 @@ function create(host) {
     }
     // Keep room for the full card when compact labels need a larger font.
     const full = k < 1 ? natural : null;
-    sizes = { scale: k, nodes: maxima(measured.nodes, full?.nodes), edgeLabels: maxima(measured.edgeLabels, full?.edgeLabels) };
+    sizes = { scale: k, nodes: maxima(measured.nodes, full?.nodes), titles: maxima(headers, full?.titles),
+      edgeLabels: maxima(measured.edgeLabels, full?.edgeLabels) };
     if (k === 1) natural = sizes;
   }
 
   function geometry(set) {
     const cacheKey = JSON.stringify(['graph', combined.id, [...set].sort(), [...expandedRows].sort(),
-      ...[...sizes.nodes, ...sizes.edgeLabels].map(([id, v]) => [id, v.width, v.height])]);
+      ...[...sizes.nodes, ...sizes.titles, ...sizes.edgeLabels].map(([id, v]) => [id, v.width, v.height])]);
     if (!cache.has(cacheKey)) {
       const result = layout(visibleModel(combined, { collapsed: set }), sizes);
       cache.set(cacheKey, result);
@@ -271,9 +276,17 @@ function create(host) {
     position(wrap, box);
     const control = group ? groupTab(item) : nodeCard(item);
     const badges = h('span', { class: 'vg-marks', dir: context.dir });
-    wrap.append(control, badges);
+    let row = wrap;
+    if (box.expanded) {
+      row = h('div', { class: 'vg-header', dir: context.dir });
+      const title = titleBox(box);
+      position(row, { ...title, x: title.x - box.x, y: title.y - box.y });
+      wrap.append(row);
+    }
+    row.append(control);
+    wrap.append(badges);
     if (group) {
-      wrap.append(button('graph-group-info', { class: 'vg-extra', tabindex: -1,
+      row.append(button('graph-group-info', { class: 'vg-extra', tabindex: -1,
         'aria-label': t('item.details'), title: t('item.details') }, icon('info')));
     }
     if (item.drill) {
@@ -553,6 +566,7 @@ function create(host) {
 
   function change(raw) {
     if (syncing) return;
+    manual = true;
     paused();
     fitted = false;
     const requested = raw.k * adjustment.k;
@@ -568,21 +582,30 @@ function create(host) {
     else applyTransform(next);
   }
 
-  function availableArea(rect = stage.getBoundingClientRect(), size = rect) {
-    const top = toolbar.getBoundingClientRect(), bottom = navigation.getBoundingClientRect();
-    return fitArea(size, {
-      top: top.height ? top.bottom - rect.top : 0,
-      bottom: bottom.height ? rect.bottom - bottom.top : 0
-    });
+  function availableArea(bounds, rect = stage.getBoundingClientRect(), size = rect) {
+    const insets = { left: 0, right: 0, top: 0, bottom: 0 };
+    for (const el of [toolbar, navigation]) {
+      const control = el.getBoundingClientRect();
+      if (!control.width || !control.height) continue;
+      if (el === toolbar) insets.top = control.bottom - rect.top;
+      else insets.bottom = rect.bottom - control.top;
+      if (control.left - rect.left < rect.right - control.right) {
+        insets.left = Math.max(insets.left, control.right - rect.left);
+      } else insets.right = Math.max(insets.right, rect.right - control.left);
+    }
+    return stageArea(bounds, size, insets);
   }
 
   function fitGraph(first = false) {
     fitting = true;
-    const area = availableArea(), old = base;
+    manual = false;
+    const old = base;
+    let area;
     sizes = natural;
     let next;
     for (;;) {
       base = geometry(collapsed);
+      area = availableArea(base.bounds);
       next = fitBounds(base.bounds, area);
       if (first && next.k < 0.5) {
         const prior = collapsed.size;
@@ -595,6 +618,7 @@ function create(host) {
       if (next.k < 0.5 && view.groups?.length) {
         const blocks = visibleModel(view, { collapsed, band: 'blocks' });
         const projected = project(blocks, base.boxes, sizes);
+        area = availableArea(projected.bounds);
         next = fitBounds(projected.bounds, area, next.k);
       }
       // Larger minimum fonts can wrap, changing the layout and its fit.
@@ -642,7 +666,7 @@ function create(host) {
       collapsed.delete(id);
       base = geometry(collapsed);
       const rect = base.boxes.get(id);
-      const area = availableArea();
+      const area = availableArea(rect);
       const k = Math.max(0.5, fitBounds(rect, area).k);
       const p = center(rect);
       placeViewport({ k, x: area.x + area.width / 2 - k * p.x, y: area.y + area.height / 2 - k * p.y });
@@ -787,6 +811,7 @@ function create(host) {
       case 'graph-fit': paused(); fitGraph(); return;
       case 'graph-zoomin':
       case 'graph-zoomout':
+        manual = true;
         paused();
         fitted = false;
         placeViewport(zoomStep(transform, viewport(), action.dataset.vxAction === 'graph-zoomin' ? 1 : -1));
@@ -854,7 +879,7 @@ function create(host) {
     const nodes = [], plates = [];
     if (!stage.clientWidth || !stage.clientHeight || !controls.size) add('empty', [], 'Empty graph stage');
     for (const [id, box] of graph.boxes) {
-      const rect = box.expanded ? { ...box, height: box.title } : box;
+      const rect = box.expanded ? titleBox(box) : box;
       for (const [other, b] of nodes) {
         if (intersects(rect, b, -2)) add('overlap', [id, other], 'Cards or group titles overlap');
       }
@@ -863,8 +888,8 @@ function create(host) {
     for (const [id, path] of graph.paths) {
       const edge = model.byKey.get(id);
       for (const [key, box] of nodes) {
-        if (key !== edge.from && key !== edge.to && !box.expanded && crossesBox(path.points, box)) {
-          add('edge-through-node', [id, key], 'Edge crosses a card');
+        if (key !== edge.from && key !== edge.to && crossesBox(path.points, box)) {
+          add('edge-through-node', [id, key], 'Edge crosses a card or group title');
         }
       }
       if (!path.label) continue;
@@ -873,7 +898,7 @@ function create(host) {
       }
       plates.push([id, path.label]);
     }
-    const stageRect = stage.getBoundingClientRect(), area = availableArea(stageRect);
+    const stageRect = stage.getBoundingClientRect(), area = availableArea(graph.bounds, stageRect);
     const outside = (x, y, width, height) => x < area.x - 1 || y < area.y - 1 ||
       x + width > area.x + area.width + 1 || y + height > area.y + area.height + 1;
     if (fitted) {
@@ -902,7 +927,7 @@ function create(host) {
       }
     }
     const all = collapsed.size ? geometry(new Set()) : base;
-    if (fitBounds(all.bounds, availableArea(stageRect, { width: 1440, height: 900 })).k < 0.5) {
+    if (fitBounds(all.bounds, availableArea(all.bounds, stageRect, { width: 1440, height: 900 })).k < 0.5) {
       add('fit-scale', [], 'Expanded graph fits below half scale');
     }
     return findings;
@@ -910,9 +935,10 @@ function create(host) {
 
   function resizeLabels() {
     readSizes();
+    if (manual && transform.k < 1) readSizes(labelScale(transform.k));
     base = geometry(collapsed);
     render(world.contains(stage.ownerDocument.activeElement));
-    fitGraph();
+    if (!manual) fitGraph();
   }
 
   function mount(el) {
@@ -963,9 +989,10 @@ function create(host) {
     // The shell can finish laying out the caption and player after mount,
     // without a window resize. Preserve a reader's manual viewport.
     const observer = new ResizeObserver(() => {
-      if (!fitted) return;
-      const area = availableArea();
-      if (area.width !== fittedArea.width || area.height !== fittedArea.height || area.y !== fittedArea.y) fitGraph();
+      if (manual || !stage.isConnected) return;
+      const area = availableArea(graph.bounds);
+      if (area.width !== fittedArea.width || area.height !== fittedArea.height ||
+          area.x !== fittedArea.x || area.y !== fittedArea.y) fitGraph();
     });
     for (const target of [stage, toolbar, navigation]) observer.observe(target);
     cleanups.push(() => observer.disconnect());

@@ -24,8 +24,14 @@ function checkDom(el, view) {
          node.clientHeight && node.scrollHeight > node.clientHeight + 1 && style.overflowY === 'hidden')) issue('clipped');
     if (!scrolling) {
       const box = node.getBoundingClientRect();
-      if (box.top < bounds.top - 1 || box.bottom > bounds.bottom + 1 ||
-          box.left < bounds.left - 1 || box.right > bounds.right + 1) issue('offstage');
+      // Flow boards scroll in both axes. Check the reachable content extent,
+      // including rows that are currently below the viewport.
+      const scroll = node.closest('.vx-flow-scroll');
+      const rect = scroll?.getBoundingClientRect();
+      const left = scroll ? rect.left - scroll.scrollLeft : bounds.left;
+      const top = scroll ? rect.top - scroll.scrollTop : bounds.top;
+      if (box.top < top - 1 || box.bottom > top + (scroll?.scrollHeight ?? bounds.height) + 1 ||
+          box.left < left - 1 || box.right > left + (scroll?.scrollWidth ?? bounds.width) + 1) issue('offstage');
     }
   }
   return [...findings.values()];

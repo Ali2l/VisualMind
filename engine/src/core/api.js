@@ -19,12 +19,12 @@ function flowState(cursor) {
 }
 
 /** Detached, JSON-safe projection. No timer, caches, drafts or DOM references.
- * @param {object} state */
-export function snapshot(state) {
+ * @param {object} state @param {object} [checks] */
+export function snapshot(state, checks = {}) {
   const player = playerFor(state);
   const cursor = cursorAt(state);
   return plain({
-    view: state.viewId, lang: state.lang, theme: state.theme, selection: state.selection,
+    view: state.viewId, lang: state.lang, theme: state.theme, selection: state.selection, checks,
     tab: !player && state.inspector.tab === 'step' ? 'doc' : state.inspector.tab,
     playing: Boolean(state.playing), speed: state.speed,
     position: player?.pos ?? null, count: player?.count ?? null, flow: flowState(cursor),
@@ -39,8 +39,8 @@ function frame() {
 }
 
 /** @param {object} store @param {object} runtime */
-export function publicApi(store, { actions, stage, motion, sandbox, errors, describe }) {
-  const state = () => snapshot(store.get());
+export function publicApi(store, { actions, stage, motion, sandbox, errors, describe, prefs }) {
+  const state = () => snapshot(store.get(), prefs?.checks.all);
   const call = fn => (...args) => {
     fn(...args);
     return state();

@@ -5,9 +5,14 @@ import { runInNewContext } from 'node:vm';
 import { normalize } from '../../engine/src/shared/normalize.js';
 import { validate } from '../../engine/src/shared/validate.js';
 import { pickText } from '../../engine/src/shared/text.js';
+import { initialState, transitions as actions } from '../../engine/src/core/actions.js';
+import { cursorAt } from '../../engine/src/core/cursors.js';
+import { snapshot } from '../../engine/src/core/api.js';
 import { schema } from '../../engine/src/views/graph/schema.js';
 import { visibleModel } from '../../engine/src/views/graph/model.js';
-import { fitArea, fitBounds, layout } from '../../engine/src/views/graph/layout.js';
+import { fitArea, fitBounds, layout, stageArea } from '../../engine/src/views/graph/layout.js';
+import { crossesBox, titleBox } from '../../engine/src/views/graph/route.js';
+import { marksAt } from '../../engine/src/views/graph/packets.js';
 
 const registry = { graph: schema };
 const fixture = () => JSON.parse(readFileSync(new URL('../fixtures/graph.doc.json', import.meta.url)));
@@ -90,6 +95,15 @@ test('graph fit enlarges small drawings and shrinks large ones inside the padded
   assert.equal(fitBounds({ width: 180, height: 240 }, desktop).k, 2.5);
   assert.equal(fitBounds({ width: 180, height: 400 }, desktop).k, 724 / 400);
 
+  const controls = { top: 56, bottom: 56, left: 152, right: 0 };
+  const stage = { width: 1050, height: 500 };
+  const detail = { width: 473, height: 584 };
+  const beside = stageArea(detail, stage, controls);
+  assert.equal(fitBounds(detail, beside).k, 436 / 584);
+  assert.ok(beside.x >= controls.left + 32);
+  const wide = { width: 1200, height: 300 };
+  assert.deepEqual(stageArea(wide, stage, controls), fitArea(stage, { top: 56, bottom: 56 }));
+
   const phone = fitArea({ width: 390, height: 610 }, { top: 72, bottom: 56 });
   assert.deepEqual(phone, { x: 32, y: 104, width: 326, height: 418 });
   const epsilon = 1e-9;
@@ -99,6 +113,57 @@ test('graph fit enlarges small drawings and shrinks large ones inside the padded
     const left = x - 54 * k, top = y + 80 * k;
     assert.ok(left >= 32 - epsilon && left + width * k <= 390 - 32 + epsilon);
     assert.ok(top >= 72 + 32 - epsilon && top + height * k <= 610 - 56 - 32 + epsilon);
+  }
+});
+
+test('detail reserves slim headers and lands on top of members without crossing titles', () => {
+  const model = visibleModel(normalize(fixture(), registry).views[1]);
+  const nodes = new Map(model.nodes.map(({ id }, i) =>
+    [id, { width: [149, 152, 148, 158, 142, 158][i], height: i === 0 || i === 4 ? 66 : 44 }]));
+  const titles = new Map();
+  for (const { id } of model.groups) {
+    nodes.set(id, { width: 220, height: 76 });
+    titles.set(id, { width: 177, height: 33 });
+  }
+  const edgeLabels = new Map([['client>gateway', { width: 62, height: 30 }], ['orders>db', { width: 36, height: 30 }]]);
+  const { boxes, paths } = layout(model, { nodes, titles, edgeLabels }, dagre);
+  for (const group of model.groups) {
+    const box = boxes.get(group.id), header = titleBox(box);
+    assert.equal(header.height, 33);
+    assert.ok(header.y >= box.y);
+    for (const member of group.nodes) assert.ok(boxes.get(member).y > header.y + header.height);
+    for (const path of paths.values()) {
+      assert.ok(!crossesBox(path.points, header));
+      if (!path.label) continue;
+      assert.ok(separate(header, path.label));
+      for (const y of [box.y, box.y + box.height]) assert.ok(separate({ ...box, y, height: 0 }, path.label));
+    }
+  }
+  for (const id of ['gateway', 'db', 'queue']) {
+    const path = paths.get(model.edges.find(e => e.to === id).key);
+    const target = boxes.get(id), end = path.points.at(-1);
+    assert.equal(end.y, target.y);
+    assert.ok(end.x > target.x && end.x < target.x + target.width);
+    assert.ok(path.points.at(-2).y < end.y);
+  }
+  assert.ok(paths.get('client>gateway').label);
+});
+
+test('request lifecycle playback and seek produce the same marks at every beat', () => {
+  const doc = normalize(fixture(), registry);
+  const model = visibleModel(doc.views[1]), flow = doc.flows['place-order'];
+  const start = actions.go(initialState(doc), 'detail');
+  const read = state => [snapshot(state), marksAt(model, cursorAt(state), flow)];
+  const count = snapshot(start).count;
+  assert.equal(count, 10);
+  let state = start;
+  for (let i = 0; i < count; i++) {
+    state = actions.next(state);
+    assert.deepEqual(read(state), read(actions.seek(start, i)), 'next ' + i);
+  }
+  for (let i = count - 2; i >= -1; i--) {
+    state = actions.prev(state);
+    assert.deepEqual(read(state), read(actions.seek(start, i)), 'prev ' + i);
   }
 });
 
@@ -130,11 +195,15 @@ for (const [n, count, nested] of [[10, 10, false], [40, 47, true], [300, 500, fa
         assert.ok(b.x > parent.x && b.y > parent.y + parent.title);
         assert.ok(b.x + b.width < parent.x + parent.width && b.y + b.height < parent.y + parent.height);
       }
-      const rect = b.expanded ? { ...b, height: b.title } : b;
+      const rect = b.expanded ? titleBox(b) : b;
       assert.ok(obstacles.every(other => separate(rect, other)), id);
       obstacles.push(rect);
     }
-    for (const { label } of result.paths.values()) {
+    for (const { from, to, key } of model.edges) {
+      const { points, label } = result.paths.get(key);
+      for (const [id, box] of result.boxes) {
+        if (id !== from && id !== to) assert.ok(!crossesBox(points, box.expanded ? titleBox(box) : box), key + ' crosses ' + id);
+      }
       if (!label) continue;
       assert.ok(obstacles.every(other => separate(label, other)));
       obstacles.push(label);

@@ -9,7 +9,7 @@ import { snapshot } from '../../engine/src/core/api.js';
 import { cursorAt, playerFor } from '../../engine/src/core/cursors.js';
 import { decodeHash, encodeHash } from '../../engine/src/core/hash.js';
 import { beatDuration } from '../../engine/src/core/playback.js';
-import { resolvePrefs } from '../../engine/src/core/prefs.js';
+import { createPrefs, resolvePrefs } from '../../engine/src/core/prefs.js';
 import { tracer } from '../../engine/src/tracers/bubble-sort.js';
 import { searchResults } from '../../engine/src/ui/search.js';
 import { playTarget } from '../../engine/src/ui/landing.js';
@@ -25,6 +25,26 @@ function booking(change) {
 const doc = booking();
 const start = () => initialState(doc);
 const seats = value => ({ id: 'seats', raw: value });
+
+test('checklists change detached state and retain ticks in memory when file storage is denied', t => {
+  const storage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  t.after(() => {
+    if (storage) Object.defineProperty(globalThis, 'localStorage', storage);
+    else delete globalThis.localStorage;
+  });
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new Error('Denied'); } });
+  const { checks } = createPrefs(doc);
+  const path = 'views[0].blocks[0]', state = start();
+  const read = () => snapshot(state, checks.all).checks;
+  assert.deepEqual(read(), {});
+  checks.set(path, [1]);
+  const saved = read();
+  assert.deepEqual(saved, { [path]: [1] });
+  saved[path].push(0);
+  assert.deepEqual(checks.get(path), [1]);
+  checks.set(path, []);
+  assert.deepEqual(read(), { [path]: [] });
+});
 
 test('selection opens a collapsed dock, while a narrow inspector waits for Details', () => {
   const initial = start();

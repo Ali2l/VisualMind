@@ -57,6 +57,7 @@ export function createPrefs(doc) {
       save('vx:prefs', { ...next, [field]: value });
     },
     checks: {
+      get all() { return checks; },
       get: path => checks[path] ?? [],
       set(path, indices) {
         checks[path] = indices;

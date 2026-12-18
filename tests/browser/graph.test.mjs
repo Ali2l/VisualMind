@@ -2,15 +2,15 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { bundle } from '../../scripts/lib/bundle.mjs';
 
-async function load({ repoRoot, fixture, outDir, newPage }, lang, theme, width, height, customize) {
+async function load({ repoRoot, fixture, outDir, newPage }, lang, theme, width, height, detail = false) {
   const { code } = bundle({ rootDir: repoRoot, entry: 'tests/fixtures/graph-entry.js' });
   const styles = ['tokens', 'shell', 'components', 'views/graph'].map(name =>
     readFileSync(join(repoRoot, 'engine/styles', name + '.css'), 'utf8')).join('\n');
   const dagre = readFileSync(join(repoRoot, 'engine/vendor/dagre/dagre.min.js'), 'utf8');
   const data = JSON.parse(readFileSync(fixture('graph.doc.json'), 'utf8'));
-  customize?.(data.views[0]);
+  if (detail) data.views = [{ ...data.views[1], scenario: 'ok' }];
   const doc = JSON.stringify(data).replaceAll('<', '\\u003c');
-  const file = join(outDir, `graph-${lang}-${theme}-${width}${customize ? '-detail' : ''}.html`);
+  const file = join(outDir, `graph-${lang}-${theme}-${width}${detail ? '-detail' : ''}.html`);
   writeFileSync(file, `<!doctype html>
 <html lang="${lang}" dir="${lang === 'ar' ? 'rtl' : 'ltr'}" data-theme="${theme}">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -63,7 +63,7 @@ function minimumSize() {
     if (style.visibility === 'hidden' || !el.getClientRects().length) continue;
     const control = el.closest('button');
     const scale = control.getBoundingClientRect().width / control.offsetWidth;
-    const min = /\p{Script=Arabic}/u.test(el.textContent) ? 13 : 11;
+    const min = /\p{Script=Arabic}/u.test(el.textContent) ? 13 : 12;
     if (parseFloat(style.fontSize) * scale < min - 0.05) small.push(el.textContent);
     checked++;
   }
@@ -110,49 +110,75 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
     name: `graph Arabic labels and fitted groups ${width}x${height}`,
     async run(context) {
       const { assert } = context;
-      const page = await load(context, 'ar', 'light', width, height, view => {
-        view.nodes = [
-          { id: 'web', name: { ar: 'تطبيق المتجر', en: 'Shop app' }, sub: 'Web', kind: 'ui' },
-          'api', 'cache', { id: 'orders', name: 'Order service' }, 'db', { id: 'queue', name: 'Event queue', kind: 'queue' }
-        ];
-        view.groups = [
-          { id: 'services', label: 'الخدمات الخلفية', nodes: ['api', 'cache', 'orders'] },
-          { id: 'data', label: 'التخزين والأحداث', nodes: ['db', 'queue'] }
-        ];
-        view.edges = [
-          { from: 'web', to: 'api', label: 'HTTPS' }, { from: 'api', to: 'cache' },
-          { from: 'api', to: 'orders' }, { from: 'orders', to: 'db', kind: 'data' },
-          { from: 'orders', to: 'queue', kind: 'async' }
-        ];
-      });
+      const page = await load(context, 'ar', 'light', width, height, true);
       const result = await page.evaluate(async () => {
         await document.fonts.ready;
-        // Leave room for shell regions added after the graph mounts.
-        document.querySelector('main').style.blockSize = 'calc(100dvh - 210px)';
+        const main = document.querySelector('main');
+        const frames = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const transform = () => document.querySelector('.vg-world').style.transform;
+        // The inspector and caption can change the stage without a window resize.
+        const desktop = innerWidth >= 700;
+        if (desktop) main.style.inlineSize = '1050px';
+        main.style.blockSize = desktop ? '500px' : 'calc(100dvh - 210px)';
+        await frames();
+        const automatic = transform();
         globalThis.fixture.fit();
-        const stage = document.querySelector('.vg-stage').getBoundingClientRect();
-        const top = document.querySelector('.vg-tools').getBoundingClientRect().bottom;
-        const bottom = document.querySelector('.vg-navigation').getBoundingClientRect().top;
-        const outside = [], clipped = [], names = {};
+        const refitted = transform() === automatic;
+        const rect = selector => document.querySelector(selector).getBoundingClientRect();
+        const stage = rect('.vg-stage');
+        const controls = [rect('.vg-tools'), rect('.vg-navigation')];
+        const outside = [], clipped = [], small = [], names = {};
+        const separated = (box, other) => box.right <= other.left - 31 || box.left >= other.right + 31 ||
+          box.bottom <= other.top - 31 || box.top >= other.bottom + 31;
         for (const wrap of document.querySelectorAll('.vg-object')) {
           const box = wrap.getBoundingClientRect();
           if (box.left < stage.left + 31 || box.right > stage.right - 31 ||
-              box.top < top + 31 || box.bottom > bottom - 31) outside.push(wrap.dataset.element);
+              box.top < stage.top + 31 || box.bottom > stage.bottom - 31 ||
+              controls.some(control => !separated(box, control))) outside.push(wrap.dataset.element);
           const node = wrap.querySelector('[data-vx-node]');
           if (!node) continue;
           names[node.dataset.vxNode] = node.querySelector('.vg-name bdi[lang]').textContent;
           for (const label of node.querySelectorAll(':is(.vg-name, .vg-sub) bdi[lang]')) {
             const style = getComputedStyle(label);
             if (!label.getClientRects().length || style.visibility === 'hidden') continue;
+            if (parseFloat(style.fontSize) * box.width / node.offsetWidth < 11.95) small.push(node.dataset.vxNode);
             if (!label.clientWidth || label.scrollWidth > label.clientWidth || label.scrollHeight > label.clientHeight ||
                 style.textOverflow === 'ellipsis' || parseInt(style.webkitLineClamp, 10) > 0 ||
                 label.textContent.includes('…')) clipped.push(node.dataset.vxNode);
           }
         }
-        return { names, outside, clipped, findings: globalThis.fixture.check() };
+        const object = id => rect('[data-element="' + id + '"]');
+        const height = object('data').bottom - object('client').top;
+        const headers = [['services', 'gateway'], ['data', 'db']].every(([id, member]) => {
+          const row = rect('[data-element="' + id + '"] .vg-header');
+          return row.top >= object(id).top && row.bottom < object(member).top;
+        });
+        const topEntries = ['client>gateway', 'orders>db', 'orders>queue'].every(key => {
+          const path = document.querySelector('[data-vx-edge-line="' + key + '"] .vg-stroke');
+          const end = path.getPointAtLength(path.getTotalLength()).matrixTransform(path.getScreenCTM());
+          const target = object(key.split('>')[1]);
+          return Math.abs(end.y - target.top) < 1 && end.x > target.left && end.x < target.right;
+        });
+        const badge = rect('[data-element="client"] .vg-badge');
+        const clear = badge.bottom < object('services').top &&
+          object('client>gateway').bottom < object('services').top;
+        const findings = globalThis.fixture.check();
+        document.querySelector('.vg-stage').dispatchEvent(new WheelEvent('wheel', { ctrlKey: true, deltaY: -80 }));
+        const manual = transform();
+        main.style.blockSize = '600px';
+        await frames();
+        return { names, outside, clipped, small, height, headers, topEntries, clear, findings, refitted,
+          preserved: manual !== automatic && transform() === manual };
       });
-      assert.equal(result.names.web, 'تطبيق المتجر');
-      assert.deepEqual(Object.keys(result.names).sort(), ['api', 'cache', 'db', 'orders', 'queue', 'web']);
+      assert.equal(result.names.client, 'تطبيق المتجر');
+      assert.deepEqual(Object.keys(result.names).sort(), ['auth', 'client', 'db', 'gateway', 'orders', 'queue']);
+      if (width === 1440) assert.ok(Math.abs(result.height - 436) < 1, String(result.height));
+      assert.equal(result.refitted, true);
+      assert.equal(result.preserved, true);
+      assert.equal(result.headers, true);
+      assert.equal(result.topEntries, true);
+      assert.equal(result.clear, true);
+      assert.deepEqual(result.small, []);
       assert.deepEqual(result.clipped, []);
       assert.deepEqual(result.outside, []);
       assert.deepEqual(result.findings, []);

@@ -354,14 +354,27 @@ async function exercise(view) {
         vx.go(view);
         await vx.settled();
       }
+      // Progressive sequence rows disappear when an earlier row is sought.
+      // Expose the target from a different beat, including parallel rows.
+      const row = original.dataset.vxAction === 'seek' && original.closest('.vx-seq-row[data-vx-beat]');
+      const beat = row ? Number(row.dataset.vxBeat) : null;
+      if (row) {
+        const { position, count } = vx.state();
+        const start = beat < count - 1 ? beat + 1 : definition.reveal === 'all' ? beat - 1 : beat;
+        if (position <= beat && position !== start) {
+          vx.seek(start);
+          await vx.settled();
+        }
+      }
       const el = live(original);
       if (!el || !enabled(el)) continue;
       const name = el.dataset.vxAction;
       const state = vx.state();
-      const expectChange = !pauseOnly(el, state);
+      const expectChange = !pauseOnly(el, state) && !(row && state.position === beat && !state.playing);
       const before = snapshot(state);
       const errors = vx.errors.length;
       if (!prepare(el)) continue;
+      const target = name === 'seek' && el.matches('input[type="range"]') ? el.valueAsNumber : beat;
       let changed = false;
       let failed = false;
       const failure = () => { failed = true; };
@@ -383,9 +396,16 @@ async function exercise(view) {
         window.removeEventListener('error', failure, true);
         window.removeEventListener('unhandledrejection', failure);
       }
-      if (failed || vx.errors.length !== errors ||
-          (expectChange && !changed && vx.state().view === view && snapshot() === before)) {
+      const after = vx.state();
+      if (failed || vx.errors.length !== errors || (target !== null && after.position !== target) ||
+          (expectChange && !changed && after.view === view && snapshot(after) === before)) {
         issue('dead-control', 'Action failed or had no effect.', [name]);
+      }
+      // A prediction pauses Next before a decision but never pauses Seek.
+      // Restore the preference after probing it, before testing another view.
+      if (name === 'predict' && after.predict?.on !== state.predict?.on) {
+        live(original)?.click();
+        await vx.settled();
       }
     }
   }
