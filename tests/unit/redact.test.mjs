@@ -190,6 +190,35 @@ test('empty values and layout continue masking across lines of text and diffs', 
   checkStatements(cases);
 });
 
+test('empty keys and block markers wait for content but leave sibling assignments readable', () => {
+  const comments = ['# note', ' // note', '-- note', '; note', '/* note', ' * note */'].join('\n');
+  checkStatements([
+    ['password:\n\n  ' + fake, 'password:\n\n  ' + marker],
+    ['password:\n# note\n  ' + fake, 'password:\n# note\n  ' + marker],
+    ['password:\n' + comments + '\n\nbuild(\n' + fake + '\n)',
+      'password:\n' + comments + '\n\n' + [marker, marker, marker].join('\n')],
+    ['"password":\n"' + fake + '"', '"password":\n' + marker],
+    ['secret: |\n' + fake, 'secret: ' + marker + '\n' + marker],
+    ['token:\nenabled: true', 'token:\nenabled: true'],
+    ['  token:\n\nconst enabled = true', '  token:\n\nconst enabled = true']
+  ]);
+});
+
+test('standalone encoded lines are masked in text, diff context and JSON strings', () => {
+  const encoded = Buffer.from('secret'.repeat(8)).toString('base64');
+  const hits = [{ kind: 'encoded-line', count: 1 }];
+  assert.deepEqual(redactText(encoded, identity), { text: marker, hits });
+  const lines = [{ t: ' ', s: encoded }];
+  const diff = redactDiff([{ path: 'config', status: 'modified', hunks: [{ lines }] }], identity);
+  assert.deepEqual(diff.value[0].hunks[0].lines, [{ t: ' ', s: marker }]);
+  assert.deepEqual(diff.hits, hits);
+  const json = redactJson({ text: '\t' + encoded.slice(0, 40) + '  ' }, identity);
+  assert.deepEqual(json, { value: { text: '\t' + marker }, hits, masked: ['$.text'] });
+  const kept = [encoded.slice(0, 39), fake.slice(0, 40)].join('\n');
+  assert.deepEqual(redactText(kept, identity), { text: kept, hits: [] });
+  assert.deepEqual(redactText(encoded, { ...identity, basis: 'illustrative' }), { text: encoded, hits: [] });
+});
+
 test('generated assignment matrix masks every secret fragment in text and added diff lines', t => {
   const keys = ['password', 'DB_PASSWORD', 'dbPassword', 'client_secret', 'api_key', 'apiToken',
     'config["password"]', "os.environ['DB_PASSWORD']", '"Cookie"'];
@@ -218,6 +247,7 @@ test('generated assignment matrix masks every secret fragment in text and added 
     const secret = ['Fake17', 'Bogus42'].join(joiner);
     const double = secret.replaceAll('"', '\\"');
     const threeLines = joiner === '\n' ? '\n' + secret : '\n' + secret + '\n';
+    const pending = /[\n"]/.test(secret) ? '"' + double + '"' : secret;
     const styles = {
       plain: secret + (joiner === '"' ? '\n"' : ''),
       double: '"' + double + '"',
@@ -236,9 +266,13 @@ test('generated assignment matrix masks every secret fragment in text and added 
       go: '`' + short + '\\`\ntoken := `' + secret + '`',
       yaml: '|\n  ' + secret.replaceAll('\n', '\n  '),
       commandHeader: '$(curl -H "Authorization: Bearer ' + double + '" https://example.org)',
-      commandFlag: '$(cmd --password=' + (/[\n"]/.test(secret) ? '"' + double + '"' : secret) + ')',
+      commandFlag: '$(cmd --password=' + pending + ')',
       overlap: `"demo"  # don't log\nother()\napi_key = '''\n${secret}\n'''`,
       nextLine: '\n"' + double + '"',
+      blankLine: '\n\n  ' + pending,
+      commentLine: '\n# note\n  ' + pending,
+      sameIndent: '\n' + pending,
+      flatScalar: '|\n' + pending,
       indentedBlock: '\n  item: "' + double.replaceAll('\n', '\n  ') + '"\n  other: value',
       deeper: '"demo"\n  part("' + double + '")',
       operator: '"demo"\n+ "' + double + '"',

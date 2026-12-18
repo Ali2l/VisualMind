@@ -23,6 +23,9 @@ const reference = /^(?:\$\{[A-Z_][A-Z0-9_]*\}|\$[A-Z_][A-Z0-9_]*|%[A-Z_][A-Z0-9_
 const awsKey = /^aws_(?:secret_access_key|session_token)$/i;
 const headerName = /\b(?:Authorization|Proxy-Authorization|Cookie|Set-Cookie|X-Api-Key|X-Auth-Token)$/i;
 const assignment = /(?<![\w-])([\w-]+)["']?(?:[ \t]*\])?[ \t]*(:=|=|:)[ \t]*/g;
+const sibling = /^(?:-[ \t]+)?(?:(?:export|const|let|var)[ \t]+)?(["']?)[\w-]+\1[ \t]*(?::=|:|=(?!=|>))/;
+const commentOnly = /^(?:#|\/\/|--|;|\/\*|\*)/;
+const encodedLine = /^[A-Za-z0-9+/=_-]{40,}$/;
 const continuation = /(?:[\\+,.(\[{:=]|&&|\|\|)$/;
 const leadingContinuation = /^[-+.?:,|&)\]}"'`]/;
 const closer = { '(': ')', '[': ']', '{': '}' };
@@ -88,7 +91,7 @@ function* assignments(line) {
 }
 
 function lineState(path) {
-  return { regions: [], go: extname(path ?? '').toLowerCase() === '.go' };
+  return { regions: [], waiting: [], go: extname(path ?? '').toLowerCase() === '.go' };
 }
 
 // The stack holds expected closers. A template interpolation pushes a brace
@@ -134,6 +137,7 @@ function scanConstructs(line, start, indent, state, from = start) {
     } else if ((ch === '|' || ch === '>') && (i === start || /[\s:=]/.test(line[i - 1])) &&
         scalar.test(line.slice(i))) {
       state.indent = indent;
+      state.awaitingValue = true;
       break;
     }
   }
@@ -169,7 +173,7 @@ function scanValue(line, key, region, regions) {
   return unfinished(region);
 }
 
-function advance(region, line, indent, leading) {
+function advance(region, line, indent, force) {
   if (region.tags?.length) {
     if (line.trim() === region.tags[0]) region.tags.shift();
     return true;
@@ -178,30 +182,60 @@ function advance(region, line, indent, leading) {
     if (indent > region.indent) return true;
     delete region.indent;
   }
-  if (!region.more && indent <= region.base && !leading) return false;
+  if (!region.more && indent <= region.base && !force) return false;
   scanConstructs(line, 0, indent, region);
   return true;
 }
 
+function resumeValues(state, indent, assignmentLine) {
+  const active = new Set(state.regions);
+  const scalarIndent = block => indent > block ? block : undefined;
+  for (const { region, block } of state.waiting) {
+    if (assignmentLine && indent <= region.base) continue;
+    // Reuse an active scan unless the comment opened a different construct.
+    // In particular, a gap inside a scalar must not duplicate that scalar.
+    if (active.has(region) && !region.stack.length && !region.tags?.length &&
+        scalarIndent(region.indent) === scalarIndent(block)) {
+      region.awaitingValue = true;
+    } else {
+      state.regions.push({ stack: [], go: state.go, base: region.base, indent: block,
+        awaitingValue: true, pending: region.pending });
+    }
+  }
+  state.waiting.length = 0;
+}
+
 function maskAssignments(line, strict, state, hit) {
   const indent = line.match(/^[ \t]*/)[0].length;
-  if (indent === line.length) {
-    // A blank ends layout continuation. Keep open constructs and pending values.
-    state.regions = state.regions.filter(unfinished);
-    return line;
-  }
+  const body = line.trimStart();
+  const gap = !body || commentOnly.test(body);
+  const leading = leadingContinuation.test(line.slice(indent));
+  const assignmentLine = sibling.test(body);
+  if (!gap && state.waiting.length) resumeValues(state, indent, assignmentLine);
 
   // Advance every region on the original line, even when another region
   // already hides it. All masks run to end of line, so the earliest wins.
-  const leading = leadingContinuation.test(line.slice(indent));
   state.regions = state.regions.filter(region => {
-    if (!advance(region, line, indent, leading)) return false;
+    let hide = leading;
+    if (region.awaitingValue) {
+      region.awaitingValue = false;
+      if (gap) {
+        // Layout or an open construct may independently cover the comment.
+        // Preserve that scan and resume the pending value after the gap.
+        state.waiting.push({ region, block: region.indent });
+      } else if (!assignmentLine || indent > region.base) {
+        hide = true;
+      }
+    }
+    if (indent === line.length) return unfinished(region);
+    if (!advance(region, line, indent, hide)) return false;
     if (region.pending) {
       hit(region.pending);
       delete region.pending;
     }
     return true;
   });
+  if (indent === line.length) return line;
   let cut = state.regions.length ? indent : line.length;
   const keys = [...assignments(line)];
   for (const key of keys) {
@@ -212,6 +246,7 @@ function maskAssignments(line, strict, state, hit) {
     const value = tail.trimEnd().replace(/[,;]$/, '').trimEnd();
     if (!value || (kind !== 'header' && exempt(value))) {
       region.more = !tail && separator !== ':';
+      region.awaitingValue = !tail.trim();
       region.pending = kind;
       continue;
     }
@@ -325,7 +360,13 @@ function scanner(options, diffLines) {
       // An empty diff row is a blank line. The zero-width match at the end
       // of a nonempty row (including one ending in CR) is not another row.
       if (!part && offset) return '';
-      return maskAssignments(line, mode, state, record) + ending;
+      const masked = maskAssignments(line, mode, state, record);
+      const body = line.trim();
+      if (!synthetic && encodedLine.test(body) && /[A-Za-z]/.test(body) && /\d/.test(body)) {
+        record('encoded-line');
+        return line.match(/^[ \t]*/)[0] + replacement + ending;
+      }
+      return masked + ending;
     });
     return applyRules(text, patterns, record);
   }
