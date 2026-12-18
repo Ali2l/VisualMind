@@ -1,7 +1,31 @@
-import { intersects, routes } from './route.js';
+import { edgeBox, intersects, routes } from './route.js';
 
 const pad = 16;
 const gap = 40;
+
+/** Padded rectangle in stage coordinates, excluding the floating controls.
+ * @param {object} viewport @param {object} [insets] @returns {object}
+ */
+export function fitArea(viewport, { top = 0, right = 0, bottom = 0, left = 0 } = {}) {
+  const padding = 32;
+  return {
+    x: left + padding, y: top + padding,
+    width: Math.max(1, viewport.width - left - right - 2 * padding),
+    height: Math.max(1, viewport.height - top - bottom - 2 * padding)
+  };
+}
+
+/** Fit can go below the manual zoom floor when the whole drawing requires it.
+ * @param {object} bounds @param {object} area @param {number} [maxScale] @returns {object}
+ */
+export function fitBounds(bounds, area, maxScale = 2.5) {
+  const k = Math.min(maxScale, area.width / (bounds.width || 1), area.height / (bounds.height || 1));
+  return {
+    x: area.x + area.width / 2 - ((bounds.x ?? 0) + bounds.width / 2) * k,
+    y: area.y + area.height / 2 - ((bounds.y ?? 0) + bounds.height / 2) * k,
+    k
+  };
+}
 
 function bounds(items) {
   let x = Infinity, y = Infinity, right = -Infinity, bottom = -Infinity;
@@ -233,8 +257,7 @@ export function project(model, source, sizes, hints = new Map(), fallback = fals
   const paths = routes(model, boxes, sizes.edgeLabels ?? new Map(), hints, fallback);
   const items = [...boxes.values()];
   for (const path of paths.values()) {
-    items.push(...path.points);
-    if (path.label) items.push(path.label);
+    items.push(...path.points, edgeBox(path));
   }
   return { boxes, paths, bounds: bounds(items), fallback };
 }

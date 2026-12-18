@@ -1,6 +1,6 @@
 import { h, svg, icon, on, clear } from '../../core/dom.js';
 import { createMeasure } from '../../core/measure.js';
-import { createPanZoom, fit, zoomStep } from '../../core/panzoom.js';
+import { createPanZoom, zoomStep } from '../../core/panzoom.js';
 import { renderLabel, sentence } from '../../core/rich.js';
 import { statusBadge } from '../../ui/status.js';
 import { defaultStatus, effectiveBasis } from '../../shared/evidence.js';
@@ -9,8 +9,8 @@ import { dirOf } from '../../shared/text.js';
 import { schema } from './schema.js';
 import { strings } from './strings.js';
 import { visibleModel, keyedEdges, filtersOf, zoomBand } from './model.js';
-import { layout, project } from './layout.js';
-import { center, pointAt, intersects, crossesBox } from './route.js';
+import { fitArea, fitBounds, layout, project } from './layout.js';
+import { center, edgeBox, pointAt, intersects, crossesBox } from './route.js';
 import { marksAt, beatPlayer, packet, travelPath } from './packets.js';
 
 function hue(kind) {
@@ -42,24 +42,15 @@ function line(d, name) {
   return path;
 }
 
-// The two-line clamp reserves the height during measurement. For Arabic, make
-// the visible end of an overflowing name a word boundary, even for a long token.
-function shortenArabic(text, width, font, pen, words) {
-  pen.font = font;
-  const fits = s => pen.measureText(s).width <= width + 0.5;
-  if (fits(text)) return text;
-  let line = '', start = 0, row = 1, end = 0;
-  for (const part of words.segment(text)) {
-    if (!fits(line + part.segment)) {
-      if (row === 2 || !fits(part.segment)) return text.slice(0, end).trimEnd() + '…';
-      row++;
-      start = part.index;
-      line = '';
-    }
-    line += part.segment;
-    if (fits(line + '…')) end = start + line.length;
-  }
-  return text;
+// Use the same readability steps in both trees. Rounding down keeps
+// labels at or above the minimum between steps and bounds the fit loop.
+function labelScale(k) {
+  return Math.max(0.25, Math.min(1, Math.floor(k * 20) / 20));
+}
+
+function textScale(el, k) {
+  el.style.setProperty('--vg-min', 11 / k + 'px');
+  el.style.setProperty('--vg-ar-min', 13 / k + 'px');
 }
 
 // Arrowheads use local coordinates so instances need no shared SVG ids.
@@ -128,15 +119,14 @@ function create(host) {
   const initial = visibleModel(view);
   const collapsed = new Set(initial.collapsed), expandedRows = new Set(), filters = new Set();
   const controls = new Map(), marks = new Map(), lines = new Map(), wrappers = new Map();
-  const names = new Map();
   const travel = {}, movement = {}, fading = {};
   const cleanups = [];
   let stage, world, layer, overlay, decoration, toolbar, navigation, tooltip, pan, measure, outgoing;
-  let sizes, model, graph, base, cursor, context, lastPos, lastResolution, band = 'full';
+  let natural, sizes, model, graph, base, cursor, context, lastPos, lastResolution, band = 'full';
   let order = [], focused, selection = host.selection, spotlight = [], hovered, timer, tapped;
   let legendOpen = false, suppressStep = false, fitting = false, fitted = false, reported = false;
   let transform = { x: 0, y: 0, k: 1 }, adjustment = { x: 0, y: 0, k: 1 };
-  let firstScale = 1;
+  let firstScale = 1, syncing = false, fittedArea;
   const viewport = () => ({ width: stage.clientWidth, height: stage.clientHeight });
   const paused = () => actions.pause?.();
   const getCursor = () => key ? host.cursor(key) : null;
@@ -180,7 +170,7 @@ function create(host) {
     const name = tx(n.name).s;
     const kind = n.icon ?? custom?.icon ?? n.kind;
     const kindIcon = icon(kind === 'store' ? 'database' : kind);
-    const copy = h('span', { class: 'vg-copy' }, label(names.get(n.id) ?? n.name, 'vg-name'),
+    const copy = h('span', { class: 'vg-copy' }, label(n.name, 'vg-name'),
       n.sub && label(n.sub, 'vg-sub'), badge(n, own(doc.entities, n.id)?.refs));
     const el = button('graph-select', { class: 'vg-node', dir: context.dir, tabindex: -1, title: name,
       'aria-label': name + ' · ' + kindName(n.kind), dataset: { vxNode: n.id, kind: n.kind,
@@ -221,10 +211,13 @@ function create(host) {
       glyph, e.label && label(e.label, 'vg-edge-label'), status));
   }
 
-  function readSizes() {
-    const bin = h('div', { class: 'vg-sizing', 'aria-hidden': true });
-    names.clear();
-    const cards = new Map();
+  function tierAt(k) {
+    return host.mode !== 'full' && k >= 0.85 ? 'compact' : zoomBand(k);
+  }
+
+  function readSizes(k = 1) {
+    const bin = h('div', { class: 'vg-world vg-sizing', 'aria-hidden': true, dataset: { band: tierAt(k) } });
+    textScale(bin, k);
     const nodes = new Map(), labels = new Map(), entries = [];
     function add(table, key, el) {
       const serial = entries.length;
@@ -234,11 +227,7 @@ function create(host) {
     }
     for (const v of familyViews) {
       const index = visibleModel(v).index;
-      for (const n of v.nodes) {
-        const card = nodeCard(n);
-        if (v === view) cards.set(n, card);
-        add(nodes, n.id, card);
-      }
+      for (const n of v.nodes) add(nodes, n.id, nodeCard(n));
       for (const g of v.groups ?? []) add(nodes, g.id, groupTab({ ...g, collapsed: true, count: index.members.get(g.id) }));
       for (const e of keyedEdges(v)) {
         const plate = edgePlate(e);
@@ -247,28 +236,21 @@ function create(host) {
     }
     stage.append(bin);
     const measured = measure.read(nodes, labels);
-    const pen = h('canvas', null).getContext('2d');
-    const words = new Intl.Segmenter('ar', { granularity: 'word' });
-    for (const [n, card] of cards) {
-      const text = typeof n.name === 'string' ? n.name : n.name.ar;
-      if (dirOf(text) !== 'rtl') continue;
-      const el = card.querySelector('.vg-name bdi[dir="rtl"]');
-      if (!el) continue;
-      const short = shortenArabic(text, el.clientWidth, getComputedStyle(el).font, pen, words);
-      if (short !== text) names.set(n.id, typeof n.name === 'string' ? short : { ...n.name, ar: short });
-    }
     bin.remove();
-    function maxima(values) {
-      const result = new Map();
+    function maxima(values, baseline) {
+      const result = new Map(baseline);
       for (const [serial, size] of values) {
         const id = entries[serial], old = result.get(id);
         // offsetWidth rounds fractional advances, so reserve the pixel that
         // can otherwise push the last word or flex item onto another line.
-        result.set(id, { width: Math.max(old?.width ?? 0, size.width + 1), height: Math.max(old?.height ?? 0, size.height) });
+        result.set(id, { width: Math.max(old?.width ?? 0, size.width + 1), height: Math.max(old?.height ?? 0, size.height + 1) });
       }
       return result;
     }
-    sizes = { nodes: maxima(measured.nodes), edgeLabels: maxima(measured.edgeLabels) };
+    // Keep room for the full card when compact labels need a larger font.
+    const full = k < 1 ? natural : null;
+    sizes = { scale: k, nodes: maxima(measured.nodes, full?.nodes), edgeLabels: maxima(measured.edgeLabels, full?.edgeLabels) };
+    if (k === 1) natural = sizes;
   }
 
   function geometry(set) {
@@ -315,11 +297,9 @@ function create(host) {
     layer.append(group);
     lines.set(edge.key, group);
     const control = edgePlate(edge);
-    const middle = pointAt(path, 0.5);
-    const box = path.label ?? { x: middle.x - 16, y: middle.y - 16, width: 32, height: 32 };
     const wrap = h('div', { class: 'vg-edge', dataset: { element: edge.key } });
     const badges = h('span', { class: 'vg-marks', dir: context.dir });
-    position(wrap, box);
+    position(wrap, edgeBox(path));
     wrap.append(control, badges);
     controls.set(edge.key, control);
     wrappers.set(edge.key, wrap);
@@ -531,9 +511,8 @@ function create(host) {
     world.style.transform = `translate(${x}px, ${y}px) scale(${k})`;
     stage.style.backgroundPosition = `${x}px ${y}px`;
     stage.style.backgroundSize = `${24 * k}px ${24 * k}px`;
-    stage.style.setProperty('--vg-min', 11 / k + 'px');
-    stage.style.setProperty('--vg-ar-min', 13 / k + 'px');
-    const tier = host.mode !== 'full' && k >= 0.85 ? 'compact' : zoomBand(k);
+    textScale(stage, labelScale(k));
+    const tier = tierAt(k);
     if (tier !== band) {
       const restore = world.contains(stage.ownerDocument.activeElement);
       const prior = world;
@@ -557,51 +536,79 @@ function create(host) {
     if (outgoing) outgoing.style.transform = world.style.transform;
   }
 
-  // PanZoom owns pointer-space deltas. Apply a world-space correction after
-  // a reveal or toggle, keeping pointer-centred zoom invariant.
+  // The shared controller caps fit at 1. Rebase its pointer coordinates
+  // at a supported scale and carry any extra magnification in the view.
   function placeViewport(next) {
-    const raw = pan.transform;
-    if (next.k !== transform.k && next.k <= 1) {
-      const prior = fitting;
-      fitting = true;
-      adjustment = { x: 0, y: 0, k: 1 };
-      const { x, y, k } = next;
+    if (next.k !== transform.k || fitting) {
       const { width, height } = viewport();
-      if (!pan.fit({ x: -x / k, y: -y / k, width: width / k, height: height / k }, 0)) change(raw);
-      fitting = prior;
-      return;
+      const k = Math.max(0.25, Math.min(1, next.k));
+      syncing = true;
+      pan.fit({ x: 0, y: 0, width: width / k, height: height / k }, 0);
+      syncing = false;
     }
+    const raw = pan.transform;
     adjustment = { x: (next.x - raw.x) / raw.k, y: (next.y - raw.y) / raw.k, k: next.k / raw.k };
     applyTransform(next);
   }
 
   function change(raw) {
-    if (!fitting) {
-      paused();
-      fitted = false;
+    if (syncing) return;
+    paused();
+    fitted = false;
+    const requested = raw.k * adjustment.k;
+    const k = Math.min(2.5, Math.max(Math.min(0.25, transform.k), requested));
+    const next = { x: raw.x + raw.k * adjustment.x, y: raw.y + raw.k * adjustment.y, k };
+    if (requested !== k) {
+      // Clamp the pointer-centred translation by the same fraction as zoom.
+      const fraction = (k - transform.k) / (requested - transform.k);
+      next.x = transform.x + (next.x - transform.x) * fraction;
+      next.y = transform.y + (next.y - transform.y) * fraction;
     }
-    applyTransform({ x: raw.x + raw.k * adjustment.x, y: raw.y + raw.k * adjustment.y,
-      k: Math.min(2.5, Math.max(0.25, raw.k * adjustment.k)) });
+    if (requested !== k || adjustment.k !== 1 && k <= 1) placeViewport(next);
+    else applyTransform(next);
+  }
+
+  function availableArea(rect = stage.getBoundingClientRect(), size = rect) {
+    const top = toolbar.getBoundingClientRect(), bottom = navigation.getBoundingClientRect();
+    return fitArea(size, {
+      top: top.height ? top.bottom - rect.top : 0,
+      bottom: bottom.height ? rect.bottom - bottom.top : 0
+    });
   }
 
   function fitGraph(first = false) {
     fitting = true;
-    adjustment = { x: 0, y: 0, k: 1 };
-    const size = viewport();
-    if (first && fit(base.bounds, size).k < 0.5) {
-      for (const g of view.groups ?? []) if (!g.parent) collapsed.add(g.id);
+    const area = availableArea(), old = base;
+    sizes = natural;
+    let next;
+    for (;;) {
       base = geometry(collapsed);
-      render();
+      next = fitBounds(base.bounds, area);
+      if (first && next.k < 0.5) {
+        const prior = collapsed.size;
+        for (const g of view.groups ?? []) if (!g.parent) collapsed.add(g.id);
+        if (collapsed.size !== prior) {
+          sizes = natural;
+          continue;
+        }
+      }
+      if (next.k < 0.5 && view.groups?.length) {
+        const blocks = visibleModel(view, { collapsed, band: 'blocks' });
+        const projected = project(blocks, base.boxes, sizes);
+        next = fitBounds(projected.bounds, area, next.k);
+      }
+      // Larger minimum fonts can wrap, changing the layout and its fit.
+      const scale = labelScale(next.k);
+      if (scale >= sizes.scale) break;
+      readSizes(scale);
     }
-    if (!pan.fit(base.bounds)) change(pan.transform);
-    const centered = first && transform.k < 0.5;
-    if (centered) {
-      const id = model.representative.get(view.nodes[0]?.id);
-      const p = center(base.boxes.get(id) ?? base.bounds);
-      placeViewport({ k: 0.5, x: size.width / 2 - p.x / 2, y: size.height / 2 - p.y / 2 });
+    if ((old !== base || !fitted && !first) && tierAt(next.k) === band) {
+      render(world.contains(stage.ownerDocument.activeElement));
     }
-    if (first) firstScale = transform.k;
-    fitted = !centered;
+    placeViewport(next);
+    if (first || fitted) firstScale = transform.k;
+    fittedArea = area;
+    fitted = true;
     fitting = false;
   }
 
@@ -635,9 +642,10 @@ function create(host) {
       collapsed.delete(id);
       base = geometry(collapsed);
       const rect = base.boxes.get(id);
-      const k = Math.max(0.5, fit(rect, viewport()).k);
+      const area = availableArea();
+      const k = Math.max(0.5, fitBounds(rect, area).k);
       const p = center(rect);
-      placeViewport({ k, x: stage.clientWidth / 2 - k * p.x, y: stage.clientHeight / 2 - k * p.y });
+      placeViewport({ k, x: area.x + area.width / 2 - k * p.x, y: area.y + area.height / 2 - k * p.y });
       rove(id, true);
       return;
     }
@@ -865,17 +873,19 @@ function create(host) {
       }
       plates.push([id, path.label]);
     }
-    const area = stage.getBoundingClientRect();
+    const stageRect = stage.getBoundingClientRect(), area = availableArea(stageRect);
+    const outside = (x, y, width, height) => x < area.x - 1 || y < area.y - 1 ||
+      x + width > area.x + area.width + 1 || y + height > area.y + area.height + 1;
     if (fitted) {
       const { x, y, width, height } = graph.bounds;
       const left = transform.x + x * transform.k, top = transform.y + y * transform.k;
-      if (left < -1 || top < -1 || left + width * transform.k > area.width + 1 ||
-          top + height * transform.k > area.height + 1) add('offstage', [], 'Graph extends beyond fitted stage');
+      if (outside(left, top, width * transform.k, height * transform.k)) {
+        add('offstage', [], 'Graph extends beyond fitted stage');
+      }
     }
     for (const [id, el] of controls) {
-      const box = el.getBoundingClientRect();
-      if (fitted && (box.left < area.left - 1 || box.top < area.top - 1 ||
-          box.right > area.right + 1 || box.bottom > area.bottom + 1)) {
+      const box = (graph.boxes.get(id)?.expanded ? wrappers.get(id) : el).getBoundingClientRect();
+      if (fitted && outside(box.left - stageRect.left, box.top - stageRect.top, box.width, box.height)) {
         add('offstage', [id], 'Outside fitted bounds');
       }
       for (const label of el.querySelectorAll('bdi[lang]')) {
@@ -892,7 +902,7 @@ function create(host) {
       }
     }
     const all = collapsed.size ? geometry(new Set()) : base;
-    if (fit(all.bounds, { width: 1440, height: 900 }).k < 0.5) {
+    if (fitBounds(all.bounds, availableArea(stageRect, { width: 1440, height: 900 })).k < 0.5) {
       add('fit-scale', [], 'Expanded graph fits below half scale');
     }
     return findings;
@@ -947,6 +957,18 @@ function create(host) {
     base = geometry(collapsed);
     render();
     fitGraph(true);
+    document.fonts.ready.then(() => {
+      if (stage.isConnected) resizeLabels();
+    });
+    // The shell can finish laying out the caption and player after mount,
+    // without a window resize. Preserve a reader's manual viewport.
+    const observer = new ResizeObserver(() => {
+      if (!fitted) return;
+      const area = availableArea();
+      if (area.width !== fittedArea.width || area.height !== fittedArea.height || area.y !== fittedArea.y) fitGraph();
+    });
+    for (const target of [stage, toolbar, navigation]) observer.observe(target);
+    cleanups.push(() => observer.disconnect());
     lastPos = cursor?.pos;
     lastResolution = cursor?.resolution;
   }
@@ -958,12 +980,13 @@ function create(host) {
     if (changed.has('selection') && 'selection' in host) selection = host.selection;
     if (changed.has('cursor') || changed.has('pos')) suppressStep = false;
     const advance = changed.has('pos') && cursor?.resolution === lastResolution && cursor?.pos === lastPos + 1;
-    if (prior !== context.status) resizeLabels();
-    else if (changed.has('lang') || changed.has('theme')) {
+    if (prior !== context.status || changed.has('lang') || changed.has('size')) {
+      stage.setAttribute('aria-label', tx(view.title).s);
+      resizeLabels();
+    } else if (changed.has('theme')) {
       stage.setAttribute('aria-label', tx(view.title).s);
       render(world.contains(stage.ownerDocument.activeElement));
     } else draw(advance);
-    if (changed.has('size')) fitGraph();
     lastPos = cursor?.pos;
     lastResolution = cursor?.resolution;
   }
