@@ -12,7 +12,7 @@ const headerNames = ['Authorization', 'Proxy-Authorization', 'Cookie', 'Set-Cook
 function addedDiffText(input, options) {
   const lines = input.split('\n').map(s => ({ t: '+', s }));
   const file = { path: options.path ?? 'config', status: 'added', hunks: [{ lines }] };
-  return redactDiff([file], identity).value[0].hunks[0].lines.map(line => line.s).join('\n');
+  return redactDiff([file], options).value[0].hunks[0].lines.map(line => line.s).join('\n');
 }
 
 test('fake credentials, payment numbers and key blocks are removed without disclosing matches', () => {
@@ -39,17 +39,17 @@ test('fake credentials, payment numbers and key blocks are removed without discl
   }
 });
 
-test('masking keeps keys, separators, spacing and quotes', () => {
+test('masking keeps keys, separators and spacing up to the value', () => {
   const cases = [
-    ['dbPassword = "', '"'], ['DB_PASSWORD='], ['password: '], ['Authorization: '],
-    ['Server=db;Password=', ';Database=app'], ['password = "', '"'], ['api_key: "', '"'],
-    ['AccountKey=', '', fake + '=='], ['sig='], ['X-Amz-Signature='],
-    ['Authorization\t:\t"', '"  '], ['"client_secret": \'', "'"],
-    ['-H "Authorization: ', '"', 'Bearer ' + fake], ['Proxy-Authorization: ', '', 'Bearer ' + fake]
+    ['dbPassword = ', '"' + fake + '"'], ['DB_PASSWORD='], ['password: '], ['Authorization: '],
+    ['Server=db;Password=', fake + ';Database=app'], ['password = ', '"' + fake + '"'],
+    ['api_key: ', '"' + fake + '"'], ['AccountKey=', fake + '=='], ['sig='], ['X-Amz-Signature='],
+    ['Authorization\t:\t', '"' + fake + '"  '], ['"client_secret": ', "'" + fake + "'"],
+    ['-H "Authorization: ', 'Bearer ' + fake + '"'], ['Proxy-Authorization: ', 'Bearer ' + fake]
   ];
-  for (const [prefix, suffix = '', secret = fake] of cases) {
-    const result = redactText(prefix + secret + suffix, identity);
-    assert.equal(result.text, prefix + marker + suffix);
+  for (const [prefix, value = fake] of cases) {
+    const result = redactText(prefix + value, identity);
+    assert.equal(result.text, prefix + marker);
     assert.equal(JSON.stringify(result).includes(fake), false);
   }
 });
@@ -74,7 +74,8 @@ test('only whole literals and complete references are exempt from masking', () =
     const expected = kept.includes(value) ? value : marker;
     assert.equal(redactText('password=' + value, identity).text, 'password=' + expected);
     for (const options of [identity, code]) {
-      assert.equal(redactText('password="' + value + '"', options).text, 'password="' + expected + '"');
+      const quoted = 'password="' + value + '"';
+      assert.equal(redactText(quoted, options).text, kept.includes(value) ? quoted : 'password=' + marker);
       assert.equal(redactText('user=x&password=' + value, options).text, 'user=x&password=' + expected);
     }
   }
@@ -82,15 +83,18 @@ test('only whole literals and complete references are exempt from masking', () =
 
 test('reference exemptions respect environment name case and quoting', () => {
   const masked = [
-    ["password: '", ['$', 'ecret', 'Pass'].join(''), "'"],
-    ['token = "', '$(' + 'not-a-command', '"'],
-    ['secret: ', '$' + 'lowercase', ''],
-    ["password: '", '${DB_PASSWORD}', "'"]
+    ['password: ', ["'$", 'ecret', "Pass'"].join('')],
+    ['token = ', '"$(' + 'not-a-command"'],
+    ['token = ', '"$(lookup " + "' + fake + '" + ")"'],
+    ['password = ', '"{{ start" + "' + fake + '" + "}}"'],
+    ['secret: ', '$' + 'lowercase'],
+    ['password: ', "'${DB_PASSWORD}'"]
   ];
-  const kept = ['password: ${DB_PASSWORD}', 'password: "$DB_PASSWORD"', 'token: {{ vault.token }}'];
+  const kept = ['password: ${DB_PASSWORD}', 'password: "$DB_PASSWORD"', 'token: {{ vault.token }}',
+    'password: ${DB_PASSWORD},  ', 'token = "$NAME" ;', 'secret = false;'];
   for (const options of [identity, code]) {
-    for (const [prefix, value, suffix] of masked) {
-      assert.equal(redactText(prefix + value + suffix, options).text, prefix + marker + suffix);
+    for (const [prefix, value] of masked) {
+      assert.equal(redactText(prefix + value, options).text, prefix + marker);
     }
     for (const line of kept) assert.equal(redactText(line, options).text, line);
   }
@@ -99,18 +103,18 @@ test('reference exemptions respect environment name case and quoting', () => {
 test('headers mask the entire value, including all cookie pairs', () => {
   const pairs = 'lang=en;sid=' + fake;
   const cases = [
-    ['Cookie: ', pairs, ''],
-    ['Set-Cookie: ', 'a=1; sid=' + fake + '; Path=/', ''],
-    ['Cookie: ', '"lang=en", sid=' + fake, ''],
-    ['+  cOoKiE: ', pairs, ''],
-    ['-H "Cookie: ', pairs, '"'],
-    ['"Cookie: ', 'lang="en";sid=' + fake, '"'],
-    ['"Cookie": "', pairs, '",'],
-    ['headers["Authorization"] = "', 'Bearer ' + fake, '";']
+    ['Cookie: ', pairs],
+    ['Set-Cookie: ', 'a=1; sid=' + fake + '; Path=/'],
+    ['Cookie: ', '"lang=en", sid=' + fake],
+    ['+  cOoKiE: ', pairs],
+    ['-H "Cookie: ', pairs + '"'],
+    ['"Cookie: ', 'lang="en";sid=' + fake + '"'],
+    ['"Cookie": ', '"' + pairs + '",'],
+    ['headers["Authorization"] = ', '"Bearer ' + fake + '";']
   ];
-  for (const [prefix, value, suffix] of cases) {
-    const result = redactText(prefix + value + suffix, code);
-    assert.equal(result.text, prefix + marker + suffix);
+  for (const [prefix, value] of cases) {
+    const result = redactText(prefix + value, code);
+    assert.equal(result.text, prefix + marker);
     assert.deepEqual(result.hits, [{ kind: 'header', count: 1 }]);
   }
 });
@@ -118,19 +122,43 @@ test('headers mask the entire value, including all cookie pairs', () => {
 test('template literals mask through the closing backtick in code and added diff lines', () => {
   const options = { ...identity, path: 'src/a.js' };
   const input = ['password = `' + fake, fake + '\\`' + fake, fake + '`;', 'keep()'].join('\n');
-  const expected = ['password = `' + marker, marker, marker + '`;', 'keep()'].join('\n');
+  const expected = ['password = ' + marker, marker, marker, 'keep()'].join('\n');
   assert.equal(redactText(input, options).text, expected);
   assert.equal(addedDiffText(input, options), expected);
 });
 
+test('embedded headers, nested templates, Go raw strings and subscript assignments fail closed', () => {
+  const cases = [
+    ['a.py', 'request("Cookie: lang=en", password="""first\n' + fake + '\n""")',
+      ['request("Cookie: ' + marker, marker, marker]],
+    ['a.js', 'password = `a ${ `b` } c\n' + fake + '`', ['password = ' + marker, marker]],
+    ['a.go', 'password := `' + short + '\\`\ntoken := `' + fake + '`', ['password := ' + marker, 'token := ' + marker]],
+    ['a.py', 'config["password"] = "' + fake + '"', ['config["password"] = ' + marker]],
+    ['a.py', "os.environ['DB_PASSWORD'] = '" + fake + "'", ["os.environ['DB_PASSWORD'] = " + marker]],
+    ['a.js', '{ a: 1, "Cookie": "lang=en;sid=' + fake + '", b: 2 }', ['{ a: 1, "Cookie": ' + marker]],
+    ['a.js', '"Authorization": "Bearer " + "' + fake + '"', ['"Authorization": ' + marker]]
+  ];
+  for (const [path, statement, masked] of cases) {
+    const input = statement + '\nkeep()';
+    const expected = [...masked, 'keep()'].join('\n');
+    for (const options of [identity, { ...identity, path }]) {
+      assert.equal(redactText(input, options).text, expected);
+      assert.equal(addedDiffText(input, options), expected);
+    }
+  }
+});
+
 test('generated assignment matrix masks every secret fragment in text and added diff lines', t => {
-  const keys = ['password', 'DB_PASSWORD', 'dbPassword', 'client_secret', 'api_key', 'apiToken'];
+  const keys = ['password', 'DB_PASSWORD', 'dbPassword', 'client_secret', 'api_key', 'apiToken',
+    'config["password"]', "os.environ['DB_PASSWORD']", '"Cookie"'];
   const separators = ['=', ' = ', ': '];
-  const modes = [identity, { ...identity, path: 'src/a.py' }];
-  const skipped = { multiline: 0, codeToken: 0, codeBlock: 0 };
+  const modes = [identity, code];
+  const skipped = { multiline: 0, codeToken: 0 };
+  const after = 'keep()';
   let tested = 0;
 
-  function check(input, options, secret, key, label) {
+  function check(statement, options, secret, key, label) {
+    const input = statement + '\n' + after;
     const diff = addedDiffText(input, options);
     for (const [carrier, output] of [['text', redactText(input, options).text], ['diff', diff]]) {
       const description = label + ' ' + carrier;
@@ -139,6 +167,7 @@ test('generated assignment matrix masks every secret fragment in text and added 
       for (let i = 0; i <= secret.length - 4; i++) {
         assert.ok(!output.includes(secret.slice(i, i + 4)), description);
       }
+      assert.ok(output.endsWith('\n' + after), description);
       tested++;
     }
   }
@@ -148,15 +177,21 @@ test('generated assignment matrix masks every secret fragment in text and added 
     const double = secret.replaceAll('"', '\\"');
     const threeLines = joiner === '\n' ? '\n' + secret : '\n' + secret + '\n';
     const styles = {
-      plain: secret,
+      plain: secret + (joiner === '"' ? '\n"' : ''),
       double: '"' + double + '"',
       single: "'" + secret + "'",
       header: '"Cookie: lang=en;sid=' + double + ';Path=/"',
-      open: '"' + double,
+      open: '"' + double + '\n"',
       triple: '"""' + secret + '"""',
       multiline: '"""' + threeLines + '"""',
       template: '`' + threeLines + '`',
-      openTemplate: '`' + threeLines,
+      openTemplate: '`' + threeLines + '\n`',
+      nested: '`a ${ fn({key: `b ${x}\n' + secret + '`}) } c\n' + secret + '`',
+      continued: '"first\n  ' + double + '"',
+      heredoc: '<<TAG\n' + secret + '\nTAG',
+      quotedHeredoc: "<<-'END'\n  " + secret + '\n  END',
+      call: 'build(\n  "' + double + '")',
+      go: '`' + short + '\\`\ntoken := `' + secret + '`',
       yaml: '|\n  ' + secret.replaceAll('\n', '\n  ')
     };
     for (const options of modes) {
@@ -164,7 +199,7 @@ test('generated assignment matrix masks every secret fragment in text and added 
         const pairs = 'lang=en;sid=' + double + ';Path=/';
         for (const key of headerNames) {
           const inputs = [
-            key + ': ' + pairs,
+            key + ': ' + pairs + (joiner === '"' ? '\n"' : ''),
             '"' + key + '": "' + pairs + '"',
             'headers["' + key + '"] = "' + pairs + '"'
           ];
@@ -176,14 +211,14 @@ test('generated assignment matrix masks every secret fragment in text and added 
       for (const [style, value] of Object.entries(styles)) {
         for (const key of keys) {
           for (const separator of separators) {
-            // Each skip accounts for both carriers. A literal newline only
-            // fits a multiline style. In code the bare | is a one-byte token.
-            if (joiner === '\n' && !['multiline', 'template', 'openTemplate', 'yaml'].includes(style)) skipped.multiline += 2;
-            else if (options.path && style === 'plain' && /[ ,]/.test(secret)) skipped.codeToken += 2;
-            else if (options.path && style === 'yaml') skipped.codeBlock += 2;
+            // Each skip accounts for both carriers. Plain values cannot span
+            // lines or contain multiple code tokens outside a header.
+            if (joiner === '\n' && style === 'plain') skipped.multiline += 2;
+            else if (options.path && key !== '"Cookie"' && style === 'plain' && /[ ,]/.test(secret)) skipped.codeToken += 2;
             else {
               const label = JSON.stringify([joiner, key, separator, style, options.path ?? 'strict']);
-              check(key + separator + value, options, secret, key, label);
+              const mode = style === 'go' ? { ...options, path: 'src/a.go', strict: !options.path } : options;
+              check(key + separator + value, mode, secret, key, label);
             }
           }
         }
@@ -197,19 +232,19 @@ test('code assignments recognize embedded names, auth parts and single-token pla
   const names = ['dbPassword', 'DB_PASSWORD', 'client_secret', 'apiToken', 'X-Api-Key',
     'awsSecretAccessKey', 'basicAuth', 'auTh', 'auth_token', 'serviceCredential', 'accessKey', 'private_key'];
   for (const name of names) {
-    assert.equal(redactText(name + ' = "' + short + '"', code).text, name + ' = "' + marker + '"', name);
+    assert.equal(redactText(name + ' = "' + short + '"', code).text, name + ' = ' + marker, name);
   }
   const digit = ['fake', '0000'].join('');
   const long = 'fake'.repeat(5);
-  const masked = ['DB_PASSWORD=' + digit, 'client_secret: ' + long, 'auth=' + digit];
+  const masked = ['DB_PASSWORD=' + digit, 'client_secret: ' + long, 'auth=' + digit, 'password=' + digit + ';'];
   assert.equal(redactText(masked.join('\n'), code).text,
-    ['DB_PASSWORD=' + marker, 'client_secret: ' + marker, 'auth=' + marker].join('\n'));
+    ['DB_PASSWORD=' + marker, 'client_secret: ' + marker, 'auth=' + marker, 'password=' + marker].join('\n'));
   const text = ['connect(host=h, password=pwd)', 'password: string', 'token = getToken()', 'const password = userInput;',
     'author = "Jane"', 'authorize = "fake"', 'password=undefined', 'pwd=' + digit.slice(1),
-    'token=' + long.slice(1), 'token=' + digit + ' words', 'password=' + digit + ';'].join('\n');
+    'token=' + long.slice(1), 'token=' + digit + ' words'].join('\n');
   assert.deepEqual(redactText(text, code), { text, hits: [] });
   assert.deepEqual(redactText(text, { ...identity, strict: false }), { text, hits: [] });
-  assert.equal(redactText('password = "' + short + '"', code).text, 'password = "' + marker + '"');
+  assert.equal(redactText('password = "' + short + '"', code).text, 'password = ' + marker);
 });
 
 test('joined pairs and exact AWS keys bypass code heuristics', () => {
@@ -221,9 +256,10 @@ test('joined pairs and exact AWS keys bypass code heuristics', () => {
     'aws_secret_access_key = ' + 'fake'.repeat(10), 'aws_session_token=' + short
   ].join('\n');
   for (const options of [identity, code]) {
-    assert.equal(redactText(connection, options).text, 'Server=db;Password=' + marker + ';Database=app;opt.id=7');
+    assert.equal(redactText(connection, options).text, 'Server=db;Password=' + marker);
     const result = redactText(input, options);
-    assert.equal(result.text, input.replaceAll(short, marker).replace('fake'.repeat(10), marker));
+    assert.equal(result.text, ['dsn = ', 'https://example.test/login?user=a&password=', '?apiToken=',
+      'client_secret=', 'aws_secret_access_key = ', 'aws_session_token='].map(key => key + marker).join('\n'));
     assert.equal(JSON.stringify(result).includes(short), false);
     assert.equal(JSON.stringify(result).includes('fake'), false);
   }

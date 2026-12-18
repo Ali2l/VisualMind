@@ -1,3 +1,8 @@
+// Redaction is a second line of defence behind the file deny-list.
+// Keep the first sensitive key and separator, then mask the rest of the line.
+// Strict mode covers plain values too. Always mask nonempty header values.
+// Hide continuation lines through the last close, on either side of a diff.
+// When uncertain, keep hiding. This masks more than strictly needed by design.
 import os from 'node:os';
 import { extname } from 'node:path';
 import { isDenied } from './paths.mjs';
@@ -8,7 +13,6 @@ const illustrative = new Set(['illustrative', 'conceptual', 'hypothetical']);
 const beginKey = /-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY(?: BLOCK)?-----/;
 const endKey = /-----END (?:[A-Z0-9 ]+ )?PRIVATE KEY(?: BLOCK)?-----/;
 
-const assignmentWord = /pass|pwd|secret|token|(?:api|access|private)[_-]?key|credential/i;
 const codeExtensions = new Set([
   'js', 'mjs', 'cjs', 'jsx', 'ts', 'tsx', 'py', 'go', 'java', 'kt', 'kts', 'swift', 'dart', 'rb',
   'php', 'c', 'h', 'cc', 'cpp', 'hpp', 'cs', 'rs', 'scala', 'lua', 'pl', 'r', 'm', 'mm', 'sql', 'vue', 'svelte'
@@ -18,7 +22,11 @@ const plainLiteral = /^(?:true|false|null|none|undefined|yes|no|on|off)$/i;
 const reference = /^(?:\$\{[A-Z_][A-Z0-9_]*\}|\$[A-Z_][A-Z0-9_]*|%[A-Z_][A-Z0-9_]*%|\{\{[^}]*\}\})$/;
 const awsKey = /^aws_(?:secret_access_key|session_token)$/i;
 const headerName = /\b(?:Authorization|Proxy-Authorization|Cookie|Set-Cookie|X-Api-Key|X-Auth-Token)$/i;
-const assignment = /(?<![\w-])([\w-]+)((?:["'](?:[ \t]*\])?)?[ \t]*(?:=|:(?!\/\/))[ \t]*)/g;
+const assignment = /(?<![\w-])([\w-]+)["']?(?:[ \t]*\])?[ \t]*(?::=|=|:)[ \t]*/g;
+const continuation = /(?:[\\+,.(\[{:=]|&&|\|\|)$/;
+const closer = { '(': ')', '[': ']', '{': '}' };
+const heredoc = /^<<[-~]?[ \t]*(?:(["'`])([^"'`]+)\1|([\w.-]+))/;
+const scalar = /^[|>](?:[+-]?\d?|\d[+-])[ \t]*(?:#.*)?$/;
 const nextPair = /[;&][\w.-]+=/;
 const pairStart = /(?<![^\s;&?"'`])[\w.-]+=/;
 
@@ -36,14 +44,6 @@ function hasAuthPart(name) {
     if (boundary(index) && boundary(index + 4)) return true;
   }
   return false;
-}
-
-function closingQuote(line, start, quote, limit = line.length) {
-  for (let i = start; i < limit; i++) {
-    if (line[i] === '\\') i++;
-    else if (line.startsWith(quote, i)) return i;
-  }
-  return limit;
 }
 
 function commandReference(value) {
@@ -64,111 +64,123 @@ function codeValue(value) {
     (/\d/.test(value) || value.length >= 20);
 }
 
-function assignmentKind(name, separator, quoted) {
-  if (headerName.test(name) && (separator.includes(':') || quoted)) return 'header';
-  if (separator.includes(']')) return;
-  if (separator === '=') {
-    if (/\bAccountKey$/i.test(name)) return 'account-key';
-    if (/\b(?:sig|X-Amz-Signature)$/i.test(name)) return 'signature';
+function exempt(value) {
+  if (value.startsWith("'")) return value.endsWith("'") && plainLiteral.test(value.slice(1, -1));
+  if (value.startsWith('"')) {
+    // A concatenation of strings cannot be a single quoted reference.
+    if (!/^"(?:[^"\\]|\\.)*"$/.test(value)) return false;
+    value = value.slice(1, -1);
   }
-  if (assignmentWord.test(name) || hasAuthPart(name)) return 'assignment';
+  return plainLiteral.test(value) || reference.test(value) || commandReference(value);
 }
 
-// Carry only multiline delimiters between lines. Keep the original line breaks
-// so the same scanner can process each side of a patch.
+function assignmentKind(name) {
+  if (headerName.test(name)) return 'header';
+  if (/\bAccountKey$/i.test(name)) return 'account-key';
+  if (/\b(?:sig|X-Amz-Signature)$/i.test(name)) return 'signature';
+  if (sensitive.test(name) || hasAuthPart(name)) return 'assignment';
+}
+
+function* assignments(line) {
+  for (const { 0: prefix, 1: name, index } of line.matchAll(assignment)) {
+    let kind = assignmentKind(name);
+    if (!kind) continue;
+    const start = index + prefix.length;
+    if (kind === 'assignment' && prefix === name + '=' && (!index || /[\s;&?"'`]/.test(line[index - 1]))) {
+      const earlier = line.search(pairStart);
+      if (nextPair.test(line.slice(start)) || (earlier >= 0 && earlier < index && /[;&]/.test(line[index - 1]))) {
+        kind = 'connection-password';
+      }
+    }
+    yield { name, kind, start };
+  }
+}
+
+function lineState(path) {
+  return { stack: [], go: extname(path ?? '').toLowerCase() === '.go' };
+}
+
+// The stack holds expected closers. A template interpolation pushes a brace
+// above its backtick so strings inside the expression get their own frames.
+function scanConstructs(line, start, indent, state) {
+  const { stack, go } = state;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    const top = stack.at(-1);
+    if (top === 'raw') {
+      if (ch === '`') stack.pop();
+    } else if (top && /["'`]/.test(top)) {
+      if (ch === '\\') i++;
+      else if (line.startsWith(top, i)) {
+        stack.pop();
+        i += top.length - 1;
+      } else if (top === '`' && line.startsWith('${', i)) {
+        stack.push('}');
+        i++;
+      }
+    } else if (ch === '`') {
+      // A Go short declaration also identifies raw strings in untyped input.
+      const raw = go || (i === start && line.slice(0, start).trimEnd().endsWith(':='));
+      stack.push(raw ? 'raw' : ch);
+    } else if (ch === '"' || ch === "'") {
+      const quote = line.startsWith(ch.repeat(3), i) ? ch.repeat(3) : ch;
+      stack.push(quote);
+      i += quote.length - 1;
+    } else if (i < start && !stack.length) {
+      // Notice an enclosing string (e.g. request("Cookie: ...")), but ignore
+      // brackets opened before the sensitive value.
+      continue;
+    } else if (closer[ch]) {
+      stack.push(closer[ch]);
+    } else if (ch === top) {
+      stack.pop();
+    } else if (line.startsWith('<<', i)) {
+      const match = line.slice(i).match(heredoc);
+      if (match) {
+        (state.tags ??= []).push(match[2] ?? match[3]);
+        i += match[0].length - 1;
+      }
+    } else if ((ch === '|' || ch === '>') && (i === start || /[\s:=]/.test(line[i - 1])) &&
+        scalar.test(line.slice(i))) {
+      state.indent = indent;
+      break;
+    }
+  }
+  state.more = stack.length > 0 || (state.indent === undefined && continuation.test(line.trimEnd()));
+}
+
 function maskAssignments(line, strict, state, hit) {
+  const spaces = line.match(/^[ \t]*/)[0];
+  if (spaces.length === line.length) return line;
+  if (state.tags?.length) {
+    if (line.trim() === state.tags[0]) state.tags.shift();
+    return spaces + replacement;
+  }
   if (state.indent !== undefined) {
-    const spaces = line.match(/^[ \t]*/)[0];
-    if (spaces.length === line.length) return line;
     if (spaces.length > state.indent) return spaces + replacement;
     delete state.indent;
   }
-  let result = '';
-  let end = 0;
-  let cursor = 0;
-  if (state.quote) {
-    end = closingQuote(line, 0, state.quote);
-    if (end === line.length) return replacement;
-    result = replacement;
-    cursor = end + state.quote.length;
-    delete state.quote;
+  if (state.more) {
+    scanConstructs(line, 0, spaces.length, state);
+    return spaces + replacement;
   }
 
-  // Track enclosing string literals for connection strings.
-  let enclosing = '';
-  const firstPair = line.search(pairStart);
-  let boundary = -1;
-  for (const { 0: prefix, 1: name, 2: separator, index } of line.matchAll(assignment)) {
-    if (index < end) continue;
-    let start = index + prefix.length;
-    const tail = line.slice(start);
-    if (!tail) continue;
-    const quoted = /^["'`]/.test(tail);
-    let kind = assignmentKind(name, separator, quoted);
-    if (!kind) continue;
-    if (strict && /^[|>](?:[+-]?\d?|\d[+-])[ \t]*$/.test(tail)) {
-      state.indent = line.match(/^[ \t]*/)[0].length;
-      hit(kind);
-      break;
-    }
+  const keys = assignments(line);
+  const first = keys.next().value;
+  if (!first) return line;
+  const { name, kind, start } = first;
+  const tail = line.slice(start);
+  const value = tail.trimEnd().replace(/[,;]$/, '').trimEnd();
+  if (!value || (kind !== 'header' && exempt(value))) return line;
 
-    const triple = tail.startsWith('"""') || tail.startsWith("'''");
-    const multiline = triple || tail.startsWith('`');
-    let quote = quoted ? tail.slice(0, triple ? 3 : 1) : '';
-    const headerLine = kind === 'header' && separator.trimStart().startsWith(':');
-    const outer = headerLine && line[index - 1];
-    let stop = line.length;
-    if (outer && /["'`]/.test(outer) && !multiline) {
-      // Preserve a quote wrapping the header, never one inside a field.
-      const trimmed = line.trimEnd();
-      if (trimmed.endsWith(outer)) stop = trimmed.length - 1;
-    } else if (quote) {
-      start += quote.length;
-      stop = closingQuote(line, start, quote);
-      if (multiline && stop === line.length) state.quote = quote;
-      // A quote around the first field doesn't delimit the rest of a header.
-      // Keep the suffix of an inline object property like { Cookie: "...", ... }.
-      if (headerLine && line.slice(stop + quote.length).trim() && !/[{,]$/.test(line.slice(0, index).trimEnd())) {
-        start -= quote.length;
-        stop = line.length;
-      }
-    } else if (kind !== 'header') {
-      if (boundary < start) {
-        const offset = tail.search(nextPair);
-        boundary = offset < 0 ? line.length : start + offset;
-      }
-      // A final pair can follow a value containing spaces or bare & and ;.
-      const followsPair = firstPair >= 0 && firstPair < index && /[;&]/.test(line[index - 1]);
-      const pair = separator === '=' && (!index || /[\s;&?"'`]/.test(line[index - 1])) &&
-        (boundary < line.length || followsPair);
-      if (pair && kind === 'assignment') kind = 'connection-password';
-      stop = boundary;
-      if (pair) {
-        for (; cursor < index; cursor++) {
-          const char = line[cursor];
-          if (char === '\\') cursor++;
-          else if (char === enclosing) enclosing = '';
-          else if (!enclosing && /["'`]/.test(char) &&
-              (cursor <= firstPair || !/\w/.test(line[cursor - 1] ?? ''))) enclosing = char;
-        }
-        quote = enclosing;
-        if (quote) stop = closingQuote(line, start, quote, stop);
-      }
-      const value = line.slice(start, stop).trimEnd();
-      if (!strict && kind === 'assignment' && !awsKey.test(name) && !codeValue(tail.trimEnd())) continue;
-      stop = start + value.length;
-    }
-    if (stop === start && !state.quote) continue;
-    const value = line.slice(start, stop);
-    if (kind !== 'header' && !multiline) {
-      if (plainLiteral.test(value)) continue;
-      if ((!quote || quote === '"') && (reference.test(value) || commandReference(value))) continue;
-    }
-    hit(kind);
-    result += line.slice(end, start) + replacement;
-    end = stop;
-  }
-  return result + line.slice(end);
+  scanConstructs(line, start, spaces.length, state);
+  // Only a single ordinary code assignment can use the readability exception.
+  // With multiple keys, never try to separate their individual values.
+  if (!strict && kind === 'assignment' && !awsKey.test(name) && !state.more &&
+      !state.tags?.length && state.indent === undefined && !/["'`]/.test(tail) &&
+      !codeValue(value) && keys.next().done) return line;
+  hit(kind);
+  return line.slice(0, start) + replacement;
 }
 
 function luhn(number) {
@@ -247,7 +259,7 @@ function scanner(options, diffLines) {
     }
     return text;
   }
-  function clean(text, mode = strict, state = {}, record = hit) {
+  function clean(text, mode = strict, state = lineState(options.path), record = hit) {
     text = applyRules(text, containers, record);
     text = text.replace(/[^\r\n]+/g, line => maskAssignments(line, mode, state, record));
     return applyRules(text, patterns, record);
@@ -303,11 +315,11 @@ export function redactJson(value, options = {}) {
 
 // Read each side in source order, retaining the original indices for writeback.
 // Context is shared. If the sides mask different spans, withhold the whole line.
-function scanHunk(lines, mode, scan, diffLines, insideKey) {
+function scanHunk(lines, path, mode, scan, diffLines, insideKey) {
   const rows = lines.map(line => ({ ...line }));
   for (const side of ['-', '+']) {
     const source = rows.filter(line => line.t === side || line.t === ' ');
-    const state = {};
+    const state = lineState(path);
     for (const row of source) {
       const { s } = row;
       const hits = [];
@@ -325,7 +337,7 @@ function scanHunk(lines, mode, scan, diffLines, insideKey) {
       const previous = diffLines.get(row);
       if (previous === text || (previous !== undefined && text === s)) continue;
       for (const kind of hits) scan.hit(kind);
-      diffLines.set(row, previous !== undefined && previous !== s ? replacement : text);
+      diffLines.set(row, previous !== undefined && previous !== s ? s.match(/^[ \t]*/)[0] + replacement : text);
     }
   }
   return rows;
@@ -348,7 +360,7 @@ export function redactDiff(fileDiffs, options = {}) {
     // Private keys can continue across hunk boundaries.
     const insideKey = new Set();
     if (file.hunks) file.hunks = file.hunks.map(hunk => ({
-      ...hunk, lines: scanHunk(hunk.lines, mode, scan, diffLines, insideKey)
+      ...hunk, lines: scanHunk(hunk.lines, path, mode, scan, diffLines, insideKey)
     }));
     return scan.walk(file, root, mode);
   });
