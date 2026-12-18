@@ -67,6 +67,25 @@ test('usage errors include usage on stderr and one error object on stdout', t =>
   }
 });
 
+test('help lists check and shot with their command options', t => {
+  const { cli, json } = fixture(t);
+  const names = json(0, 'help').commands.map(command => command.name);
+  for (const name of ['check', 'shot']) assert.ok(names.includes(name));
+  assert.match(cli(0, 'help', 'check').stdout, /check <html>.*--shots DIR.*--mobile.*--timeout/);
+  assert.match(cli(0, 'help', 'shot').stdout, /shot <html> --out PNG.*--view ID.*--size WxH/);
+});
+
+test('check reports a sandbox skip without launching a browser or creating screenshots', t => {
+  const { cwd, json } = fixture(t);
+  const shots = join(cwd, 'shots');
+  const result = json(2, 'check', put(join(cwd, 'page.html'), page('one')), '--shots', shots);
+  assert.equal(result.status, 'skipped');
+  assert.equal(result.reason, 'sandboxed');
+  assert.deepEqual(result.findings, []);
+  assert.deepEqual(result.screenshots, []);
+  assert.equal(existsSync(shots), false);
+});
+
 test('new creates a private directory, prints the proposed spec and rejects unsafe names', t => {
   const { temp, cli, json } = fixture(t);
   const [dir, spec] = cli(0, 'new', 'sample', '--project=Demo').stdout.trim().split('\n');

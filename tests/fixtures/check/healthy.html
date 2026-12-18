@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Order flow</title>
+</head>
+<body>
+<button data-vx-group="orders" data-vx-action="toggle" aria-expanded="false">Orders</button>
+<script type="application/json" id="vx-doc">
+{
+  "meta": { "lang": "en", "langs": ["en", "ar"] },
+  "views": [
+    { "id": "orders", "type": "graph", "flow": "order", "groups": [{ "id": "orders", "collapsed": true }] },
+    { "id": "detail", "type": "notes", "hidden": true }
+  ],
+  "flows": { "order": {
+    "inputs": [{ "type": "range", "id": "quantity", "min": 1, "max": 3, "value": 1 }],
+    "scenarios": [{ "id": "normal", "given": { "quantity": 1 } }, { "id": "large", "given": { "quantity": 3 } }]
+  } }
+}
+</script>
+<script>
+const button = document.querySelector('button');
+button.onclick = () => button.setAttribute('aria-expanded', String(button.getAttribute('aria-expanded') !== 'true'));
+let view = 'orders', lang = 'en', theme = 'light', motion, position = -1, scenario = 'normal', quantity = 1;
+function state() {
+  const flow = {
+    key: 'order', id: 'order', scenario, pick: 'manual', rule: null, position, count: 3, fork: null,
+    steps: ['accept', 'charge', 'save'].map(id => ({ id, outcome: 'ok' })),
+    inputs: { quantity }, watch: {}, badges: {}, visited: { nodes: {}, edges: {} }
+  };
+  return { view, lang, theme, flow, position, count: 3, selection: null, tab: 'step', playing: false,
+    speed: 1, tour: null, predict: { on: false, pending: false }, focus: null };
+}
+function seek(i) { position = Math.max(-1, Math.min(2, i)); return state(); }
+window.VX = {
+  version: 'fixture', ready: Promise.resolve(), errors: [], state,
+  views: () => [{ id: 'orders', title: 'Orders' }], flows: () => [{ id: 'order', title: 'Order' }],
+  configure(options) { motion = options.motion; },
+  go(id) { if (id === 'orders' || id === 'detail') view = id; return state(); },
+  lang(value) {
+    lang = document.documentElement.lang = value;
+    document.documentElement.dir = value === 'ar' ? 'rtl' : 'ltr';
+    return state();
+  },
+  theme(value) { theme = document.documentElement.dataset.theme = value; return state(); },
+  seek, next: () => seek(position + 1), prev: () => seek(position - 1), restart: () => seek(-1),
+  scenario(id) {
+    if (id === 'normal' || id === 'large') {
+      scenario = id;
+      quantity = id === 'normal' ? 1 : 3;
+    }
+    return state();
+  },
+  input(id, value) {
+    if (id === 'quantity' && Number.isFinite(value) && value >= 1 && value <= 3) quantity = value;
+    return state();
+  },
+  settled: () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+  selfCheck() {
+    if (motion !== 'instant' || !matchMedia('(prefers-reduced-motion: reduce)').matches ||
+        view !== 'orders' || ![390, 1440].includes(innerWidth)) {
+      return [{ type: 'empty', view, ids: [], note: 'Wrong check settings' }];
+    }
+    return [];
+  }
+};
+</script>
+</body>
+</html>

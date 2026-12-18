@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from './args.mjs';
+import { runCheck, runShot } from './check.mjs';
 import { loadConfig, setConfig } from './config.mjs';
 import { doctor } from './doctor.mjs';
 import { UsageError, VxError } from './errors.mjs';
@@ -16,6 +17,8 @@ const root = { type: 'string', label: 'DIR', required: true };
 const number = { type: 'integer', label: 'N' };
 const revision = { type: 'string', label: 'REV' };
 const html = { label: '<html>', min: 1, max: 1 };
+const browserOptions = { mobile: { type: 'flag' }, timeout: { type: 'integer', label: 'SECONDS' } };
+const id = { type: 'string', label: 'ID' };
 const commands = new Map([
   ['new', {
     summary: 'Create a private work directory and print the spec path.',
@@ -26,6 +29,20 @@ const commands = new Map([
       const spec = join(dir, slug + '.vx.json');
       return { data: { dir, spec }, lines: [dir, spec] };
     }
+  }],
+  ['check', {
+    summary: 'Check a page in headless Chrome. Timeout defaults to 120 seconds, maximum 600.',
+    args: html, options: { shots: { type: 'string', label: 'DIR' }, ...browserOptions },
+    handler: async options => browserResult(await runCheck(options._[0], options))
+  }],
+  ['shot', {
+    summary: 'Save a PNG of a chosen page state.',
+    args: html, options: {
+      out: { type: 'string', label: 'PNG', required: true }, view: id, scenario: id, pos: { type: 'position', label: 'N' },
+      lang: { type: 'choice', choices: ['ar', 'en'] }, theme: { type: 'choice', choices: ['light', 'dark'] },
+      size: { type: 'string', label: 'WxH' }, ...browserOptions
+    },
+    handler: async options => browserResult(await runShot(options._[0], options))
   }],
   ['open', {
     summary: 'Open a page in the default browser.', args: html,
@@ -95,6 +112,16 @@ const commands = new Map([
   }]
 ]);
 
+function browserResult(report) {
+  const { status, reason, findings, screenshots, notes } = report;
+  const lines = [status + (reason ? ' ' + reason : '')];
+  for (const { type, view, note, ids } of findings) {
+    lines.push([type, view, ...ids, note].filter(Boolean).join(' '));
+  }
+  lines.push(...screenshots.map(displayPath), ...notes);
+  return { data: report, lines, exit: status === 'passed' ? 0 : status === 'skipped' ? 2 : 1 };
+}
+
 function usage(name) {
   const command = commands.get(name);
   if (!command) {
@@ -119,6 +146,14 @@ function help(name) {
 }
 
 function parse(command, argv, tokens) {
+  // -1 is a flow's initial position. Pass it in the form accepted by parseArgs.
+  if (command.options?.pos?.type === 'position') {
+    const index = argv.indexOf('--pos');
+    if (index >= 0 && index + 2 < tokens.length && argv[index + 1] === '-1') {
+      argv = argv.toSpliced(index, 2, '--pos=-1');
+      tokens = tokens.toSpliced(index + 1, 2, '--pos=-1');
+    }
+  }
   const schema = Object.entries({ ...command.options, ...common });
   const flags = schema.filter(([, opt]) => opt.type === 'flag').map(([key]) => key);
   const values = schema.filter(([, opt]) => opt.type !== 'flag').map(([key]) => key);
@@ -136,7 +171,9 @@ function parse(command, argv, tokens) {
     const value = options[key];
     if (value === undefined) {
       if (option.required) throw new UsageError('Missing --' + key + '.');
-    } else if (option.type === 'integer') {
+    } else if (option.type === 'position' && value === '-1') {
+      options[key] = -1;
+    } else if (option.type === 'integer' || option.type === 'position') {
       if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value))) {
         throw new UsageError('--' + key + ' requires a non-negative integer.');
       }

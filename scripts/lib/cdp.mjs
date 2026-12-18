@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -72,6 +72,7 @@ class Pipe extends EventEmitter {
       for (const { reject } of this.pending.values()) reject(this.closed);
       this.pending.clear();
     };
+    this.disconnect = disconnect;
     child.on('error', disconnect);
     this.input.on('error', disconnect);
     output.on('error', disconnect);
@@ -79,12 +80,25 @@ class Pipe extends EventEmitter {
 
     // Decode only whole messages. A chunk can split even a single UTF-8 character.
     let chunks = [];
+    let bytes = 0;
     output.on('data', data => {
+      if (this.closed) return;
       let start = 0;
-      for (let end = data.indexOf(0); end !== -1; end = data.indexOf(0, start)) {
+      const append = end => {
+        bytes += end - start;
+        if (this.limit && bytes > this.limit) {
+          disconnect(new Error('Browser message too large'));
+          output.destroy();
+          return false;
+        }
         chunks.push(data.subarray(start, end));
+        return true;
+      };
+      for (let end = data.indexOf(0); end !== -1; end = data.indexOf(0, start)) {
+        if (!append(end)) return;
         const raw = Buffer.concat(chunks).toString('utf8');
         chunks = [];
+        bytes = 0;
         start = end + 1;
         let message;
         try {
@@ -95,13 +109,13 @@ class Pipe extends EventEmitter {
         }
         this.receive(message);
       }
-      if (start < data.length) chunks.push(data.subarray(start));
+      if (start < data.length) append(data.length);
     });
   }
 
   receive({ id, sessionId, method, params, error, result }) {
     if (id === undefined) {
-      if (sessionId) this.emit(sessionId, method, params);
+      this.emit(sessionId ?? 'browser', method, params);
       return;
     }
     const pending = this.pending.get(id);
@@ -113,6 +127,10 @@ class Pipe extends EventEmitter {
 
   send(method, params = {}, sessionId, timeoutMs = 15000) {
     if (this.closed) return Promise.reject(this.closed);
+    if (this.limit && this.pending.size >= 256) {
+      this.disconnect(new Error('Too many pending browser requests'));
+      return Promise.reject(this.closed);
+    }
     const id = ++this.nextId;
     const message = JSON.stringify({ id, method, params, sessionId });
     return new Promise((resolve, reject) => {
@@ -134,49 +152,69 @@ function removeProfile(dir) {
   rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 }
 
-function manageProcess(child, pipe, dir) {
+function manageProcess(child, pipe, dir, signal) {
   const exited = new Promise(resolve => child.once('close', () => resolve(true)));
   const waitForExit = () => Promise.race([exited, sleep(2000, false, { ref: false })]);
   let closing;
+  let killed = false;
+
+  function killGroup() {
+    if (killed || !child.pid) return;
+    killed = true;
+    pipe.disconnect(new Error('Browser terminated'));
+    if (process.platform === 'win32') {
+      execFile('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }, () => child.kill());
+    } else {
+      try {
+        process.kill(-child.pid, 'SIGKILL');
+      } catch {
+        child.kill('SIGKILL');
+      }
+    }
+  }
 
   async function shutdown() {
     try {
       // Closing the pipe before the reply arrives is also a normal browser exit.
-      await pipe.send('Browser.close', {}, undefined, 2000).catch(() => {});
+      if (!killed) await pipe.send('Browser.close', {}, undefined, 2000).catch(() => {});
       if (!await waitForExit()) {
-        child.kill('SIGTERM');
-        if (!await waitForExit()) {
-          child.kill('SIGKILL');
-          await exited;
-        }
+        killGroup();
+        await waitForExit();
       }
     } finally {
       pipe.input.end();
       process.off('SIGINT', interrupt);
       process.off('SIGTERM', terminate);
       process.off('exit', emergency);
+      signal?.removeEventListener('abort', killGroup);
       removeProfile(dir);
     }
   }
 
   const close = () => closing ??= shutdown();
-  const interrupt = () => close().finally(() => process.exit(130));
-  const terminate = () => close().finally(() => process.exit(143));
+  function stop(code) {
+    killGroup();
+    close().finally(() => process.exit(code));
+  }
+  const interrupt = () => stop(130);
+  const terminate = () => stop(143);
   const emergency = () => {
     // Node's exit hook can only do synchronous work.
-    child.kill('SIGKILL');
+    killGroup();
     removeProfile(dir);
   };
   process.once('SIGINT', interrupt);
   process.once('SIGTERM', terminate);
   process.once('exit', emergency);
+  signal?.addEventListener('abort', killGroup, { once: true });
+  if (signal?.aborted) killGroup();
   return close;
 }
 
 /**
- * @param {{browserPath?: string, extraArgs?: string[], timeoutMs?: number, env?: NodeJS.ProcessEnv}} [options]
+ * @param {{browserPath?: string, extraArgs?: string[], timeoutMs?: number, env?: NodeJS.ProcessEnv, signal?: AbortSignal}} [options]
  */
-export async function launchBrowser({ browserPath, extraArgs = [], timeoutMs = 30000, env = process.env } = {}) {
+export async function launchBrowser({ browserPath, extraArgs = [], timeoutMs = 30000, env = process.env, signal } = {}) {
   if (process.env.CODEX_SANDBOX !== undefined || env.CODEX_SANDBOX !== undefined) {
     throw new BrowserUnavailableError('sandboxed', 'CODEX_SANDBOX is set. Run browser checks outside the sandbox.');
   }
@@ -191,12 +229,15 @@ export async function launchBrowser({ browserPath, extraArgs = [], timeoutMs = 3
     userDataDir = mkdtempSync(join(tmpdir(), 'vx-chrome-'));
     const args = browser.headlessArg ? [browser.headlessArg] : [];
     args.push(...flags, ...extraArgs, `--user-data-dir=${userDataDir}`);
-    const child = spawn(browser.path, args, { env, stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] });
-    await once(child, 'spawn');
+    const child = spawn(browser.path, args, {
+      env, detached: process.platform !== 'win32', stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe']
+    });
+    const spawned = once(child, 'spawn');
     child.stderr.setEncoding('utf8');
     child.stderr.on('data', text => { stderr = (stderr + text).slice(-4096); });
     const pipe = new Pipe(child);
-    close = manageProcess(child, pipe, userDataDir);
+    close = manageProcess(child, pipe, userDataDir, signal);
+    await spawned;
     const { product, userAgent } = await pipe.send('Browser.getVersion', {}, undefined, timeoutMs);
     return {
       info: { path: browser.path, kind: browser.kind, product, userAgent },
@@ -216,6 +257,164 @@ export async function launchBrowser({ browserPath, extraArgs = [], timeoutMs = 3
 
 const local = /^(file|data|blob|about):/i;
 
+// Runs before document scripts. The binding is only a notification channel.
+// The browser-side download policy and CDP interception operate independently.
+function installGuards() {
+  const report = window.vxBlocked;
+  addEventListener('securitypolicyviolation', () => report('securitypolicyviolation'), true);
+  Object.defineProperty(window, 'open', {
+    value() { report('new-window'); return null; }, configurable: false, writable: false
+  });
+  const refuse = (event, type) => {
+    event.preventDefault();
+    report(type);
+  };
+  window.navigation?.addEventListener('navigate', event => {
+    if (event.downloadRequest != null) refuse(event, 'download');
+    else if (!event.destination.sameDocument) refuse(event, 'navigation');
+  });
+  function link(event) {
+    const target = event.target.closest?.('a,area,form');
+    if (!target) return;
+    if (target.hasAttribute('download')) refuse(event, 'download');
+    else if (target.target && target.target !== '_self') refuse(event, 'new-window');
+    else if (target.href && target.href.split('#')[0] !== location.href.split('#')[0]) {
+      refuse(event, 'navigation');
+    }
+  }
+  addEventListener('click', link, true);
+  addEventListener('auxclick', link, true);
+  addEventListener('submit', link, true);
+}
+
+const blockedEvents = new Set(['download', 'new-window', 'navigation', 'securitypolicyviolation']);
+
+// Only check/shot pages use this policy. The browser test driver can still
+// navigate between fixtures and inspect raw console and network events.
+class Guards {
+  incidents = new Set();
+  workers = new Set();
+
+  constructor(page) {
+    this.page = page;
+    this.browserEvent = (method, params) => {
+      if (method === 'Browser.downloadWillBegin') this.incidents.add('download');
+      if (method !== 'Target.attachedToTarget' || params.targetInfo.type !== 'page') return;
+      if (params.targetInfo.targetId !== page.targetId) this.blockWindow(params.targetInfo.targetId);
+      else if (params.waitingForDebugger) {
+        page.pipe.send('Runtime.runIfWaitingForDebugger', {}, params.sessionId)
+          .catch(() => this.incidents.add('page-error'));
+      }
+    };
+    page.pipe.on('browser', this.browserEvent);
+  }
+
+  async install() {
+    const { pipe } = this.page;
+    pipe.limit = 8 * 1024 * 1024;
+    await pipe.send('Browser.setDownloadBehavior', { behavior: 'deny', eventsEnabled: true });
+    // Pause new windows before their scripts can run. The existing about:blank
+    // target is already attached and will be driven by this Page's session.
+    await pipe.send('Target.setAutoAttach', {
+      autoAttach: true, waitForDebuggerOnStart: true, flatten: true,
+      filter: [{ type: 'page' }, { exclude: true }]
+    });
+    await this.page.send('Runtime.addBinding', { name: 'vxBlocked' });
+    await this.page.send('Page.addScriptToEvaluateOnNewDocument', { source: '(' + installGuards + ')()' });
+    await this.page.send('Network.setBlockedURLs', { urls: ['ws://*', 'wss://*'] });
+    await this.page.send('Target.setAutoAttach', {
+      autoAttach: true, waitForDebuggerOnStart: true, flatten: true
+    });
+  }
+
+  dispose() {
+    this.page.pipe.off('browser', this.browserEvent);
+    for (const id of this.workers) this.page.pipe.removeAllListeners(id);
+  }
+
+  external(url, type) {
+    this.incidents.add('external-request');
+    if (this.page.externalRequests.length < 128) {
+      this.page.externalRequests.push({ url: url.slice(0, 2048), type });
+    }
+  }
+
+  blockWindow(targetId) {
+    this.incidents.add('new-window');
+    this.page.pipe.send('Target.closeTarget', { targetId }).catch(() => {});
+  }
+
+  async attached({ sessionId, targetInfo }) {
+    if (targetInfo.type === 'page') return this.blockWindow(targetInfo.targetId);
+    // Only the generated page's local workers may run. Leave other targets paused.
+    if (targetInfo.type !== 'worker' || !local.test(targetInfo.url) || this.workers.size >= 32) {
+      if (targetInfo.type === 'iframe') this.incidents.add('navigation');
+      else this.external(targetInfo.url, targetInfo.type);
+      return;
+    }
+    const { pipe } = this.page;
+    this.workers.add(sessionId);
+    pipe.on(sessionId, (name, params) => this.collect(name, params, sessionId));
+    const send = (method, params) => pipe.send(method, params, sessionId);
+    await send('Network.enable');
+    await send('Fetch.enable', { patterns: [{ urlPattern: '*' }] });
+    await send('Runtime.enable');
+    await send('Runtime.runIfWaitingForDebugger');
+  }
+
+  collect(method, params, session = this.page.sessionId) {
+    const { pipe } = this.page;
+    const flag = type => this.incidents.add(type);
+    const send = (name, data) => pipe.send(name, data, session).catch(() => {});
+    if (method === 'Target.attachedToTarget') {
+      this.attached(params).catch(() => flag('worker-error'));
+    } else if (method === 'Target.detachedFromTarget') {
+      if (this.workers.delete(params.sessionId)) pipe.removeAllListeners(params.sessionId);
+    } else if (method === 'Runtime.bindingCalled' && params.name === 'vxBlocked') {
+      if (blockedEvents.has(params.payload)) flag(params.payload);
+    } else if (method === 'Runtime.exceptionThrown' || method === 'Inspector.targetCrashed' ||
+        (method === 'Runtime.consoleAPICalled' && params.type === 'error')) {
+      flag('page-error');
+    } else if (method === 'Page.javascriptDialogOpening') {
+      flag('dialog');
+      send('Page.handleJavaScriptDialog', { accept: false });
+    } else if (method === 'Page.windowOpen') {
+      flag('new-window');
+    } else if (method === 'Page.downloadWillBegin') {
+      flag('download');
+    } else if (method === 'Page.frameRequestedNavigation' || method === 'Page.frameNavigated') {
+      const url = params.frame?.url ?? params.url;
+      if (this.url && (url.split('#')[0] !== this.url || params.frame?.parentId || (params.frame && this.committed))) {
+        flag('navigation');
+        if (!local.test(url)) this.external(url, 'Document');
+        send('Page.stopLoading');
+      }
+      if (this.url && method === 'Page.frameNavigated') this.committed = true;
+    } else if (method === 'Network.webSocketCreated' || method === 'Network.webTransportCreated') {
+      this.external(params.url, method);
+    } else if (method === 'Network.requestWillBeSent' || method === 'Fetch.requestPaused') {
+      const { requestId, request, resourceType } = params;
+      const allowed = local.test(request.url);
+      if (!allowed || /^about:/i.test(request.url)) {
+        if (method === 'Network.requestWillBeSent' || !params.networkId) {
+          this.external(request.url, resourceType ?? params.type);
+        } else flag('external-request');
+      }
+      if (method !== 'Fetch.requestPaused') return;
+      let refuse = !allowed;
+      if (resourceType === 'Document') {
+        if (this.loaded || this.committed || request.url.split('#')[0] !== this.url || session !== this.page.sessionId) {
+          flag('navigation');
+          refuse = true;
+        }
+        this.loaded = true;
+      }
+      if (refuse) send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' });
+      else send('Fetch.continueRequest', { requestId });
+    }
+  }
+}
+
 function exceptionText(details) {
   return String(details.exception?.description ?? details.exception?.value ?? details.text);
 }
@@ -232,12 +431,14 @@ function pageError(details) {
 async function newPage(pipe, options = {}) {
   const { targetId } = await pipe.send('Target.createTarget', { url: 'about:blank' });
   let sessionId;
+  let page;
   try {
     ({ sessionId } = await pipe.send('Target.attachToTarget', { targetId, flatten: true }));
-    const page = new Page(pipe, sessionId, targetId);
+    page = new Page(pipe, sessionId, targetId);
     await page.initialize(options);
     return page;
   } catch (error) {
+    page?.guards?.dispose();
     if (sessionId) pipe.removeAllListeners(sessionId);
     await pipe.send('Target.closeTarget', { targetId }).catch(() => {});
     throw error;
@@ -261,11 +462,18 @@ class Page {
     return this.pipe.send(method, params, this.sessionId, timeoutMs);
   }
 
-  async initialize({ blockNetwork = true, ...options }) {
-    for (const domain of ['Page', 'Runtime', 'Network', 'Log', 'DOM', 'CSS']) {
+  async initialize({ blockNetwork = true, guarded = false, ...options }) {
+    if (guarded) {
+      this.guards = new Guards(this);
+      this.evaluationTimeoutMs = options.evaluationTimeoutMs;
+    }
+    const domains = ['Page', 'Runtime', 'Network'];
+    if (!guarded) domains.push('Log', 'DOM', 'CSS');
+    for (const domain of domains) {
       await this.send(domain + '.enable');
     }
-    if (blockNetwork) await this.send('Fetch.enable', { patterns: [{ urlPattern: '*' }] });
+    if (blockNetwork || guarded) await this.send('Fetch.enable', { patterns: [{ urlPattern: '*' }] });
+    if (guarded) await this.guards.install();
     await this.setViewport(options);
     await this.emulate(options);
   }
@@ -277,6 +485,7 @@ class Page {
   }
 
   collect(method, params) {
+    if (this.guards) return this.guards.collect(method, params);
     if (method === 'Runtime.consoleAPICalled') {
       const text = params.args.map(arg => arg.value ?? arg.description ?? arg.type).join(' ');
       this.console.push({ level: params.type, text });
@@ -312,6 +521,7 @@ class Page {
     const { result, exceptionDetails } = await this.send('Runtime.evaluate', {
       expression, awaitPromise: true, returnByValue: true
     }, timeoutMs);
+    if (exceptionDetails && this.guards) throw new PageError('Page evaluation failed');
     if (exceptionDetails) throw pageError(exceptionDetails);
     return result.value;
   }
@@ -319,7 +529,7 @@ class Page {
   async evaluate(fnOrExpression, ...args) {
     const expression = typeof fnOrExpression === 'function'
       ? `(${fnOrExpression})(...${JSON.stringify(args)})` : fnOrExpression;
-    return this.runExpression(expression);
+    return this.runExpression(expression, this.evaluationTimeoutMs);
   }
 
   async waitFor(expression, { timeoutMs = 5000, pollMs = 50 } = {}) {
@@ -341,6 +551,7 @@ class Page {
   async goto(pathOrFileUrl, { waitFor, timeoutMs = 15000 } = {}) {
     const path = String(pathOrFileUrl);
     const url = /^file:/i.test(path) ? new URL(path).href : pathToFileURL(path).href;
+    if (this.guards) this.guards.url = url.split('#')[0];
     await this.navigate('Page.navigate', { url }, timeoutMs, waitFor);
   }
 
@@ -360,6 +571,7 @@ class Page {
       if (method === 'Page.reload' || result.loaderId) {
         const timeout = new Promise((resolve, reject) => {
           timer = setTimeout(() => reject(new PageError(`${method}: timed out waiting for load`)), remaining());
+          timer.unref();
         });
         await Promise.race([loaded, timeout]);
       }
@@ -486,16 +698,29 @@ class Page {
     }
     const params = { format: 'png', fromSurface: true, captureBeyondViewport: fullPage || !!clip };
     if (clip) params.clip = { scale: 1, ...clip };
-    const { data } = await this.send('Page.captureScreenshot', params, 30000);
-    const png = Buffer.from(data, 'base64');
+    const limit = this.pipe.limit;
+    let png;
+    try {
+      if (this.guards) this.pipe.limit = 96 * 1024 * 1024;
+      const { data } = await this.send('Page.captureScreenshot', params, 30000);
+      png = Buffer.from(data, 'base64');
+    } finally {
+      this.pipe.limit = limit;
+    }
+    if (!path) return png;
     writeFileSync(path, png);
     return { path, width: png.readUInt32BE(16), height: png.readUInt32BE(20), bytes: png.length };
   }
 
   async close() {
     if (this.closing) return this.closing;
-    this.pipe.removeAllListeners(this.sessionId);
-    this.closing = this.pipe.send('Target.closeTarget', { targetId: this.targetId });
+    this.closing = this.pipe.send('Target.closeTarget', { targetId: this.targetId }).finally(async () => {
+      this.pipe.removeAllListeners(this.sessionId);
+      if (this.guards) {
+        this.guards.dispose();
+        await this.pipe.send('Target.setAutoAttach', { autoAttach: false, waitForDebuggerOnStart: false, flatten: true });
+      }
+    });
     await this.closing;
   }
 }
