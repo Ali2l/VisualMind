@@ -7992,7 +7992,7 @@ function evidence(item, ctx, always = false) {
 
 // Keep native scroll offsets for sticky headers, focus and virtual windows.
 // A one-finger drag pans the stage, a pinch magnifies around its midpoint.
-function touchScroll(el, actions) {
+function touchScroll(el, actions, onZoom) {
   const touches = new Map();
   let scale = 1, dragging = false;
   function point() {
@@ -8019,6 +8019,7 @@ function touchScroll(el, actions) {
       { x: prev.x - rect.left, y: prev.y - rect.top }, factor);
     scale = t.k;
     el.style.setProperty('--vx-magnification', scale);
+    onZoom(scale);
     el.scrollTo(-t.x + prev.x - next.x, -t.y + prev.y - next.y);
   }
   function up(e) { touches.delete(e.pointerId); }
@@ -8029,7 +8030,7 @@ function touchScroll(el, actions) {
     }, true)];
   return {
     get scale() { return scale; },
-    fit() { scale = 1; el.style.removeProperty('--vx-magnification'); el.scrollTo(0, 0); },
+    fit() { scale = 1; el.style.removeProperty('--vx-magnification'); el.scrollTo(0, 0); onZoom(scale); },
     destroy() { for (const remove of off) remove(); touches.clear(); }
   };
 }
@@ -8044,7 +8045,21 @@ function createStage(host, cursor) {
   const root = h('section', { class: 'vx-flow-view vx-' + def.type, dataset: { vxView: def.id },
     'aria-label': host.tx(def.title).s }, tools, scroll);
   const scope = {};
-  const touch = touchScroll(scroll, host.actions);
+  // Sequence lanes have a fixed readable width. Only a touch magnification
+  // has a zoom transform to reset, so offer Fit just while magnified.
+  let reset;
+  const touch = touchScroll(scroll, host.actions, scale => {
+    if (def.type !== 'sequence' || host.mode === 'figure' || Boolean(reset) === (scale > 1)) return;
+    if (scale > 1) {
+      reset = h('button', { type: 'button', dataset: { vxAction: 'fit' },
+        'aria-label': host.t('tool.fit'), onclick() { host.actions.pause?.(); touch.fit(); } }, icon('fit'));
+      tools.append(reset);
+    } else {
+      reset.remove();
+      reset = null;
+    }
+    rove();
+  });
   let stopRoving, preview, selection, focus = [], clearAt, remembered, owner, chip;
   let controlsChanged = false;
   let neighbors = () => [];
@@ -8189,7 +8204,7 @@ function createStage(host, cursor) {
       reveal, selfCheck,
       focus(ids) { focus = ids ?? []; emphasis(); },
       focusOrder() { return Array.from(nodes.keys()); },
-      fit: touch.fit,
+      fit: def.type === 'sequence' ? undefined : touch.fit,
       unmount() {
         host.motion.cancel(scope);
         stopRoving?.();
@@ -9461,39 +9476,40 @@ function endpoints(a, b, bends) {
   return [clip(a, outer[0] ?? center(b)), ...outer, clip(b, outer.at(-1) ?? center(a))];
 }
 
-function detour(a, b, boxes, initial) {
-  const blocked = points => boxes.some(box => box !== a && box !== b && crossesBox(points, box, 4));
-  if (!blocked(initial)) return initial;
-  const p = center(a), q = center(b);
-  const candidates = [];
-  const xs = new Set(), ys = new Set();
-  for (const box of boxes) {
-    xs.add(box.x - 14);
-    xs.add(box.x + box.width + 14);
-    ys.add(box.y - 14);
-    ys.add(box.y + box.height + 14);
-    // A sibling can block the direct run to either side of the title.
-    // Turn in the gap above it and enter below it, in either direction.
-    if (box.expanded && crossesBox(initial, box, 4)) {
-      const above = box.y - 8, below = box.y + box.height + 8;
-      const [start, end] = p.y < q.y ? [above, below] : [below, above];
-      for (const x of [box.x - 14, box.x + box.width + 14]) {
-        candidates.push([{ x: p.x, y: start }, { x, y: start }, { x, y: q.y }]);
-        candidates.push([{ x, y: p.y }, { x, y: end }, { x: q.x, y: end }]);
-        candidates.push([{ x: p.x, y: start }, { x, y: start }, { x, y: end }, { x: q.x, y: end }]);
-      }
-    }
+// Keep the layered route up to the obstruction. Move the approach across
+// the top of the receiving node, leaving group boundaries traversable.
+function approach(a, b, boxes, points) {
+  if (b.y + b.height < a.y) return approach(b, a, boxes, points.reverse()).reverse();
+  if (a.y + a.height >= b.y) return points;
+  const blocked = path => boxes.find(box => box !== a && box !== b && crossesBox(path, box, 3));
+  let hit = blocked(points);
+  if (!hit) return points;
+  const low = b.x + 10, high = b.x + b.width - 10;
+  const landing = x => Math.max(low, Math.min(high, x));
+  const desired = points.at(-1).x;
+  // A steep fan-out can clip a taller sibling at either end of a rank.
+  // Keep the lateral movement in the gap between ranks.
+  if (points.length > 2 && points[1].y > a.y + a.height + 8 && points.at(-2).y < b.y - 8 &&
+      (hit.y <= a.y + a.height || hit.y + hit.height >= b.y)) {
+    const start = { x: Math.max(a.x + 10, Math.min(a.x + a.width - 10, points[0].x)), y: a.y + a.height };
+    const end = { x: landing(desired), y: b.y };
+    points = [start, { x: start.x, y: points[1].y - 8 }, ...points.slice(1, -1),
+      { x: end.x, y: points.at(-2).y + 8 }, end];
+    hit = blocked(points);
+    if (!hit) return points;
   }
-  for (const x of xs) candidates.push([{ x, y: p.y }, { x, y: q.y }]);
-  for (const y of ys) candidates.push([{ x: p.x, y }, { x: q.x, y }]);
-  const cost = v => v.reduce((sum, pt, i) => sum + distance(i ? v[i - 1] : p, pt), distance(v.at(-1), q));
-  candidates.sort((u, v) => cost(u) - cost(v));
-  for (const bends of candidates) {
-    if (inside(bends[0], a) || inside(bends.at(-1), b)) continue;
-    const path = endpoints(a, b, bends);
-    if (path.length === bends.length + 2 && !blocked(path)) return path;
+  const choices = [hit.x - 8, hit.x + hit.width + 8];
+  const cost = x => Math.abs(x - desired) + 2 * Math.abs(x - landing(x));
+  for (const x of choices.sort((l, r) => cost(l) - cost(r))) {
+    const above = hit.y - 6, below = hit.y + hit.height + 6;
+    const path = points.slice(0, -1).filter((p, i) => !i || p.y < above - Math.abs(x - p.x) / 2);
+    if (path[0].y >= above) continue;
+    path.push({ x, y: above }, { x, y: below });
+    if (below >= b.y) continue;
+    path.push({ x: landing(x), y: b.y });
+    if (!blocked(path)) return path;
   }
-  return initial;
+  return points;
 }
 
 /** Geometry for one edge, also used for temporary playback connectors.
@@ -9511,7 +9527,7 @@ function route(a, b, boxes, bends = [], offset = 0) {
       const m = mix(p, q, 0.5), k = offset / (distance(p, q) || 1);
       bends = [{ x: m.x - (q.y - p.y) * k, y: m.y + (q.x - p.x) * k }];
     }
-    points = detour(a, b, boxes, endpoints(a, b, bends));
+    points = approach(a, b, boxes, endpoints(a, b, bends));
   }
   const lengths = [0];
   for (let i = 1; i < points.length; i++) lengths.push(lengths[i - 1] + distance(points[i], points[i - 1]));
@@ -9542,9 +9558,14 @@ function plate(path, size, obstacles) {
     return { x: p.x - width / 2, y: p.y - height / 2, width, height };
   }
   const free = b => !obstacles.some(other => intersects(b, other, 4));
-  for (const k of [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8]) {
-    const box = at(pointAt(path, k));
-    if (free(box)) return box;
+  // Search outwards along the actual path before using a nearby free spot.
+  const steps = Math.min(256, Math.ceil(path.lengths.at(-1) / 4));
+  for (let i = 0; i <= steps; i++) {
+    const delta = i / (2 * (steps || 1));
+    for (const k of [0.5 - delta, 0.5 + delta]) {
+      const box = at(pointAt(path, k));
+      if (free(box)) return box;
+    }
   }
   const p = pointAt(path, 0.5);
   // Once past the rightmost obstacle a free plate is guaranteed.
@@ -9559,11 +9580,18 @@ function plate(path, size, obstacles) {
   return at({ x: right + width / 2 + 4, y: p.y });
 }
 
+/** The same inset row positions the controls and protects the title.
+ * @param {object} group @returns {object}
+ */
+function titleBox(group) {
+  return { x: group.x + 36, y: group.y + 4, width: group.titleWidth, height: group.title };
+}
+
 /** Only the title strip of an expanded group is an obstacle.
  * @param {Map} boxes @returns {object[]}
  */
 function obstaclesFor(boxes) {
-  return [...boxes.values()].map(b => b.expanded ? { ...b, height: b.title } : b);
+  return [...boxes.values()].map(b => b.expanded ? titleBox(b) : b);
 }
 
 /** @param {object} model @param {Map} boxes @param {Map} labels @param {Map} [hints] @param {boolean} [fallback]
@@ -9573,6 +9601,12 @@ function routes(model, boxes, labels, hints = new Map(), fallback = false) {
   const paths = new Map(), counts = new Map(), used = new Map();
   const obstacles = obstaclesFor(boxes);
   const plates = obstacles.slice();
+  // Paths may cross borders, but their labels must clear all four sides.
+  for (const { expanded, x, y, width, height } of boxes.values()) {
+    if (!expanded) continue;
+    plates.push({ x, y, width, height: 0 }, { x, y: y + height, width, height: 0 },
+      { x, y, width: 0, height }, { x: x + width, y, width: 0, height });
+  }
   const pair = e => [e.from, e.to].sort().join('>');
   for (const e of model.edges) counts.set(pair(e), (counts.get(pair(e)) ?? 0) + 1);
   for (const edge of model.edges) {
@@ -9592,7 +9626,7 @@ function routes(model, boxes, labels, hints = new Map(), fallback = false) {
   return paths;
 }
 
-return { center, intersects, crossesBox, route, pointAt, edgeBox, obstaclesFor, routes };
+return { center, intersects, crossesBox, route, pointAt, edgeBox, titleBox, obstaclesFor, routes };
 })();
 
 // engine/src/views/graph/layout.js
@@ -9626,6 +9660,20 @@ function fitBounds(bounds, area, maxScale = 2.5) {
   };
 }
 
+/** Choose the larger fit beside or between the corner controls.
+ * @param {object} bounds @param {object} viewport @param {object} insets
+ */
+function stageArea(bounds, viewport, { top = 0, bottom = 0, left = 0, right = 0 } = {}) {
+  const rows = fitArea(viewport, { top, bottom });
+  const sides = fitArea(viewport, { left, right });
+  const scale = fitBounds(bounds, sides).k;
+  if (scale <= fitBounds(bounds, rows).k) return rows;
+  // Keep the drawing centred on the stage if both side margins fit.
+  const margin = Math.max(left, right);
+  const centered = fitArea(viewport, { left: margin, right: margin });
+  return fitBounds(bounds, centered).k >= scale ? centered : sides;
+}
+
 function bounds(items) {
   let x = Infinity, y = Infinity, right = -Infinity, bottom = -Infinity;
   for (const item of items) {
@@ -9648,7 +9696,11 @@ function geometry(model, sizes) {
     const size = sizes.nodes.get(id);
     const width = Math.min(240, Math.max(120, Math.ceil(size?.width || 0)));
     const height = Math.max(44, Math.ceil(size?.height || 0));
-    boxes.set(id, { x: 0, y: 0, width, height, title: height, expanded: children.has(id), rank: 0 });
+    const expanded = children.has(id);
+    const header = sizes.titles?.get(id);
+    const title = expanded ? Math.max(32, Math.ceil(header?.height ?? 0)) : height;
+    const titleWidth = Math.ceil(header?.width ?? width);
+    boxes.set(id, { x: 0, y: 0, width, height, title, titleWidth, expanded, rank: 0 });
     const parent = model.index.parent.get(id);
     (children.get(parent) ?? children.get(null)).push(id);
   }
@@ -9715,7 +9767,8 @@ function enclose(state, id, children) {
   const group = state.boxes.get(id);
   if (!group || !children.length) return;
   const rect = bounds(children.map(key => state.boxes.get(key)));
-  group.width = Math.max(group.width, rect.width + 2 * pad);
+  // Leave a vertical approach to the first member beside the header.
+  group.width = Math.max(group.titleWidth + 44, rect.width + 2 * pad);
   group.height = rect.height + group.title + 2 * pad;
   group.x = rect.x - (group.width - rect.width) / 2;
   group.y = rect.y - group.title - pad;
@@ -9861,7 +9914,7 @@ function project(model, source, sizes, hints = new Map(), fallback = false) {
   return { boxes, paths, bounds: bounds(items), fallback };
 }
 
-/** @param {object} model @param {{nodes:Map,edgeLabels?:Map}} sizes
+/** @param {object} model @param {{nodes:Map,titles?:Map,edgeLabels?:Map}} sizes
  * @param {object} [dagre] @returns {object}
  */
 function layout(model, sizes, dagre = globalThis.dagre) {
@@ -9879,7 +9932,7 @@ function layout(model, sizes, dagre = globalThis.dagre) {
   return project(model, state.boxes, sizes, state.hints, fallback);
 }
 
-return { fitArea, fitBounds, project, layout };
+return { fitArea, fitBounds, stageArea, project, layout };
 })();
 
 // engine/src/views/graph/packets.js
@@ -10063,8 +10116,8 @@ const { dirOf } = __vx_6;
 const { schema } = __vx_65;
 const { strings } = __vx_66;
 const { visibleModel, keyedEdges, filtersOf, zoomBand } = __vx_64;
-const { fitArea, fitBounds, layout, project } = __vx_68;
-const { center, edgeBox, pointAt, intersects, crossesBox } = __vx_67;
+const { fitBounds, layout, project, stageArea } = __vx_68;
+const { center, edgeBox, pointAt, intersects, crossesBox, titleBox } = __vx_67;
 const { marksAt, beatPlayer, packet, travelPath } = __vx_69;
 
 function hue(kind) {
@@ -10103,7 +10156,7 @@ function labelScale(k) {
 }
 
 function textScale(el, k) {
-  el.style.setProperty('--vg-min', 11 / k + 'px');
+  el.style.setProperty('--vg-min', 12 / k + 'px');
   el.style.setProperty('--vg-ar-min', 13 / k + 'px');
 }
 
@@ -10180,7 +10233,7 @@ function create(host) {
   let order = [], focused, selection = host.selection, spotlight = [], hovered, timer, tapped;
   let legendOpen = false, suppressStep = false, fitting = false, fitted = false, reported = false;
   let transform = { x: 0, y: 0, k: 1 }, adjustment = { x: 0, y: 0, k: 1 };
-  let firstScale = 1, syncing = false, fittedArea;
+  let firstScale = 1, syncing = false, manual = false, fittedArea;
   const viewport = () => ({ width: stage.clientWidth, height: stage.clientHeight });
   const paused = () => actions.pause?.();
   const getCursor = () => key ? host.cursor(key) : null;
@@ -10272,7 +10325,7 @@ function create(host) {
   function readSizes(k = 1) {
     const bin = h('div', { class: 'vg-world vg-sizing', 'aria-hidden': true, dataset: { band: tierAt(k) } });
     textScale(bin, k);
-    const nodes = new Map(), labels = new Map(), entries = [];
+    const nodes = new Map(), titles = new Map(), labels = new Map(), entries = [];
     function add(table, key, el) {
       const serial = entries.length;
       table.set(serial, el);
@@ -10282,7 +10335,10 @@ function create(host) {
     for (const v of familyViews) {
       const index = visibleModel(v).index;
       for (const n of v.nodes) add(nodes, n.id, nodeCard(n));
-      for (const g of v.groups ?? []) add(nodes, g.id, groupTab({ ...g, collapsed: true, count: index.members.get(g.id) }));
+      for (const g of v.groups ?? []) {
+        add(nodes, g.id, groupTab({ ...g, collapsed: true, count: index.members.get(g.id) }));
+        add(titles, g.id, groupTab({ ...g, collapsed: false }));
+      }
       for (const e of keyedEdges(v)) {
         const plate = edgePlate(e);
         if (plate.dataset.blank !== 'true') add(labels, e.key, plate);
@@ -10290,6 +10346,7 @@ function create(host) {
     }
     stage.append(bin);
     const measured = measure.read(nodes, labels);
+    const headers = measure.read(titles, new Map()).nodes;
     bin.remove();
     function maxima(values, baseline) {
       const result = new Map(baseline);
@@ -10303,13 +10360,14 @@ function create(host) {
     }
     // Keep room for the full card when compact labels need a larger font.
     const full = k < 1 ? natural : null;
-    sizes = { scale: k, nodes: maxima(measured.nodes, full?.nodes), edgeLabels: maxima(measured.edgeLabels, full?.edgeLabels) };
+    sizes = { scale: k, nodes: maxima(measured.nodes, full?.nodes), titles: maxima(headers, full?.titles),
+      edgeLabels: maxima(measured.edgeLabels, full?.edgeLabels) };
     if (k === 1) natural = sizes;
   }
 
   function geometry(set) {
     const cacheKey = JSON.stringify(['graph', combined.id, [...set].sort(), [...expandedRows].sort(),
-      ...[...sizes.nodes, ...sizes.edgeLabels].map(([id, v]) => [id, v.width, v.height])]);
+      ...[...sizes.nodes, ...sizes.titles, ...sizes.edgeLabels].map(([id, v]) => [id, v.width, v.height])]);
     if (!cache.has(cacheKey)) {
       const result = layout(visibleModel(combined, { collapsed: set }), sizes);
       cache.set(cacheKey, result);
@@ -10325,9 +10383,17 @@ function create(host) {
     position(wrap, box);
     const control = group ? groupTab(item) : nodeCard(item);
     const badges = h('span', { class: 'vg-marks', dir: context.dir });
-    wrap.append(control, badges);
+    let row = wrap;
+    if (box.expanded) {
+      row = h('div', { class: 'vg-header', dir: context.dir });
+      const title = titleBox(box);
+      position(row, { ...title, x: title.x - box.x, y: title.y - box.y });
+      wrap.append(row);
+    }
+    row.append(control);
+    wrap.append(badges);
     if (group) {
-      wrap.append(button('graph-group-info', { class: 'vg-extra', tabindex: -1,
+      row.append(button('graph-group-info', { class: 'vg-extra', tabindex: -1,
         'aria-label': t('item.details'), title: t('item.details') }, icon('info')));
     }
     if (item.drill) {
@@ -10607,6 +10673,7 @@ function create(host) {
 
   function change(raw) {
     if (syncing) return;
+    manual = true;
     paused();
     fitted = false;
     const requested = raw.k * adjustment.k;
@@ -10622,21 +10689,30 @@ function create(host) {
     else applyTransform(next);
   }
 
-  function availableArea(rect = stage.getBoundingClientRect(), size = rect) {
-    const top = toolbar.getBoundingClientRect(), bottom = navigation.getBoundingClientRect();
-    return fitArea(size, {
-      top: top.height ? top.bottom - rect.top : 0,
-      bottom: bottom.height ? rect.bottom - bottom.top : 0
-    });
+  function availableArea(bounds, rect = stage.getBoundingClientRect(), size = rect) {
+    const insets = { left: 0, right: 0, top: 0, bottom: 0 };
+    for (const el of [toolbar, navigation]) {
+      const control = el.getBoundingClientRect();
+      if (!control.width || !control.height) continue;
+      if (el === toolbar) insets.top = control.bottom - rect.top;
+      else insets.bottom = rect.bottom - control.top;
+      if (control.left - rect.left < rect.right - control.right) {
+        insets.left = Math.max(insets.left, control.right - rect.left);
+      } else insets.right = Math.max(insets.right, rect.right - control.left);
+    }
+    return stageArea(bounds, size, insets);
   }
 
   function fitGraph(first = false) {
     fitting = true;
-    const area = availableArea(), old = base;
+    manual = false;
+    const old = base;
+    let area;
     sizes = natural;
     let next;
     for (;;) {
       base = geometry(collapsed);
+      area = availableArea(base.bounds);
       next = fitBounds(base.bounds, area);
       if (first && next.k < 0.5) {
         const prior = collapsed.size;
@@ -10649,6 +10725,7 @@ function create(host) {
       if (next.k < 0.5 && view.groups?.length) {
         const blocks = visibleModel(view, { collapsed, band: 'blocks' });
         const projected = project(blocks, base.boxes, sizes);
+        area = availableArea(projected.bounds);
         next = fitBounds(projected.bounds, area, next.k);
       }
       // Larger minimum fonts can wrap, changing the layout and its fit.
@@ -10696,7 +10773,7 @@ function create(host) {
       collapsed.delete(id);
       base = geometry(collapsed);
       const rect = base.boxes.get(id);
-      const area = availableArea();
+      const area = availableArea(rect);
       const k = Math.max(0.5, fitBounds(rect, area).k);
       const p = center(rect);
       placeViewport({ k, x: area.x + area.width / 2 - k * p.x, y: area.y + area.height / 2 - k * p.y });
@@ -10841,6 +10918,7 @@ function create(host) {
       case 'graph-fit': paused(); fitGraph(); return;
       case 'graph-zoomin':
       case 'graph-zoomout':
+        manual = true;
         paused();
         fitted = false;
         placeViewport(zoomStep(transform, viewport(), action.dataset.vxAction === 'graph-zoomin' ? 1 : -1));
@@ -10908,7 +10986,7 @@ function create(host) {
     const nodes = [], plates = [];
     if (!stage.clientWidth || !stage.clientHeight || !controls.size) add('empty', [], 'Empty graph stage');
     for (const [id, box] of graph.boxes) {
-      const rect = box.expanded ? { ...box, height: box.title } : box;
+      const rect = box.expanded ? titleBox(box) : box;
       for (const [other, b] of nodes) {
         if (intersects(rect, b, -2)) add('overlap', [id, other], 'Cards or group titles overlap');
       }
@@ -10917,8 +10995,8 @@ function create(host) {
     for (const [id, path] of graph.paths) {
       const edge = model.byKey.get(id);
       for (const [key, box] of nodes) {
-        if (key !== edge.from && key !== edge.to && !box.expanded && crossesBox(path.points, box)) {
-          add('edge-through-node', [id, key], 'Edge crosses a card');
+        if (key !== edge.from && key !== edge.to && crossesBox(path.points, box)) {
+          add('edge-through-node', [id, key], 'Edge crosses a card or group title');
         }
       }
       if (!path.label) continue;
@@ -10927,7 +11005,7 @@ function create(host) {
       }
       plates.push([id, path.label]);
     }
-    const stageRect = stage.getBoundingClientRect(), area = availableArea(stageRect);
+    const stageRect = stage.getBoundingClientRect(), area = availableArea(graph.bounds, stageRect);
     const outside = (x, y, width, height) => x < area.x - 1 || y < area.y - 1 ||
       x + width > area.x + area.width + 1 || y + height > area.y + area.height + 1;
     if (fitted) {
@@ -10956,7 +11034,7 @@ function create(host) {
       }
     }
     const all = collapsed.size ? geometry(new Set()) : base;
-    if (fitBounds(all.bounds, availableArea(stageRect, { width: 1440, height: 900 })).k < 0.5) {
+    if (fitBounds(all.bounds, availableArea(all.bounds, stageRect, { width: 1440, height: 900 })).k < 0.5) {
       add('fit-scale', [], 'Expanded graph fits below half scale');
     }
     return findings;
@@ -10964,9 +11042,10 @@ function create(host) {
 
   function resizeLabels() {
     readSizes();
+    if (manual && transform.k < 1) readSizes(labelScale(transform.k));
     base = geometry(collapsed);
     render(world.contains(stage.ownerDocument.activeElement));
-    fitGraph();
+    if (!manual) fitGraph();
   }
 
   function mount(el) {
@@ -11017,9 +11096,10 @@ function create(host) {
     // The shell can finish laying out the caption and player after mount,
     // without a window resize. Preserve a reader's manual viewport.
     const observer = new ResizeObserver(() => {
-      if (!fitted) return;
-      const area = availableArea();
-      if (area.width !== fittedArea.width || area.height !== fittedArea.height || area.y !== fittedArea.y) fitGraph();
+      if (manual || !stage.isConnected) return;
+      const area = availableArea(graph.bounds);
+      if (area.width !== fittedArea.width || area.height !== fittedArea.height ||
+          area.x !== fittedArea.x || area.y !== fittedArea.y) fitGraph();
     });
     for (const target of [stage, toolbar, navigation]) observer.observe(target);
     cleanups.push(() => observer.disconnect());
@@ -14777,6 +14857,7 @@ function createPrefs(doc) {
       save('vx:prefs', { ...next, [field]: value });
     },
     checks: {
+      get all() { return checks; },
       get: path => checks[path] ?? [],
       set(path, indices) {
         checks[path] = indices;
@@ -15947,12 +16028,12 @@ function flowState(cursor) {
 }
 
 /** Detached, JSON-safe projection. No timer, caches, drafts or DOM references.
- * @param {object} state */
-function snapshot(state) {
+ * @param {object} state @param {object} [checks] */
+function snapshot(state, checks = {}) {
   const player = playerFor(state);
   const cursor = cursorAt(state);
   return plain({
-    view: state.viewId, lang: state.lang, theme: state.theme, selection: state.selection,
+    view: state.viewId, lang: state.lang, theme: state.theme, selection: state.selection, checks,
     tab: !player && state.inspector.tab === 'step' ? 'doc' : state.inspector.tab,
     playing: Boolean(state.playing), speed: state.speed,
     position: player?.pos ?? null, count: player?.count ?? null, flow: flowState(cursor),
@@ -15967,8 +16048,8 @@ function frame() {
 }
 
 /** @param {object} store @param {object} runtime */
-function publicApi(store, { actions, stage, motion, sandbox, errors, describe }) {
-  const state = () => snapshot(store.get());
+function publicApi(store, { actions, stage, motion, sandbox, errors, describe, prefs }) {
+  const state = () => snapshot(store.get(), prefs?.checks.all);
   const call = fn => (...args) => {
     fn(...args);
     return state();
@@ -16176,8 +16257,14 @@ function checkDom(el, view) {
          node.clientHeight && node.scrollHeight > node.clientHeight + 1 && style.overflowY === 'hidden')) issue('clipped');
     if (!scrolling) {
       const box = node.getBoundingClientRect();
-      if (box.top < bounds.top - 1 || box.bottom > bounds.bottom + 1 ||
-          box.left < bounds.left - 1 || box.right > bounds.right + 1) issue('offstage');
+      // Flow boards scroll in both axes. Check the reachable content extent,
+      // including rows that are currently below the viewport.
+      const scroll = node.closest('.vx-flow-scroll');
+      const rect = scroll?.getBoundingClientRect();
+      const left = scroll ? rect.left - scroll.scrollLeft : bounds.left;
+      const top = scroll ? rect.top - scroll.scrollTop : bounds.top;
+      if (box.top < top - 1 || box.bottom > top + (scroll?.scrollHeight ?? bounds.height) + 1 ||
+          box.left < left - 1 || box.right > left + (scroll?.scrollWidth ?? bounds.width) + 1) issue('offstage');
     }
   }
   return [...findings.values()];
