@@ -1,15 +1,8 @@
 (function () {
 'use strict';
 
-// engine/src/version.js
-const __vx0 = (function () {
-const VERSION = '0.1.0';
-
-return { VERSION };
-})();
-
 // engine/src/core/dom.js
-const __vx1 = (function () {
+const __vx_0 = (function () {
 const attributes = new Set(['class', 'role', 'dir', 'lang', 'title', 'tabindex', 'type']);
 const flags = new Set(['disabled', 'checked']);
 const mathTags = new Set([
@@ -246,7 +239,7 @@ return { setDomReporter, on, h, svg, clear, mml, icon };
 })();
 
 // engine/src/shared/caps.js
-const __vx2 = (function () {
+const __vx_1 = (function () {
 // Identifiers, prose and links
 const MAX_ID = 64;
 const MAX_SCENARIO_ID = 48;
@@ -414,8 +407,8 @@ return { MAX_ID, MAX_SCENARIO_ID, MAX_VIEW_ID, FIRST_ORDINAL, MAX_VARIABLE, MIN_
 })();
 
 // engine/src/shared/ids.js
-const __vx3 = (function () {
-const { MAX_ID, MAX_SCENARIO_ID, FIRST_ORDINAL } = __vx2;
+const __vx_2 = (function () {
+const { MAX_ID, MAX_SCENARIO_ID, FIRST_ORDINAL } = __vx_1;
 
 const ID_RE = new RegExp(`^[A-Za-z][A-Za-z0-9_.-]{0,${MAX_ID - 1}}$`);
 const reserved = new Set(['constructor', 'prototype', 'toString', 'valueOf', 'hasOwnProperty']);
@@ -483,9 +476,9 @@ return { ID_RE, isId, slug, stepId, edgeKey, parseEdgeKey, formatSel, parseSel }
 })();
 
 // engine/src/shared/refs.js
-const __vx4 = (function () {
-const { FIRST_LINE, DEFAULT_SOURCE_LINES } = __vx2;
-const { isId } = __vx3;
+const __vx_3 = (function () {
+const { FIRST_LINE, DEFAULT_SOURCE_LINES } = __vx_1;
+const { isId } = __vx_2;
 
 function range(lines) {
   if (typeof lines === 'number') lines = [lines, lines];
@@ -535,10 +528,10 @@ return { parseRef, refLines };
 })();
 
 // engine/src/shared/text.js
-const __vx5 = (function () {
-const { MAX_LINK, MAX_QUERY_FRAGMENT, MAX_SCENARIO_ID, MAX_VIEW_ID } = __vx2;
-const { isId } = __vx3;
-const { parseRef } = __vx4;
+const __vx_4 = (function () {
+const { MAX_LINK, MAX_QUERY_FRAGMENT, MAX_SCENARIO_ID, MAX_VIEW_ID } = __vx_1;
+const { isId } = __vx_2;
+const { parseRef } = __vx_3;
 
 function own(value, key) {
   return value != null && Object.hasOwn(value, key) ? value[key] : undefined;
@@ -671,8 +664,8 @@ return { dirOf, pickText, langsOf, classifyLink, parseRich };
 })();
 
 // engine/src/shared/expr.js
-const __vx6 = (function () {
-const { MAX_EXPR, MAX_EXPR_DEPTH, MAX_MATCH_INPUT, MAX_PATTERN, MAX_VISITS, MAX_STRING_RESULT, MIN_DIGITS, MAX_DIGITS, MAX_JSON_DEPTH } = __vx2;
+const __vx_5 = (function () {
+const { MAX_EXPR, MAX_EXPR_DEPTH, MAX_MATCH_INPUT, MAX_PATTERN, MAX_VISITS, MAX_STRING_RESULT, MIN_DIGITS, MAX_DIGITS, MAX_JSON_DEPTH } = __vx_1;
 
 const forbidden = new Set(['__proto__', 'constructor', 'prototype']);
 const constants = new Map([
@@ -1183,13 +1176,13 @@ return { parseExpr, namesOf, evalExpr, renderTemplates };
 })();
 
 // engine/src/core/rich.js
-const __vx7 = (function () {
-const { h, icon } = __vx1;
-const { classifyLink, dirOf, parseRich, pickText } = __vx5;
-const { parseRef, refLines } = __vx4;
-const { renderTemplates } = __vx6;
-const { stepId } = __vx3;
-const { MAX_STEPS } = __vx2;
+const __vx_6 = (function () {
+const { h, icon } = __vx_0;
+const { classifyLink, dirOf, parseRich, pickText } = __vx_4;
+const { parseRef, refLines } = __vx_3;
+const { renderTemplates } = __vx_5;
+const { stepId } = __vx_2;
+const { MAX_STEPS } = __vx_1;
 
 /** @typedef {import('../ui/blocks.js').ComponentContext} ComponentContext */
 
@@ -1490,7 +1483,7 @@ return { plainText, visibleText, dataText, sentence, renderLabel, renderLink, re
 })();
 
 // engine/src/shared/jsonpath.js
-const __vx8 = (function () {
+const __vx_7 = (function () {
 const reserved = new Set(['__proto__', 'constructor', 'prototype']);
 
 /** Undefined distinguishes an unresolved path from a JSON null.
@@ -1525,8 +1518,8 @@ return { getPath };
 })();
 
 // engine/src/shared/jsondiff.js
-const __vx9 = (function () {
-const { MAX_JSON_DEPTH } = __vx2;
+const __vx_8 = (function () {
+const { MAX_JSON_DEPTH } = __vx_1;
 
 function container(value) {
   return value !== null && typeof value === 'object';
@@ -1609,11 +1602,11 @@ return { walkJson, diffJson };
 })();
 
 // engine/src/ui/json-view.js
-const __vx10 = (function () {
-const { h, icon } = __vx1;
-const { dataText, plainText, renderLabel, renderRich, sentence } = __vx7;
-const { diffJson } = __vx9;
-const { getPath } = __vx8;
+const __vx_9 = (function () {
+const { h, icon } = __vx_0;
+const { dataText, plainText, renderLabel, renderRich, sentence } = __vx_6;
+const { diffJson } = __vx_8;
+const { getPath } = __vx_7;
 
 /** @typedef {import('./blocks.js').ComponentContext} ComponentContext */
 
@@ -1992,7 +1985,7 @@ return { jsonModel, renderJsonModel, renderJson };
 })();
 
 // engine/src/shared/langmap.js
-const __vx11 = (function () {
+const __vx_10 = (function () {
 // Keys include the leading dot. An absent extension defaults to "text".
 // A null grammar means plain text, as does an unknown language.
 const LANG_BY_EXT = new Map();
@@ -2034,12 +2027,12 @@ return { LANG_BY_EXT, GRAMMAR_BY_LANG };
 })();
 
 // engine/src/ui/code-view.js
-const __vx12 = (function () {
-const { h, icon } = __vx1;
-const { dataText, renderLabel, renderLink, sentence, visibleText } = __vx7;
-const { GRAMMAR_BY_LANG, LANG_BY_EXT } = __vx11;
-const { MAX_SOURCE_LINE } = __vx2;
-const { parseRef, refLines } = __vx4;
+const __vx_11 = (function () {
+const { h, icon } = __vx_0;
+const { dataText, renderLabel, renderLink, sentence, visibleText } = __vx_6;
+const { GRAMMAR_BY_LANG, LANG_BY_EXT } = __vx_10;
+const { MAX_SOURCE_LINE } = __vx_1;
+const { parseRef, refLines } = __vx_3;
 
 /** @typedef {import('./blocks.js').ComponentContext} ComponentContext */
 
@@ -2241,9 +2234,9 @@ return { colorLines, renderCode };
 })();
 
 // engine/src/shared/shapes.js
-const __vx13 = (function () {
-const C = __vx2;
-const { ID_RE } = __vx3;
+const __vx_12 = (function () {
+const C = __vx_1;
+const { ID_RE } = __vx_2;
 
 // Field order is also the print order. Strings refer to other named shapes.
 /** @param {object} fields @param {string} [required] @param {object} [aliases] @returns {object} */
@@ -2507,8 +2500,8 @@ return { object, array, enumeration, SHAPES, BLOCKS, own, record, list, register
 })();
 
 // engine/src/shared/inputs.js
-const __vx14 = (function () {
-const { MIN_ITEMS, MAX_ITEMS, DEFAULT_ITEMS, MIN_INPUT_LENGTH, MAX_INPUT_LENGTH, DEFAULT_TEXT_LENGTH, DEFAULT_ITEM_LENGTH, MIN_OPTIONS, MAX_OPTIONS, MIN_STEP_EXCLUSIVE } = __vx2;
+const __vx_13 = (function () {
+const { MIN_ITEMS, MAX_ITEMS, DEFAULT_ITEMS, MIN_INPUT_LENGTH, MAX_INPUT_LENGTH, DEFAULT_TEXT_LENGTH, DEFAULT_ITEM_LENGTH, MIN_OPTIONS, MAX_OPTIONS, MIN_STEP_EXCLUSIVE } = __vx_1;
 
 function own(obj, key, fallback) {
   return obj != null && Object.hasOwn(obj, key) ? obj[key] : fallback;
@@ -2613,11 +2606,11 @@ return { coerceInput, defaultsOf, overlay };
 })();
 
 // engine/src/shared/flow.js
-const __vx15 = (function () {
-const { MAX_SCENARIOS, MAX_STEPS, MIN_STEPS, MAX_SELECT_RULES, MIN_DURATION, MAX_DURATION, DEFAULT_DURATION, MIN_ATTEMPT, MAX_ATTEMPT, FIRST_ORDINAL } = __vx2;
-const { isId, stepId, edgeKey } = __vx3;
-const { defaultsOf, overlay } = __vx14;
-const { parseExpr, evalExpr, renderTemplates } = __vx6;
+const __vx_14 = (function () {
+const { MAX_SCENARIOS, MAX_STEPS, MIN_STEPS, MAX_SELECT_RULES, MIN_DURATION, MAX_DURATION, DEFAULT_DURATION, MIN_ATTEMPT, MAX_ATTEMPT, FIRST_ORDINAL } = __vx_1;
+const { isId, stepId, edgeKey } = __vx_2;
+const { defaultsOf, overlay } = __vx_13;
+const { parseExpr, evalExpr, renderTemplates } = __vx_5;
 
 const table = () => Object.create(null);
 const written = Symbol('written step');
@@ -3263,8 +3256,8 @@ return { expandScenario, beatsOf, rulesOf, select, startCursor, pickScenario, re
 })();
 
 // engine/src/shared/evidence.js
-const __vx16 = (function () {
-const { parseRef } = __vx4;
+const __vx_15 = (function () {
+const { parseRef } = __vx_3;
 
 function own(obj, key) {
   return obj != null && Object.hasOwn(obj, key) ? obj[key] : undefined;
@@ -3363,14 +3356,14 @@ return { effectiveBasis, defaultStatus, evidenceCounts };
 })();
 
 // engine/src/shared/normalize.js
-const __vx17 = (function () {
-const C = __vx2;
-const { own, record, list, registered, SHAPES, describe } = __vx13;
-const { isId, stepId } = __vx3;
-const { parseRef } = __vx4;
-const { rulesOf, expandScenario } = __vx15;
-const { defaultStatus, effectiveBasis } = __vx16;
-const { LANG_BY_EXT, GRAMMAR_BY_LANG } = __vx11;
+const __vx_16 = (function () {
+const C = __vx_1;
+const { own, record, list, registered, SHAPES, describe } = __vx_12;
+const { isId, stepId } = __vx_2;
+const { parseRef } = __vx_3;
+const { rulesOf, expandScenario } = __vx_14;
+const { defaultStatus, effectiveBasis } = __vx_15;
+const { LANG_BY_EXT, GRAMMAR_BY_LANG } = __vx_10;
 
 // Preserve paths and generated-id provenance without adding authored fields.
 const ORIGIN = Symbol('authored fields');
@@ -3786,10 +3779,10 @@ return { ORIGIN, detached, expressions, expandedPaths, templateFields, viewInfo,
 })();
 
 // engine/src/views/sequence/model.js
-const __vx18 = (function () {
-const { expandedPaths } = __vx17;
-const { list, own } = __vx13;
-const { parseRich } = __vx5;
+const __vx_17 = (function () {
+const { expandedPaths } = __vx_16;
+const { list, own } = __vx_12;
+const { parseRich } = __vx_4;
 
 /** @param {object} view @param {object} flow @param {object} [entities] */
 function participants(view, flow, entities) {
@@ -3933,7 +3926,7 @@ return { participants, sequenceModel, sequencePosition, travelMs, beatPlayer };
 })();
 
 // engine/src/core/keys.js
-const __vx19 = (function () {
+const __vx_18 = (function () {
 const shortcuts = new Map([
   ['Space', 'playPause'], ['ArrowRight', 'next'], ['ArrowLeft', 'prev'],
   ['KeyR', 'restart'], ['KeyF', 'fit'], ['Equal', 'zoomIn'], ['NumpadAdd', 'zoomIn'],
@@ -4002,9 +3995,9 @@ return { createKeys };
 })();
 
 // engine/src/core/panzoom.js
-const __vx20 = (function () {
-const { on } = __vx1;
-const { createKeys } = __vx19;
+const __vx_19 = (function () {
+const { on } = __vx_0;
+const { createKeys } = __vx_18;
 
 /** @typedef {{x: number, y: number}} Point */
 /** @typedef {Point & {k: number}} Transform */
@@ -4158,8 +4151,8 @@ return { zoomAbout, fit, zoomStep, createPanZoom };
 })();
 
 // engine/src/core/a11y.js
-const __vx21 = (function () {
-const { on } = __vx1;
+const __vx_20 = (function () {
+const { on } = __vx_0;
 
 /**
  * Use a dedicated text node in the caption strip for announcements.
@@ -4239,9 +4232,9 @@ return { liveRegion, saveFocus, rovingTabindex };
 })();
 
 // engine/src/ui/status.js
-const __vx22 = (function () {
-const { h, icon } = __vx1;
-const { parseRef } = __vx4;
+const __vx_21 = (function () {
+const { h, icon } = __vx_0;
+const { parseRef } = __vx_3;
 
 /** @typedef {import('./blocks.js').ComponentContext} ComponentContext */
 
@@ -4283,11 +4276,11 @@ return { statusBadge, basisBadge, outcomeBadge };
 })();
 
 // engine/src/views/sequence/schema.js
-const __vx23 = (function () {
-const { SHAPES, object, array, enumeration, list, record } = __vx13;
-const { MAX_PARTICIPANTS } = __vx2;
-const { expandedPaths, ORIGIN } = __vx17;
-const { participants } = __vx18;
+const __vx_22 = (function () {
+const { SHAPES, object, array, enumeration, list, record } = __vx_12;
+const { MAX_PARTICIPANTS } = __vx_1;
+const { expandedPaths, ORIGIN } = __vx_16;
+const { participants } = __vx_17;
 
 const base = SHAPES.ViewBase;
 const participant = object({ id: 'Id', name: 'Label', kind: 'Kind' }, 'id', { label: 'name', title: 'name' });
@@ -4359,16 +4352,16 @@ return { schema };
 })();
 
 // engine/src/views/sequence/view.js
-const __vx24 = (function () {
-const { h, icon, on } = __vx1;
-const { zoomAbout } = __vx20;
-const { renderLabel, sentence } = __vx7;
-const { rovingTabindex } = __vx21;
-const { statusBadge } = __vx22;
-const { effectiveBasis, defaultStatus } = __vx16;
-const { own } = __vx13;
-const { schema } = __vx23;
-const { beatPlayer, sequenceModel, sequencePosition, travelMs } = __vx18;
+const __vx_23 = (function () {
+const { h, icon, on } = __vx_0;
+const { zoomAbout } = __vx_19;
+const { renderLabel, sentence } = __vx_6;
+const { rovingTabindex } = __vx_20;
+const { statusBadge } = __vx_21;
+const { effectiveBasis, defaultStatus } = __vx_15;
+const { own } = __vx_12;
+const { schema } = __vx_22;
+const { beatPlayer, sequenceModel, sequencePosition, travelMs } = __vx_17;
 
 /** Adapt the view host to the existing component renderers.
  * @param {object} host @param {object} cursor
@@ -4779,11 +4772,11 @@ return { context, statusOf, evidence, createStage, view };
 })();
 
 // engine/src/views/data/schema.js
-const __vx25 = (function () {
-const { SHAPES, array, object, list, record } = __vx13;
-const { expandedPaths, expressions } = __vx17;
-const { MAX_STAGES, MAX_LINEAGE } = __vx2;
-const { getPath } = __vx8;
+const __vx_24 = (function () {
+const { SHAPES, array, object, list, record } = __vx_12;
+const { expandedPaths, expressions } = __vx_16;
+const { MAX_STAGES, MAX_LINEAGE } = __vx_1;
+const { getPath } = __vx_7;
 
 /** @param {string} end */
 function lineageEnd(end) {
@@ -4941,11 +4934,11 @@ return { lineageEnd, payloadSlot, schema };
 })();
 
 // engine/src/views/data/model.js
-const __vx26 = (function () {
-const { diffJson, walkJson } = __vx9;
-const { getPath } = __vx8;
-const { jsonModel } = __vx10;
-const { lineageEnd, payloadSlot } = __vx25;
+const __vx_25 = (function () {
+const { diffJson, walkJson } = __vx_8;
+const { getPath } = __vx_7;
+const { jsonModel } = __vx_9;
+const { lineageEnd, payloadSlot } = __vx_24;
 
 // The JSON component already handles identity-matched arrays and type changes.
 // Keep deletion paths in the old coordinates and marks on both sides separately.
@@ -5015,16 +5008,16 @@ return { dataModel, dataPosition };
 })();
 
 // engine/src/views/data/view.js
-const __vx27 = (function () {
-const { h, icon, clear, on } = __vx1;
-const { dataText, renderLabel, renderRich } = __vx7;
-const { getPath } = __vx8;
-const { renderJson } = __vx10;
-const { renderCode } = __vx12;
-const { beatPlayer } = __vx18;
-const { context, createStage, evidence, statusOf } = __vx24;
-const { schema } = __vx25;
-const { dataModel, dataPosition } = __vx26;
+const __vx_26 = (function () {
+const { h, icon, clear, on } = __vx_0;
+const { dataText, renderLabel, renderRich } = __vx_6;
+const { getPath } = __vx_7;
+const { renderJson } = __vx_9;
+const { renderCode } = __vx_11;
+const { beatPlayer } = __vx_17;
+const { context, createStage, evidence, statusOf } = __vx_23;
+const { schema } = __vx_24;
+const { dataModel, dataPosition } = __vx_25;
 
 // A collapsed field still has a visible anchor for lineage. The JSON viewer
 // below the anchor owns the full value and all expansion controls.
@@ -5241,7 +5234,7 @@ return { view };
 })();
 
 // engine/src/views/data/strings.js
-const __vx28 = (function () {
+const __vx_27 = (function () {
 const strings = {
   ar: { stage: 'المرحلة', lineage: 'مسار الحقول', before: 'قبل', after: 'بعد', input: 'المدخل', output: 'المخرج' },
   en: { stage: 'Stage', lineage: 'Field lineage', before: 'Before', after: 'After', input: 'Input', output: 'Output' }
@@ -5251,8 +5244,8 @@ return { strings };
 })();
 
 // engine/src/core/measure.js
-const __vx29 = (function () {
-const { h, on } = __vx1;
+const __vx_28 = (function () {
+const { h, on } = __vx_0;
 
 /**
  * Both labels participate in sizing, including when the shorter one is visible.
@@ -5336,9 +5329,9 @@ return { bilingualLabel, createMeasure };
 })();
 
 // engine/src/views/graph/model.js
-const __vx30 = (function () {
-const { edgeKey, isId } = __vx3;
-const { list, own, record } = __vx13;
+const __vx_29 = (function () {
+const { edgeKey, isId } = __vx_2;
+const { list, own, record } = __vx_12;
 
 /** Build the containment and coverage indexes once per view.
  * @param {object} view @returns {object}
@@ -5479,14 +5472,14 @@ return { topology, resolveEndpoint, keyedEdges, zoomBand, filtersOf, visibleMode
 })();
 
 // engine/src/views/graph/schema.js
-const __vx31 = (function () {
-const { SHAPES, array, enumeration, object, own, list, record } = __vx13;
-const { MAX_NODES, MAX_GROUPS, MAX_EDGES, MAX_GROUP_DEPTH, MIN_GRID_COORD, MAX_GRID_COORD, MIN_MANUAL_COORD, MAX_MANUAL_COORD } = __vx2;
-const { expandedPaths, detached } = __vx17;
-const { isId, stepId } = __vx3;
-const { defaultStatus } = __vx16;
-const { parseRef } = __vx4;
-const { topology, resolveEndpoint, keyedEdges, visibleModel, connection } = __vx30;
+const __vx_30 = (function () {
+const { SHAPES, array, enumeration, object, own, list, record } = __vx_12;
+const { MAX_NODES, MAX_GROUPS, MAX_EDGES, MAX_GROUP_DEPTH, MIN_GRID_COORD, MAX_GRID_COORD, MIN_MANUAL_COORD, MAX_MANUAL_COORD } = __vx_1;
+const { expandedPaths, detached } = __vx_16;
+const { isId, stepId } = __vx_2;
+const { defaultStatus } = __vx_15;
+const { parseRef } = __vx_3;
+const { topology, resolveEndpoint, keyedEdges, visibleModel, connection } = __vx_29;
 
 const variants = new Map([
   ['architecture', ['layered', 'TB', 'flow', 'process']],
@@ -5765,7 +5758,7 @@ return { endpoint, schema };
 })();
 
 // engine/src/views/graph/strings.js
-const __vx32 = (function () {
+const __vx_31 = (function () {
 const ar = Object.create(null);
 const en = Object.create(null);
 const names = [
@@ -5799,7 +5792,7 @@ return { strings };
 })();
 
 // engine/src/views/graph/route.js
-const __vx33 = (function () {
+const __vx_32 = (function () {
 /** @param {object} box @returns {{x:number,y:number}} */
 function center(box) {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
@@ -5974,8 +5967,8 @@ return { center, intersects, crossesBox, route, pointAt, routes };
 })();
 
 // engine/src/views/graph/layout.js
-const __vx34 = (function () {
-const { intersects, routes } = __vx33;
+const __vx_33 = (function () {
+const { intersects, routes } = __vx_32;
 
 const pad = 16;
 const gap = 40;
@@ -6238,12 +6231,12 @@ return { project, layout };
 })();
 
 // engine/src/views/graph/packets.js
-const __vx35 = (function () {
-const { h, icon } = __vx1;
-const { renderLabel } = __vx7;
-const { parseRich } = __vx5;
-const { connection, resolveEndpoint } = __vx30;
-const { pointAt, route } = __vx33;
+const __vx_34 = (function () {
+const { h, icon } = __vx_0;
+const { renderLabel } = __vx_6;
+const { parseRich } = __vx_4;
+const { connection, resolveEndpoint } = __vx_29;
+const { pointAt, route } = __vx_32;
 
 function count(text) {
   let n = 0;
@@ -6406,21 +6399,21 @@ return { beatPlayer, marksAt, travelPath, packet };
 })();
 
 // engine/src/views/graph/view.js
-const __vx36 = (function () {
-const { h, svg, icon, on, clear } = __vx1;
-const { createMeasure } = __vx29;
-const { createPanZoom, fit, zoomStep } = __vx20;
-const { renderLabel, sentence } = __vx7;
-const { statusBadge } = __vx22;
-const { defaultStatus, effectiveBasis } = __vx16;
-const { own } = __vx13;
-const { dirOf } = __vx5;
-const { schema } = __vx31;
-const { strings } = __vx32;
-const { visibleModel, keyedEdges, filtersOf, zoomBand } = __vx30;
-const { layout, project } = __vx34;
-const { center, pointAt, intersects, crossesBox } = __vx33;
-const { marksAt, beatPlayer, packet, travelPath } = __vx35;
+const __vx_35 = (function () {
+const { h, svg, icon, on, clear } = __vx_0;
+const { createMeasure } = __vx_28;
+const { createPanZoom, fit, zoomStep } = __vx_19;
+const { renderLabel, sentence } = __vx_6;
+const { statusBadge } = __vx_21;
+const { defaultStatus, effectiveBasis } = __vx_15;
+const { own } = __vx_12;
+const { dirOf } = __vx_4;
+const { schema } = __vx_30;
+const { strings } = __vx_31;
+const { visibleModel, keyedEdges, filtersOf, zoomBand } = __vx_29;
+const { layout, project } = __vx_33;
+const { center, pointAt, intersects, crossesBox } = __vx_32;
+const { marksAt, beatPlayer, packet, travelPath } = __vx_34;
 
 function hue(kind) {
   switch (kind) {
@@ -7400,8 +7393,360 @@ const view = { type: 'graph', create };
 return { view };
 })();
 
+// engine/src/ui/blocks.js
+const __vx_36 = (function () {
+const { h, icon, mml } = __vx_0;
+const { dataText, plainText, renderLabel, renderLink, renderRich, visibleText } = __vx_6;
+const { DEFAULT_FIGURE_HEIGHT } = __vx_1;
+const { parseRef } = __vx_3;
+const { statusBadge, basisBadge } = __vx_21;
+const { renderCode } = __vx_11;
+const { renderJson } = __vx_9;
+
+/**
+ * @typedef {object} ComponentContext
+ * @property {object} doc Resolved document
+ * @property {'ar'|'en'} lang
+ * @property {'rtl'|'ltr'} dir
+ * @property {(key:string,params?:object)=>string} t
+ * @property {(text:unknown)=>{s:string,lang:string,dir:string}} tx
+ * @property {(number:number,opts?:Intl.NumberFormatOptions)=>string} fmt
+ * @property {{openView:(id:string)=>void,select:(sel:{type:string,id:string})=>void,
+ *   openSource:(ref:unknown)=>void,pickScenario:(flow:string,scenario:string)=>void,
+ *   seekStep:(flow:string,scenario:string,step:string)=>void,showTerm:(id:string)=>void}} actions
+ * @property {boolean} externalLinks
+ * @property {(el:HTMLElement,viewId:string)=>void} mountFigure
+ * @property {{get:(id:string)=>number[]|undefined,set:(id:string,value:number[])=>void}} checks
+ */
+
+function heading(title, ctx) {
+  return title ? h('h3', null, renderLabel(title, ctx)) : null;
+}
+
+function list(items, ctx, ordered = false) {
+  return h(ordered ? 'ol' : 'ul', null, ...items.map(item =>
+    h('li', { dir: ctx.tx(item).dir }, renderRich(item, ctx))));
+}
+
+function disclosure(ref, content, ctx) {
+  const region = h('div', { hidden: true, dir: ctx.dir });
+  const button = h('button', {
+    type: 'button', 'aria-expanded': false, dataset: { vxAction: 'excerpt' },
+    onclick() {
+      if (!region.hasChildNodes()) region.append(renderCode({ ref }, ctx));
+      region.hidden = !region.hidden;
+      button.setAttribute('aria-expanded', String(!region.hidden));
+    }
+  }, content);
+  return h('div', null, button, region);
+}
+
+function references(refs, ctx, expand) {
+  const el = h('div', { class: 'vx-refs' });
+  for (const ref of Array.isArray(refs) ? refs : refs ? [refs] : []) {
+    const parsed = parseRef(ref);
+    if (!parsed) continue;
+    const { src, lines } = parsed;
+    const source = Object.hasOwn(ctx.doc.sources ?? {}, src) && ctx.doc.sources[src];
+    const name = source?.path ?? source?.symbol ?? source?.cite?.title ?? src;
+    const range = lines ? ':' + lines[0] + (lines[1] === lines[0] ? '' : '-' + lines[1]) : '';
+    const label = h('bdi', { dir: 'ltr' }, ...visibleText(name + range.replace('-', '–'), ctx));
+    el.append(expand ? disclosure(ref, label, ctx) : renderLink('#src:' + src + range, label, ctx));
+  }
+  return el;
+}
+
+function callout(block, ctx) {
+  const { tone, title, text, limits, refs } = block;
+  return h('aside', { class: 'vx-callout', dataset: { vxTone: tone } },
+    h('header', { class: 'vx-toolbar' }, icon(tone), ctx.t('tone.' + tone), heading(title, ctx)),
+    renderRich(text, ctx),
+    limits && h('strong', null, ctx.t('analogy.limits')), limits && renderRich(limits, ctx),
+    refs && references(refs, ctx, false));
+}
+
+function table(block, ctx) {
+  const head = h('tr', null, ...block.head.map(cell => h('th', null, renderLabel(cell, ctx))));
+  const body = h('tbody');
+  for (const row of block.rows) {
+    body.append(h('tr', null, ...row.map(cell => {
+      const { dir } = ctx.tx(cell);
+      return h('td', null, h('bdi', { dir }, renderRich(cell, ctx)));
+    })));
+  }
+  return h('div', { class: 'vx-scroll' }, h('table', { dir: ctx.dir }, h('thead', null, head), body));
+}
+
+function comparison({ before, after, marks, labels, title }, ctx) {
+  return h('div', null, heading(title, ctx), h('div', { class: 'vx-comparison' },
+    renderJson({ value: before, before: after, marks, title: labels?.[0] ?? ctx.t('diff.before') }, ctx, { original: true }),
+    renderJson({ value: after, before, marks, title: labels?.[1] ?? ctx.t('diff.after') }, ctx)));
+}
+
+function evidence(block, ctx) {
+  const { title, basis } = block;
+  const header = h('header', { class: 'vx-toolbar', dir: ctx.dir },
+    heading(title, ctx), basisBadge(basis, ctx),
+    basis === 'illustrative' && h('span', null, ctx.t('log.illustrative')));
+  const body = h('div', { class: 'vx-scroll', dir: 'ltr' });
+  if (block.t === 'log') {
+    const pre = h('pre', { dir: 'ltr' });
+    for (const item of block.lines) {
+      const { level = 'info', highlight, text } = typeof item === 'string' ? { text: item } : item;
+      pre.append(h('div', {
+        class: 'vx-code-line', dataset: { vxStatus: level, vxActive: Boolean(highlight) }
+      }, icon(level === 'info' ? 'dot' : level), h('bdi', { dir: 'ltr' }, ...visibleText(text, ctx))));
+    }
+    body.append(pre);
+  } else {
+    header.prepend(h('code', { dir: 'ltr' }, ...visibleText(block.error, ctx)));
+    for (const frame of block.frames) {
+      const line = h('span', { class: 'vx-frame', dir: 'ltr', dataset: { vxOurs: Boolean(frame.ours) } },
+        frame.ours && icon('dot'), h('code', { dir: 'ltr' }, ...visibleText(frame.fn, ctx)),
+        frame.at && h('code', { dir: 'ltr' }, ...visibleText(frame.at, ctx)),
+        frame.ours && h('bdi', { dir: ctx.dir }, ctx.t('trace.ours')));
+      body.append(frame.ref ? disclosure(frame.ref, line, ctx) : line);
+    }
+  }
+  return h('section', { class: 'vx-code', dir: 'ltr' }, header, body);
+}
+
+// The enclosing inspector can pass its path directly. For a block rendered on
+// its own, locate the very same object, including duplicate-looking checklists.
+function pathTo(value, target, path = '') {
+  if (value === target) return path;
+  if (value && typeof value === 'object') {
+    for (const key of Object.keys(value)) {
+      const next = Array.isArray(value) ? '[' + key + ']' : /^[A-Za-z_$][\w$]*$/.test(key)
+        ? (path ? '.' : '') + key : '[' + JSON.stringify(key) + ']';
+      const result = pathTo(value[key], target, path + next);
+      if (result !== undefined) return result;
+    }
+  }
+}
+
+function checklist(block, ctx, path) {
+  const id = path ?? pathTo(ctx.doc, block);
+  const saved = id == null ? [] : ctx.checks.get(id) ?? [];
+  const root = h('section', null, heading(block.title, ctx));
+  const boxes = [];
+  function save() {
+    if (id != null) ctx.checks.set(id, boxes.flatMap((box, i) => box.checked ? [i] : []));
+  }
+  block.items.forEach((item, i) => {
+    const box = h('input', {
+      type: 'checkbox', checked: saved.includes(i), 'aria-label': plainText(ctx.tx(item).s),
+      dataset: { vxAction: 'check', vxStep: i }, onchange: save
+    });
+    boxes.push(box);
+    root.append(h('div', { class: 'vx-check' }, box, h('div', null, renderRich(item, ctx))));
+  });
+  root.append(h('button', {
+    type: 'button', dataset: { vxAction: 'clear-checks' },
+    onclick() {
+      for (const box of boxes) box.checked = false;
+      save();
+    }
+  }, ctx.t('steps.clear')));
+  return root;
+}
+
+const hues = new Map();
+for (const names of [
+  'blue actor ui client', 'purple service process function worker model agent tool auth',
+  'orange decision', 'cyan store data cache queue file event', 'gray external network note start end',
+  'teal concept state', 'green success', 'red error'
+]) {
+  const [hue, ...kinds] = names.split(' ');
+  for (const kind of kinds) hues.set(kind, hue);
+}
+
+function card(item, ctx) {
+  const kind = item.kind ?? 'process';
+  const custom = ctx.doc.legend?.find(entry => entry.key === kind);
+  const glyph = h('span', { dataset: { vxHue: custom?.hue ?? hues.get(kind) } },
+    icon(custom ? custom.icon ?? 'process' : kind));
+  const title = renderLabel(item.title, ctx);
+  // Stretch only the title link, leaving links in the body independently operable.
+  return h('article', { class: 'vx-card' },
+    h('h3', null, glyph, item.link ? renderLink(item.link, title, ctx) : title),
+    item.text && renderRich(item.text, ctx), statusBadge(item.status, ctx));
+}
+
+function hypothesis(item, ctx) {
+  const state = h('span', { class: 'vx-badge', dataset: { vxStatus: item.state } },
+    icon(item.state), ctx.t('hyp.' + item.state));
+  return h('article', { class: 'vx-card' }, state, renderRich(item.claim, ctx),
+    item.for && h('strong', null, ctx.t('hyp.for')), item.for && list(item.for, ctx),
+    item.against && h('strong', null, ctx.t('hyp.against')), item.against && list(item.against, ctx),
+    item.refs && references(item.refs, ctx, true));
+}
+
+function quiz(block, ctx) {
+  const root = h('section', null, renderRich(block.q, ctx));
+  const why = h('div', { role: 'status' });
+  block.options.forEach((option, i) => {
+    const button = h('button', {
+      type: 'button', 'aria-label': plainText(ctx.tx(option).s), dataset: { vxAction: 'quiz', vxOption: i },
+      onclick() {
+        const right = i === block.answer;
+        button.dataset.vxStatus = right ? 'ok' : 'error';
+        const word = ctx.t(right ? 'quiz.right' : 'quiz.wrong');
+        button.replaceChildren(icon(right ? 'check' : 'cross'), word);
+        button.setAttribute('aria-label', plainText(ctx.tx(option).s) + ' ' + word);
+        why.replaceChildren(h('strong', null, word));
+        if (block.why) why.append(renderRich(block.why, ctx));
+      }
+    }, icon('question'));
+    root.append(h('div', { class: 'vx-option' }, button, h('div', null, renderRich(option, ctx))));
+  });
+  root.append(why);
+  return root;
+}
+
+function content(block, ctx, path) {
+  switch (block.t) {
+    case 'p': return renderRich(block.text, ctx);
+    case 'h': return heading(block.text, ctx);
+    case 'list': return list(block.items, ctx, block.ordered);
+    case 'callout': return callout(block, ctx);
+    case 'kv': return h('dl', { class: 'vx-kv' }, ...block.rows.flatMap(([key, value]) =>
+      [h('dt', null, renderLabel(key, ctx)), h('dd', null, renderRich(value, ctx))]));
+    case 'table': return table(block, ctx);
+    case 'code': return renderCode(block, ctx);
+    case 'json': return renderJson(block, ctx);
+    case 'diff': return comparison(block, ctx);
+    case 'log':
+    case 'trace': return evidence(block, ctx);
+    case 'steps': return checklist(block, ctx, path);
+    case 'proscons': return h('section', null, heading(block.title, ctx),
+      h('div', { class: 'vx-proscons' }, ...['pros', 'cons'].map((key, i) =>
+        h('div', null, ...block[key].map(text => h('div', { class: 'vx-check' },
+          icon(i ? 'minus' : 'plus'), h('div', null, renderRich(text, ctx))))))));
+    case 'cards': return h('div', { class: 'vx-cards' }, ...block.items.map(item => card(item, ctx)));
+    case 'hypotheses': return h('div', { class: 'vx-cards' }, ...block.items.map(item => hypothesis(item, ctx)));
+    case 'quiz': return quiz(block, ctx);
+    case 'formula': {
+      const math = block.mml && mml(block.mml);
+      return h('div', null, h('div', { dir: 'ltr', class: 'vx-scroll' },
+        math ?? h('code', { dir: 'ltr' }, ...visibleText(block.tex, ctx))),
+      !math && h('p', null, ctx.t('formula.failed')), block.text && renderRich(block.text, ctx));
+    }
+    case 'figure': {
+      const el = h('div', {
+        style: { blockSize: (block.height ?? DEFAULT_FIGURE_HEIGHT) + 'px' },
+        dataset: { vxView: block.view }
+      });
+      ctx.mountFigure(el, block.view);
+      return h('figure', null, el, h('button', {
+        type: 'button', dataset: { vxAction: 'open-figure' }, onclick: () => ctx.actions.openView(block.view)
+      }, ctx.t('figure.open')));
+    }
+    default: return renderRich(block, ctx);
+  }
+}
+
+/** @param {string|object} block @param {ComponentContext} ctx @param {string} [path] @returns {HTMLElement} */
+function renderBlock(block, ctx, path) {
+  return h('div', {
+    dir: ctx.dir, class: 'vx-block', dataset: { vxBlock: block.t ?? 'p' }
+  }, content(block, ctx, path));
+}
+
+/** @param {Array<string|object>} blocks @param {ComponentContext} ctx
+ * @param {string} [path] Document path of the block list. @returns {DocumentFragment}
+ */
+function renderBlocks(blocks, ctx, path) {
+  const result = document.createDocumentFragment();
+  blocks.forEach((block, i) => result.append(renderBlock(block, ctx, path == null ? undefined : path + '[' + i + ']')));
+  return result;
+}
+
+return { renderBlock, renderBlocks };
+})();
+
+// engine/src/views/notes/view.js
+const __vx_37 = (function () {
+const { h } = __vx_0;
+const { renderLabel } = __vx_6;
+const { renderBlocks } = __vx_36;
+
+function create(host) {
+  const { doc, viewDef } = host;
+  const path = 'views[' + doc.views.indexOf(viewDef) + '].blocks';
+  let column;
+  function render() {
+    column.setAttribute('aria-label', host.t('notes.notes'));
+    column.replaceChildren(h('h2', null, renderLabel(viewDef.title, host.ctx)));
+    if (viewDef.intro) column.append(host.renderRich(viewDef.intro));
+    if (viewDef.blocks.length) column.append(renderBlocks(viewDef.blocks, host.ctx, path));
+    else if (!viewDef.intro) column.append(h('p', null, host.t('empty.view')));
+  }
+  return {
+    mount(el) {
+      column = h('article', { class: 'vx-notes' });
+      el.replaceChildren(column);
+      render();
+    },
+    update(changed) {
+      if (changed.has('lang')) render();
+    },
+    player() { return null; },
+    reveal(id) {
+      const item = [...column.querySelectorAll('[data-vx-node]')].find(el => el.dataset.vxNode === id);
+      item?.scrollIntoView({ block: 'nearest' });
+      return item?.getBoundingClientRect() ?? null;
+    },
+    focus(ids) {
+      for (const el of column.querySelectorAll('[data-vx-node]')) {
+        el.classList.toggle('vx-highlight', ids.includes(el.dataset.vxNode));
+      }
+    },
+    selfCheck() { return host.checkDom(column); },
+    unmount() { column?.remove(); }
+  };
+}
+
+const view = { create };
+
+return { view };
+})();
+
+// engine/src/views/notes/schema.js
+const __vx_38 = (function () {
+const { SHAPES, object, array } = __vx_12;
+const { MAX_BLOCKS, MIN_LEVEL } = __vx_1;
+
+const base = SHAPES.ViewBase;
+const schema = {
+  type: 'notes',
+  shape: object({ ...base.fields, type: { kind: 'const', value: 'notes' }, blocks: array('Block', MAX_BLOCKS) },
+    'id type title blocks', base.aliases),
+  figure: false,
+  normalize(view) {
+    if (!Object.hasOwn(view, 'level')) view.level = MIN_LEVEL;
+  },
+  validate() {},
+  refs() { return []; },
+  addressables() { return []; },
+  cursors() { return []; }
+};
+
+return { schema };
+})();
+
+// engine/src/views/notes/strings.js
+const __vx_39 = (function () {
+const strings = {
+  ar: { notes: 'ملاحظات' },
+  en: { notes: 'Notes' }
+};
+
+return { strings };
+})();
+
 // engine/src/views/sequence/strings.js
-const __vx37 = (function () {
+const __vx_40 = (function () {
 const strings = {
   ar: {
     lanes: 'المشاركون', parallel: 'بالتوازي', active: 'حالي', visited: 'سابق', upcoming: 'قادم',
@@ -7419,8 +7764,8 @@ return { strings };
 })();
 
 // engine/src/views/timeline/model.js
-const __vx38 = (function () {
-const { list, own, record } = __vx13;
+const __vx_41 = (function () {
+const { list, own, record } = __vx_12;
 
 /** Unnamed spans and chronology cards need stable handles, never authored dependency ids.
  * @param {object} view
@@ -7481,7 +7826,7 @@ return { timelineItems, timelineModel, timelinePosition };
 })();
 
 // engine/src/views/timeline/layout.js
-const __vx39 = (function () {
+const __vx_42 = (function () {
 /** Place true-duration bars and give short bars their own label space.
  * @param {object} model @param {number} viewport
  */
@@ -7554,15 +7899,15 @@ return { timelineLayout, nearestMoment, dependencyRoutes };
 })();
 
 // engine/src/views/timeline/view.js
-const __vx40 = (function () {
-const { h, svg, icon, clear } = __vx1;
-const { renderLabel, renderRich } = __vx7;
-const { renderCode } = __vx12;
-const { outcomeBadge } = __vx22;
-const { beatPlayer } = __vx18;
-const { context, createStage, evidence, statusOf } = __vx24;
-const { timelineModel, timelinePosition } = __vx38;
-const { timelineLayout, nearestMoment, dependencyRoutes } = __vx39;
+const __vx_43 = (function () {
+const { h, svg, icon, clear } = __vx_0;
+const { renderLabel, renderRich } = __vx_6;
+const { renderCode } = __vx_11;
+const { outcomeBadge } = __vx_21;
+const { beatPlayer } = __vx_17;
+const { context, createStage, evidence, statusOf } = __vx_23;
+const { timelineModel, timelinePosition } = __vx_41;
+const { timelineLayout, nearestMoment, dependencyRoutes } = __vx_42;
 
 function dependencies(board, model, layout, buttons) {
   if (!model.dependencies.length) return;
@@ -7754,11 +8099,11 @@ return { view };
 })();
 
 // engine/src/views/timeline/schema.js
-const __vx41 = (function () {
-const { SHAPES, object, array, enumeration, list, record } = __vx13;
-const { MAX_LANES, MAX_SPANS, MAX_EVENTS } = __vx2;
-const { effectiveBasis } = __vx16;
-const { timelineItems } = __vx38;
+const __vx_44 = (function () {
+const { SHAPES, object, array, enumeration, list, record } = __vx_12;
+const { MAX_LANES, MAX_SPANS, MAX_EVENTS } = __vx_1;
+const { effectiveBasis } = __vx_15;
+const { timelineItems } = __vx_41;
 
 const base = SHAPES.ViewBase;
 const step = SHAPES.Step.fields;
@@ -7880,7 +8225,7 @@ return { schema };
 })();
 
 // engine/src/views/timeline/strings.js
-const __vx42 = (function () {
+const __vx_45 = (function () {
 const strings = {
   ar: {
     axis: 'اختر الوقت', spans: 'عند مؤشر الوقت', events: 'الأحداث', after: 'بعد',
@@ -7896,8 +8241,8 @@ return { strings };
 })();
 
 // engine/src/shared/protocol.js
-const __vx43 = (function () {
-const caps = __vx2;
+const __vx_46 = (function () {
+const caps = __vx_1;
 
 const messages = Object.freeze({
   ready: 'ready', error: 'error', close: 'close', trace: 'trace', frames: 'frames',
@@ -8128,7 +8473,7 @@ return { messages, plain, checkFrames, colorNames, operations, checkDisplayList,
 })();
 
 // engine/src/tracers/strings.js
-const __vx44 = (function () {
+const __vx_47 = (function () {
 const strings = { ar: Object.create(null), en: Object.create(null) };
 
 function wording(key, ar, en) {
@@ -8237,12 +8582,12 @@ return { strings, caption };
 })();
 
 // engine/src/tracers/frames.js
-const __vx45 = (function () {
-const { MAX_EXPR, MAX_FRAMES, MAX_LABEL, MAX_STRUCTURES, MAX_TEXT, MAX_WATCH } = __vx2;
-const { isId } = __vx3;
-const { coerceInput, defaultsOf, overlay } = __vx14;
-const { checkFrames, plain } = __vx43;
-const { caption } = __vx44;
+const __vx_48 = (function () {
+const { MAX_EXPR, MAX_FRAMES, MAX_LABEL, MAX_STRUCTURES, MAX_TEXT, MAX_WATCH } = __vx_1;
+const { isId } = __vx_2;
+const { coerceInput, defaultsOf, overlay } = __vx_13;
+const { checkFrames, plain } = __vx_46;
+const { caption } = __vx_47;
 
 const events = new Set([
   'compare', 'swap', 'write', 'read', 'visit', 'push', 'pop', 'call', 'return',
@@ -8552,10 +8897,10 @@ return { createFrameValidator, numberInput, numbers, select, cells, indices, def
 })();
 
 // engine/src/tracers/bfs.js
-const __vx46 = (function () {
-const { isId } = __vx3;
-const { plain } = __vx43;
-const { cells, defineTracer, select } = __vx45;
+const __vx_49 = (function () {
+const { isId } = __vx_2;
+const { plain } = __vx_46;
+const { cells, defineTracer, select } = __vx_48;
 
 const graph = {
   nodes: ['A', 'B', 'C', 'D', 'E', 'F'],
@@ -8664,8 +9009,8 @@ return { graphTracer, tracer };
 })();
 
 // engine/src/tracers/binary-search.js
-const __vx47 = (function () {
-const { cells, defineTracer, numberInput, numbers } = __vx45;
+const __vx_50 = (function () {
+const { cells, defineTracer, numberInput, numbers } = __vx_48;
 
 const tracer = defineTracer({
   id: 'binary-search',
@@ -8728,8 +9073,8 @@ return { tracer };
 })();
 
 // engine/src/tracers/bubble-sort.js
-const __vx48 = (function () {
-const { cells, defineTracer, indices, numbers } = __vx45;
+const __vx_51 = (function () {
+const { cells, defineTracer, indices, numbers } = __vx_48;
 
 const tracer = defineTracer({
   id: 'bubble-sort',
@@ -8773,8 +9118,8 @@ return { tracer };
 })();
 
 // engine/src/tracers/dfs.js
-const __vx49 = (function () {
-const { graphTracer } = __vx46;
+const __vx_52 = (function () {
+const { graphTracer } = __vx_49;
 
 const tracer = graphTracer('dfs', {
   init: 'stack = [start]',
@@ -8814,8 +9159,8 @@ return { tracer };
 })();
 
 // engine/src/tracers/fibonacci.js
-const __vx50 = (function () {
-const { cells, defineTracer, numberInput, select } = __vx45;
+const __vx_53 = (function () {
+const { cells, defineTracer, numberInput, select } = __vx_48;
 
 const tracer = defineTracer({
   id: 'fibonacci',
@@ -8891,8 +9236,8 @@ return { tracer };
 })();
 
 // engine/src/tracers/linear-search.js
-const __vx51 = (function () {
-const { cells, defineTracer, numberInput, numbers } = __vx45;
+const __vx_54 = (function () {
+const { cells, defineTracer, numberInput, numbers } = __vx_48;
 
 const tracer = defineTracer({
   id: 'linear-search',
@@ -8928,8 +9273,8 @@ return { tracer };
 })();
 
 // engine/src/tracers/insertion-sort.js
-const __vx52 = (function () {
-const { cells, defineTracer, indices, numbers } = __vx45;
+const __vx_55 = (function () {
+const { cells, defineTracer, indices, numbers } = __vx_48;
 
 const tracer = defineTracer({
   id: 'insertion-sort',
@@ -8980,8 +9325,8 @@ return { tracer };
 })();
 
 // engine/src/tracers/merge-sort.js
-const __vx53 = (function () {
-const { cells, defineTracer, indices, numbers } = __vx45;
+const __vx_56 = (function () {
+const { cells, defineTracer, indices, numbers } = __vx_48;
 
 const tracer = defineTracer({
   id: 'merge-sort',
@@ -9048,8 +9393,8 @@ return { tracer };
 })();
 
 // engine/src/tracers/quick-sort.js
-const __vx54 = (function () {
-const { cells, defineTracer, indices, numbers, select } = __vx45;
+const __vx_57 = (function () {
+const { cells, defineTracer, indices, numbers, select } = __vx_48;
 
 const tracer = defineTracer({
   id: 'quick-sort',
@@ -9134,10 +9479,10 @@ return { tracer };
 })();
 
 // engine/src/tracers/tree-traversal.js
-const __vx55 = (function () {
-const { isId } = __vx3;
-const { plain } = __vx43;
-const { cells, defineTracer, select } = __vx45;
+const __vx_58 = (function () {
+const { isId } = __vx_2;
+const { plain } = __vx_46;
+const { cells, defineTracer, select } = __vx_48;
 
 const tree = {
   root: 'n8',
@@ -9271,9 +9616,9 @@ return { tracer };
 })();
 
 // engine/src/tracers/stack-queue.js
-const __vx56 = (function () {
-const { defineTracer } = __vx45;
-const { caption } = __vx44;
+const __vx_59 = (function () {
+const { defineTracer } = __vx_48;
+const { caption } = __vx_47;
 
 const ops = ['push 3', 'push 7', 'pop', 'enqueue 4', 'enqueue 9', 'dequeue'];
 
@@ -9331,18 +9676,18 @@ return { tracer };
 })();
 
 // engine/src/tracers/index.js
-const __vx57 = (function () {
-const { tracer: linearSearch } = __vx51;
-const { tracer: binarySearch } = __vx47;
-const { tracer: bubbleSort } = __vx48;
-const { tracer: insertionSort } = __vx52;
-const { tracer: mergeSort } = __vx53;
-const { tracer: quickSort } = __vx54;
-const { tracer: bfs } = __vx46;
-const { tracer: dfs } = __vx49;
-const { tracer: treeTraversal } = __vx55;
-const { tracer: stackQueue } = __vx56;
-const { tracer: fibonacci } = __vx50;
+const __vx_60 = (function () {
+const { tracer: linearSearch } = __vx_54;
+const { tracer: binarySearch } = __vx_50;
+const { tracer: bubbleSort } = __vx_51;
+const { tracer: insertionSort } = __vx_55;
+const { tracer: mergeSort } = __vx_56;
+const { tracer: quickSort } = __vx_57;
+const { tracer: bfs } = __vx_49;
+const { tracer: dfs } = __vx_52;
+const { tracer: treeTraversal } = __vx_58;
+const { tracer: stackQueue } = __vx_59;
+const { tracer: fibonacci } = __vx_53;
 
 const TRACERS = Object.create(null);
 for (const tracer of [
@@ -9354,33 +9699,36 @@ return { TRACERS };
 })();
 
 // engine/src/generated/registry.js
-const __vx58 = (function () {
-const { view: binding0 } = __vx27;
-const { schema: binding1 } = __vx25;
-const { strings: binding2 } = __vx28;
-const { view: binding3 } = __vx36;
-const { schema: binding4 } = __vx31;
-const { strings: binding5 } = __vx32;
-const { view: binding6 } = __vx24;
-const { schema: binding7 } = __vx23;
-const { strings: binding8 } = __vx37;
-const { view: binding9 } = __vx40;
-const { schema: binding10 } = __vx41;
-const { strings: binding11 } = __vx42;
-const { tracer: binding12 } = __vx46;
-const { tracer: binding13 } = __vx47;
-const { tracer: binding14 } = __vx48;
-const { tracer: binding15 } = __vx49;
-const { tracer: binding16 } = __vx50;
-const { tracer: binding17 } = __vx45;
-const { tracer: binding18 } = __vx57;
-const { tracer: binding19 } = __vx52;
-const { tracer: binding20 } = __vx51;
-const { tracer: binding21 } = __vx53;
-const { tracer: binding22 } = __vx54;
-const { tracer: binding23 } = __vx56;
-const { tracer: binding24 } = __vx44;
-const { tracer: binding25 } = __vx55;
+const __vx_61 = (function () {
+const { view: binding0 } = __vx_26;
+const { schema: binding1 } = __vx_24;
+const { strings: binding2 } = __vx_27;
+const { view: binding3 } = __vx_35;
+const { schema: binding4 } = __vx_30;
+const { strings: binding5 } = __vx_31;
+const { view: binding6 } = __vx_37;
+const { schema: binding7 } = __vx_38;
+const { strings: binding8 } = __vx_39;
+const { view: binding9 } = __vx_23;
+const { schema: binding10 } = __vx_22;
+const { strings: binding11 } = __vx_40;
+const { view: binding12 } = __vx_43;
+const { schema: binding13 } = __vx_44;
+const { strings: binding14 } = __vx_45;
+const { tracer: binding15 } = __vx_49;
+const { tracer: binding16 } = __vx_50;
+const { tracer: binding17 } = __vx_51;
+const { tracer: binding18 } = __vx_52;
+const { tracer: binding19 } = __vx_53;
+const { tracer: binding20 } = __vx_48;
+const { tracer: binding21 } = __vx_60;
+const { tracer: binding22 } = __vx_55;
+const { tracer: binding23 } = __vx_54;
+const { tracer: binding24 } = __vx_56;
+const { tracer: binding25 } = __vx_57;
+const { tracer: binding26 } = __vx_59;
+const { tracer: binding27 } = __vx_47;
+const { tracer: binding28 } = __vx_58;
 const VIEWS = Object.create(null);
 const SCHEMAS = Object.create(null);
 const TRACERS = Object.create(null);
@@ -9388,35 +9736,5229 @@ VIEWS["data"] = { view: binding0, schema: binding1, strings: binding2 };
 SCHEMAS["data"] = binding1;
 VIEWS["graph"] = { view: binding3, schema: binding4, strings: binding5 };
 SCHEMAS["graph"] = binding4;
-VIEWS["sequence"] = { view: binding6, schema: binding7, strings: binding8 };
-SCHEMAS["sequence"] = binding7;
-VIEWS["timeline"] = { view: binding9, schema: binding10, strings: binding11 };
-SCHEMAS["timeline"] = binding10;
-TRACERS["bfs"] = binding12;
-TRACERS["binary-search"] = binding13;
-TRACERS["bubble-sort"] = binding14;
-TRACERS["dfs"] = binding15;
-TRACERS["fibonacci"] = binding16;
-TRACERS["frames"] = binding17;
-TRACERS["index"] = binding18;
-TRACERS["insertion-sort"] = binding19;
-TRACERS["linear-search"] = binding20;
-TRACERS["merge-sort"] = binding21;
-TRACERS["quick-sort"] = binding22;
-TRACERS["stack-queue"] = binding23;
-TRACERS["strings"] = binding24;
-TRACERS["tree-traversal"] = binding25;
+VIEWS["notes"] = { view: binding6, schema: binding7, strings: binding8 };
+SCHEMAS["notes"] = binding7;
+VIEWS["sequence"] = { view: binding9, schema: binding10, strings: binding11 };
+SCHEMAS["sequence"] = binding10;
+VIEWS["timeline"] = { view: binding12, schema: binding13, strings: binding14 };
+SCHEMAS["timeline"] = binding13;
+TRACERS["bfs"] = binding15;
+TRACERS["binary-search"] = binding16;
+TRACERS["bubble-sort"] = binding17;
+TRACERS["dfs"] = binding18;
+TRACERS["fibonacci"] = binding19;
+TRACERS["frames"] = binding20;
+TRACERS["index"] = binding21;
+TRACERS["insertion-sort"] = binding22;
+TRACERS["linear-search"] = binding23;
+TRACERS["merge-sort"] = binding24;
+TRACERS["quick-sort"] = binding25;
+TRACERS["stack-queue"] = binding26;
+TRACERS["strings"] = binding27;
+TRACERS["tree-traversal"] = binding28;
 return { VIEWS, SCHEMAS, TRACERS };
 })();
 
-// engine/src/main.js
-const __vx59 = (function () {
-const { VERSION } = __vx0;
-const { VIEWS, TRACERS } = __vx58;
+// engine/src/shared/codes.js
+const __vx_62 = (function () {
+// The phase belongs to the rule. The input schema is chosen independently.
+const definitions = {
+  E001: ["schema", "The supported vx version is 1",
+    "Set vx to 1."],
+  E002: ["schema", "Only declared fields are allowed and each may be written once",
+    "Remove the key or use one of the listed keys."],
+  E003: ["schema", "The value must be one of the registered choices",
+    "Use one of the listed values."],
+  E004: ["schema", "A required field is missing",
+    "Supply the missing field."],
+  E005: ["schema", "The value has the wrong type, range or index",
+    "Write a value of the indicated type and within its bounds."],
+  E006: ["schema", "The value exceeds a size, nesting or count limit",
+    "Shorten the value or split it into smaller parts."],
+  E007: ["schema", "The value fails its length or syntax rule",
+    "Use a value matching the indicated pattern and length."],
+  E010: ["semantic", "This identifier already occurs in the same scope",
+    "Choose a unique id and update references to it."],
+  E011: ["schema", "This name is reserved",
+    "Choose a different key or identifier."],
+  E012: ["semantic", "The kind must be built in or declared in legend",
+    "Use a built-in kind or declare it in legend."],
+  E020: ["schema", "At least one translation must be nonempty",
+    "Provide nonempty text in at least one language."],
+  E021: ["schema", "Direction overrides and isolate controls are forbidden in prose",
+    "Remove direction overrides and isolate controls."],
+  E022: ["schema", "The language list must contain the initial language and no duplicates",
+    "List ar or en once each and include the initial language."],
+  E030: ["semantic", "Each node needs a name or entity and exclusive coverage",
+    "Declare a named node or use an existing entity id."],
+  E031: ["semantic", "Both ends of an edge must exist in the view",
+    "Point both ends at nodes or groups in the view."],
+  E032: ["semantic", "Membership must be unique, acyclic and local to the view",
+    "Use an acyclic group hierarchy with one parent per member."],
+  E033: ["semantic", "Each group must contain a node or a child group",
+    "Add a node or subgroup."],
+  E034: ["semantic", "The reference has no valid target in this scope",
+    "Point the reference at an existing target in the correct scope."],
+  E040: ["semantic", "A flow binding must exist and cover every endpoint",
+    "Bind an existing flow and include its endpoints in a bound view."],
+  E041: ["semantic", "The step combines incompatible endpoints, payloads, effects, comparisons or decision options",
+    "Use at with in and out, or distinct from and to with data."],
+  E042: ["semantic", "The copy must be acyclic and span complete beats in order",
+    "Use an acyclic scenario chain and inclusive bounds at beat boundaries."],
+  E043: ["semantic", "Selection requires inputs, valid scenarios and one final fallback",
+    "Use one rule list with valid targets and a final unconditional rule."],
+  E044: ["semantic", "The expression must parse, use in-scope names and evaluate within the limits",
+    "Use an expression with declared names that evaluates within the limits."],
+  E045: ["semantic", "The inputs select a different scenario",
+    "Adjust given or the rule so the scenario selects itself."],
+  E046: ["semantic", "This input key or value is outside its declaration",
+    "Supply a value accepted by the declared input."],
+  E047: ["semantic", "A variable or badge can be written only once per beat",
+    "Write each variable or badge once per beat."],
+  E048: ["semantic", "Only declared watch variables can be assigned or unset",
+    "Declare the variable in watch before assigning it."],
+  E049: ["semantic", "A recorded path must have literal values and unconditional steps",
+    "Use literal recorded values and omit conditions."],
+  E050: ["semantic", "A reference must name a source and stay inside its line range",
+    "Use a registered source and an inclusive range inside the excerpt."],
+  E051: ["semantic", "Supply one source kind and use file options only with a path",
+    "Choose exactly one of path, code and cite. Reserve range fields for path."],
+  E052: ["render", "A readable file under the approved root is required",
+    "Choose a permitted relative path inside the read root."],
+  E053: ["render", "The expected text is absent from the source range",
+    "Update expect or the source range."],
+  E054: ["render", "The read root or repository is outside the allowed location",
+    "Use an allowed project root."],
+  E055: ["render", "A regular UTF-8 text file within the size limit is required",
+    "Choose a regular UTF-8 text file within the size limit."],
+  E056: ["render", "Git ignores the file",
+    "Use a source that Git does not ignore."],
+  E057: ["schema", "The field is reserved for the renderer",
+    "Remove the renderer-owned field from authoring input."],
+  E058: ["schema", "Output names must start with a letter or digit and be safe file names",
+    "Start with a letter or digit and use only letters, digits, spaces, dots, underscores and hyphens."],
+  E059: ["semantic", "An observed run requires an origin",
+    "Describe the run in origin.text or use an appropriate synthetic basis."],
+  E060: ["semantic", "Each pane must target a permitted view and match the criteria",
+    "Use two to four compatible panes with matching criteria."],
+  E061: ["semantic", "A change needs repository data, files or both sides",
+    "Supply a diff or both sides."],
+  E062: ["render", "Local repository configuration can execute untrusted commands",
+    "Use a repository with safe local configuration."],
+  E063: ["semantic", "A figure needs an existing embeddable view",
+    "Choose an existing view that allows figure embedding."],
+  E064: ["schema, render", "git.base or git.head is not a valid revision or does not resolve and a git.paths entry is not a valid path",
+    "Provide literal relative paths and a valid revision."],
+  E065: ["semantic", "Shared controls require identical types and options",
+    "Give shared inputs matching types and options."],
+  E066: ["semantic", "The pattern must be a bounded literal without back-references, look-around or nested quantifiers",
+    "Use a short literal pattern without back-references, look-around or nested repetition."],
+  E067: ["semantic", "A measurement requires a recorded or runtime basis, a unit and an origin",
+    "Provide measured evidence, its unit and its origin."],
+  E070: ["semantic", "Exactly one compatible execution source is required",
+    "Choose one valid algorithm source and matching inputs."],
+  E071: ["semantic", "Frame state must match declared structures",
+    "Use only declared structures and their required state."],
+  E072: ["semantic", "Source lines must map to known anchors",
+    "Map valid anchors to source lines."],
+  E073: ["semantic", "The path must resolve in the marked value or a permitted base",
+    "Use a path present in the payload or an allowed base."],
+  E074: ["semantic", "The payload does not match the declared data format",
+    "Change the payload to fit the chosen data format."],
+  E075: ["semantic", "Both step bounds must occur in one expanded scenario",
+    "Choose steps that coexist in an expanded scenario."],
+  E076: ["semantic", "The view lacks the fields required for its data",
+    "Provide the required data for the chosen view."],
+  E080: ["semantic", "A stop must target an existing view, element and position",
+    "Use a target and position supported by this view."],
+  E090: ["semantic", "The internal link has an invalid form or missing target",
+    "Point the link at an existing internal target."],
+  E091: ["schema", "Only public HTTPS links within the link limits are allowed",
+    "Use a short public HTTPS URL without credentials."],
+  E100: ["render", "The author code file violates a file rule",
+    "Use a local JavaScript file within the file limits."],
+  E101: ["render", "The author code file failed the code scan",
+    "Remove prohibited code operations."],
+  W200: ["semantic", "This many texts have only one translation",
+    "Complete the missing translations."],
+  W201: ["semantic", "Arabic is selected but no text contains Arabic",
+    "Add Arabic prose or change the initial language."],
+  W210: ["semantic", "The label may be clipped",
+    "Shorten the label."],
+  W215: ["semantic", "A technical term needs isolation in the Arabic label",
+    "Wrap technical identifiers in backticks."],
+  W216: ["semantic", "An arrow in Arabic prose may display in reverse",
+    "Replace the arrow with words or wrap the technical fragment in backticks."],
+  W217: ["semantic", "A technical expression in Arabic prose needs a code span",
+    "Isolate technical runs with backticks."],
+  W220: ["semantic", "The view contains too many ungrouped elements",
+    "Group or split the nodes."],
+  W221: ["semantic", "This level needs a smaller set of elements",
+    "Reduce the number of nodes at this level."],
+  W230: ["semantic", "Key steps have no explanation",
+    "Explain the step in text."],
+  W231: ["semantic", "No rule selects the scenario",
+    "Add a rule for this scenario or make its manual role clear."],
+  W232: ["semantic", "Playback starts with a failure outside debug mode",
+    "Start with a successful scenario or include debug mode."],
+  W235: ["semantic", "This reference relies on an automatically numbered step",
+    "Give the referenced step an explicit stable id."],
+  W236: ["semantic", "The payload repeats a literal input default",
+    "Use a template referring to the input."],
+  W240: ["semantic", "A verified claim lacks references",
+    "Attach supporting references or revise the status."],
+  W241: ["semantic", "A code-derived step lacks supporting references",
+    "Attach a reference to the implementation."],
+  W245: ["semantic", "A confirmed hypothesis lacks references",
+    "Provide evidence or mark the hypothesis suspected."],
+  W250: ["semantic", "The flow has no effective basis",
+    "Set the basis on the flow or meta."],
+  W260: ["semantic", "A measurement lacks supporting evidence",
+    "Attach a measurement source."],
+  W270: ["render", "A secret was redacted",
+    "Remove the secret from the input."],
+  W271: ["render", "Personal data was masked",
+    "Replace personal information with example data."],
+  W272: ["semantic", "Synthetic content resembles real contact details",
+    "Use an example domain and fictitious contact details."],
+  W274: ["render", "The excerpt or diff exceeded the display limit",
+    "Narrow the requested excerpt or diff."],
+  W275: ["render", "The optional source is missing",
+    "Check the optional source path."],
+  W276: ["render", "The formula could not be converted",
+    "Correct the formula or supply a text explanation."],
+  W277: ["semantic", "The language is unknown and will use plain text",
+    "Choose a supported language or use text."],
+  W278: ["render", "A listed file was not found",
+    "Correct the file spelling or remove the missing entry."],
+  W280: ["semantic", "No view binds this flow or the declared item is unused",
+    "Reference the item or remove it."],
+  W290: ["semantic", "The view order or level coverage does not fit the declared complexity",
+    "Order views by level and add suitable detail."],
+  W300: ["semantic", "The endpoints have no connecting edge",
+    "Add an edge between the endpoints if appropriate."],
+  W301: ["semantic", "An endpoint lies outside the view",
+    "Show the missing endpoint or declare coverage."],
+  W302: ["run", "The mark is absent from both the current value and its base",
+    "Correct the mark path or remove the stale mark."],
+  W310: ["semantic", "Illustrative numbers look like measurements",
+    "State a measurement basis or remove simulated timings."],
+  W320: ["semantic", "The displayed host differs from the link destination",
+    "Make the visible host match the destination."],
+  W330: ["render", "The content includes an invisible or direction-control character",
+    "Remove or explain the invisible character."],
+  W400: ["semantic", "The mode lacks a required ingredient",
+    "Add the missing ingredient or remove the mode."]
+};
 
-function boot() {
-  globalThis.document?.querySelector('#vx-root > p')?.remove();
-  globalThis.VX = { version: VERSION };
+const CODES = new Map();
+for (const [code, [phase, rule, hint]] of Object.entries(definitions)) {
+  CODES.set(code, { phase, severity: code.startsWith('E') ? 'error' : 'warning',
+    message: '{path} has {found}. ' + rule + '.', hint });
+}
+
+return { CODES };
+})();
+
+// engine/src/shared/validate.js
+const __vx_63 = (function () {
+const C = __vx_1;
+const { CODES } = __vx_62;
+const { BLOCKS, SHAPES, describe, list, own, record, registered, typesOf } = __vx_12;
+const { detached, expandedPaths, expressions, ORIGIN, templateFields } = __vx_16;
+const { parseExpr, evalExpr, namesOf } = __vx_5;
+const { defaultsOf, overlay, coerceInput } = __vx_13;
+const { effectiveBasis } = __vx_15;
+const { classifyLink, dirOf } = __vx_4;
+const { parseRef } = __vx_3;
+const { getPath } = __vx_7;
+const { GRAMMAR_BY_LANG } = __vx_10;
+
+const MAX_FINDINGS = 100;
+const reserved = new Set(['__proto__', 'constructor', 'prototype']);
+const invalidIds = new Set([...reserved, 'toString', 'valueOf', 'hasOwnProperty']);
+const variables = new Set('PI E x true false null len lower upper trim contains startsWith endsWith matches isEmail isNumber int float str min max abs floor ceil sqrt exp log round pow atan2 clamp sin cos tan'.split(' '));
+const runtime = new Set(['runtime', 'recorded']);
+const synthetic = new Set(['illustrative', 'conceptual', 'hypothetical']);
+const idFields = new Set(['Id', 'StepId', 'ScenarioId', 'ViewId', 'Kind', 'Variable']);
+const fields = value => record(value) ? Object.keys(value) : [];
+const has = (value, key) => value != null && typeof key === 'string' && Object.hasOwn(value, key);
+const bytes = value => new TextEncoder().encode(JSON.stringify(value)).length;
+
+function child(path, key) {
+  return /^[A-Za-z_$][\w$]*$/.test(key) ? (path ? path + '.' : '') + key : path + '[' + JSON.stringify(key) + ']';
+}
+
+function display(value) {
+  if (typeof value === 'string') return JSON.stringify(value.length > C.MAX_LABEL ? value.slice(0, C.MAX_LABEL) + '…' : value);
+  if (value === undefined) return 'a missing value';
+  if (value === null) return 'null';
+  if (Array.isArray(value)) return `an array of ${value.length} items`;
+  return typeof value === 'object' ? 'an object' : String(value);
+}
+
+function distance(a, b) {
+  if (Math.abs(a.length - b.length) > 2) return Infinity;
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 0; i < a.length; i++) {
+    const next = [i + 1];
+    for (let j = 0; j < b.length; j++) {
+      next.push(Math.min(row[j + 1] + 1, next[j] + 1, row[j] + Number(a[i] !== b[j])));
+    }
+    row = next;
+  }
+  return row[b.length];
+}
+
+function unknown(ctx, path, key, valid) {
+  let closest, best = 3;
+  for (const candidate of valid) {
+    const cost = distance(key, candidate);
+    if (cost < best) { best = cost; closest = candidate; }
+  }
+  const hint = closest ? `Did you mean "${closest}"? ` : '';
+  ctx.report('E002', path, key, hint + 'Allowed keys are ' + valid.join(', ') + '.');
+}
+
+function unique(ctx, seen, id, path) {
+  if (typeof id !== 'string') return;
+  if (seen.has(id)) ctx.report('E010', path, id);
+  seen.add(id);
+}
+
+function enumError(ctx, path, value, allowed) {
+  ctx.report('E003', path, value, 'Choose one of ' + (allowed.join(', ') || '(no types registered)') + '.');
+}
+
+function realContact(s) {
+  if (/\+\d(?:[ -]?\d){7,14}\b/.test(s)) return true;
+  if (!s.includes('@')) return false;
+  for (const token of s.split(/\s+/)) {
+    const at = token.indexOf('@');
+    if (at <= 0) continue;
+    const host = /^[a-z0-9.-]+/i.exec(token.slice(at + 1))?.[0]?.toLowerCase().replace(/\.$/, '');
+    if (host?.includes('.') && !['example.com', 'example.org', 'example.net'].includes(host)) return true;
+  }
+  return false;
+}
+
+function checkJson(ctx, value, path, basis) {
+  const stack = [[value, 0]];
+  while (stack.length) {
+    const [v, depth] = stack.pop();
+    if (v && typeof v === 'object') {
+      if (depth >= C.MAX_JSON_DEPTH) return ctx.report('E006', path, 'excessive JSON depth');
+      for (const key of Object.keys(v)) stack.push([v[key], depth + 1]);
+    } else if (typeof v === 'number' && !Number.isFinite(v)) ctx.report('E005', path, v);
+    else if (synthetic.has(basis) && typeof v === 'string' && realContact(v)) ctx.report('W272', path, 'contact details');
+  }
+  if ((typeof value === 'string' && value.length > C.MAX_JSON_BYTES / 6 || value && typeof value === 'object') &&
+      bytes(value) > C.MAX_JSON_BYTES) ctx.report('E006', path, 'oversized JSON');
+}
+
+function checkRef(ctx, raw, path, code = 'E050') {
+  const ref = parseRef(raw);
+  const source = ref && own(ctx.doc.sources, ref.src);
+  if (!ref || !record(source)) return ctx.report(code, path, raw);
+  ctx.sources.add(ref.src);
+  if (!ref.lines) return;
+  const [start, end] = ref.lines;
+  const excerpt = own(ctx.doc.rendered?.sources, ref.src);
+  const lines = ctx.lines.get(ref.src);
+  if (source.cite !== undefined || (Array.isArray(source.lines) && source.lines.every(Number.isFinite) &&
+      (start < source.lines[0] || end > source.lines[1])) ||
+      (lines !== undefined && end > lines) ||
+      (ctx.resolved && Number.isFinite(excerpt?.totalLines) && end > excerpt.totalLines)) {
+    ctx.report(code, path, raw);
+  }
+}
+
+function checkLink(ctx, href, path, external, label) {
+  const link = classifyLink(href);
+  if (link.kind === 'external') {
+    if (label && /^[a-z0-9.-]+$/i.test(label) && label.includes('.') &&
+        label.toLowerCase() !== new URL(href).hostname) ctx.report('W320', path, label);
+    return;
+  }
+  if (external || typeof href !== 'string' || !href.startsWith('#')) return ctx.report('E091', path, href);
+  const { id, kind } = link;
+  if (kind === 'src') return checkRef(ctx, link.ref, path, 'E090');
+  if (kind === 'entity' && has(ctx.doc.entities, id)) { ctx.entities.add(id); return; }
+  if (kind === 'view' && ctx.views.has(id)) return;
+  if (kind === 'term' && ctx.terms.has(id)) return;
+  const expanded = ctx.flows.get(link.flow)?.get(link.scenario);
+  if (expanded && (kind === 'scenario' || expanded.indices.has(link.step))) {
+    if (kind === 'step') warnGenerated(ctx, expanded.steps[expanded.indices.get(link.step)], path);
+    return;
+  }
+  ctx.report('E090', path, href);
+}
+
+// Extract links in one forward scan. Code spans and malformed delimiters
+// cannot restart a search over the remainder of a long string.
+function prose(ctx, s, path, rich, ar) {
+  let open = -1;
+  let visible = '';
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === '`') {
+      const end = s.indexOf('`', i + 1);
+      if (end !== -1) { i = end; visible += ' '; continue; }
+    }
+    if (rich && s[i] === '[') open = i;
+    if (rich && open >= 0 && s.startsWith('](', i)) {
+      const end = s.indexOf(')', i + 2);
+      if (end < 0) break;
+      checkLink(ctx, s.slice(i + 2, end), path, false, s.slice(open + 1, i));
+      open = -1;
+      i = end;
+    } else visible += s[i];
+  }
+  if (!ar) return;
+  if (!rich && /[A-Za-z][0-9_./:()[\]-]|[0-9_./:()[\]-][A-Za-z]/.test(visible)) ctx.report('W215', path, visible);
+  if (/[\u2190-\u21ff]|->|=>|<-/.test(visible)) ctx.report('W216', path, visible);
+  if (/[A-Za-z0-9_][[(]|[\w.]\/[\w.]|--[a-zA-Z]|\d\s*[a-zA-Z]/.test(visible)) ctx.report('W217', path, visible);
+}
+
+function checkText(ctx, spec, value, path, max, basis) {
+  const bare = typeof value === 'string';
+  if (!bare && !record(value)) return ctx.report('E005', path, value, 'Write a string or an object with ar or en.');
+  let nonempty = false;
+  const keys = bare ? [''] : Object.keys(value);
+  if (!bare && (!value.ar || !value.en)) ctx.single++;
+  for (const key of keys) {
+    const p = bare ? path : child(path, key);
+    const s = bare ? value : value[key];
+    if (!bare && key !== 'ar' && key !== 'en') {
+      if (reserved.has(key)) ctx.report('E011', p, key);
+      else unknown(ctx, p, key, ['ar', 'en']);
+      continue;
+    }
+    if (typeof s !== 'string') { ctx.report('E005', p, s); continue; }
+    if (s.length) nonempty = true;
+    if (!bare && synthetic.has(basis) && realContact(s)) ctx.report('W272', p, 'contact details');
+    if (s.length > max) { ctx.report('E007', p, s.length, `Use at most ${max} characters.`); continue; }
+    if (/[\u202a-\u202e\u2066-\u2069]/.test(s)) ctx.report('E021', p, 'a direction control');
+    const arabic = dirOf(s) === 'rtl';
+    if (arabic) ctx.arabic = true;
+    prose(ctx, s, p, spec === 'Text', key === 'ar' || (bare && arabic && spec === 'Label'));
+  }
+  if (!nonempty) ctx.report('E020', path, value);
+}
+
+function scalar(ctx, spec, shape, value, path) {
+  const { kind, min, max, pattern } = shape;
+  if (kind === 'enum') {
+    if (!shape.values.includes(value)) enumError(ctx, path, value, shape.values);
+  } else if (kind === 'const') {
+    if (value !== shape.value) ctx.report(path === 'vx' ? 'E001' : 'E003', path, value, 'Write ' + display(shape.value) + '.');
+  } else if (kind === 'number') {
+    if (!Number.isFinite(value) || (shape.integer && !Number.isInteger(value)) ||
+        value < min || value > max || value <= shape.exclusiveMin) {
+      ctx.report('E005', path, value, 'Write a finite ' + (shape.integer ? 'integer' : 'number') +
+        (min !== undefined ? ' at least ' + min : '') + (max !== undefined ? ' at most ' + max : '') + '.');
+    }
+  } else if (kind === 'string') {
+    if (typeof value !== 'string') return ctx.report('E005', path, value, 'Write a string.');
+    if (idFields.has(spec) && (invalidIds.has(value) || (spec === 'Variable' && variables.has(value)) ||
+        (spec === 'StepId' && ['first', 'none'].includes(value)))) ctx.report('E011', path, value);
+    else if (value.length > max || (pattern && !pattern.test(value))) {
+      ctx.report(shape.code, path, value, pattern ? 'Match ' + pattern.source + '.' : `Use at most ${max} characters.`);
+    }
+    if (spec === 'Kind' && !ctx.kinds.has(value)) ctx.report('E012', path, value);
+    if (spec === 'Lang' && !GRAMMAR_BY_LANG.has(value) && !ctx.unknownLang) {
+      ctx.unknownLang = true;
+      ctx.report('W277', path, value);
+    }
+    if (spec === 'Link' || spec === 'External') checkLink(ctx, value, path, spec === 'External');
+  } else if (kind === 'null' ? value !== null : typeof value !== kind) {
+    ctx.report('E005', path, value, 'Write a ' + kind + ' value.');
+  }
+}
+
+function fits(format, value) {
+  if (!format || format === 'json') return true;
+  if (format === 'text') return typeof value === 'string';
+  if (format === 'matrix') {
+    const matrix = record(value) ? value.values : value;
+    if (!Array.isArray(matrix)) return false;
+    if (record(value) && (!Array.isArray(value.rows) || !Array.isArray(value.cols) ||
+        value.rows.length !== matrix.length || !value.rows.every(x => typeof x === 'string') ||
+        !value.cols.every(x => typeof x === 'string'))) return false;
+    const width = record(value) ? value.cols.length : matrix[0]?.length;
+    return matrix.every(row => Array.isArray(row) && row.length === width && row.every(Number.isFinite));
+  }
+  if (!Array.isArray(value)) return false;
+  if (format === 'table') return value.every(row => record(row) &&
+    Object.values(row).every(v => v === null || ['number', 'string', 'boolean'].includes(typeof v)));
+  if (format === 'tokens') return value.every(x => typeof x === 'string') ||
+    value.every(x => record(x) && typeof x.t === 'string' && (x.id === undefined || Number.isFinite(x.id)));
+  return format === 'vector' && value.every(Number.isFinite);
+}
+
+function whole(s) {
+  if (typeof s !== 'string' || !s.startsWith('{{') || !s.endsWith('}}')) return false;
+  let one = false;
+  expressions(s, false, (_, closed, start, end) => { one = closed && start === 0 && end === s.length; });
+  return one;
+}
+
+// Follow one segment at a time to stop at a dynamic leaf. A substituted
+// value is available for runtime diagnostics only.
+function belowTemplate(value, path) {
+  const segment = /\.?[A-Za-z_$][\w$]*|\[(?:\d+|"(?:[^"\\]|\\.)*")\]/y;
+  let dynamic = false;
+  while (segment.lastIndex < path.length) {
+    const start = segment.lastIndex;
+    const part = segment.exec(path)?.[0];
+    if (!part || (part[0] !== '[' && (part[0] === '.') !== (start > 0))) return false;
+    if (whole(value)) dynamic = true;
+    if (!dynamic) value = getPath(value, part[0] === '.' ? part.slice(1) : part);
+  }
+  return dynamic;
+}
+
+function marks(ctx, item, value, base, path, raw, rawBase) {
+  const format = item.format;
+  for (const key of fields(item.marks)) {
+    const m = item.marks[key];
+    const removed = ['removed', 'rejected'].includes(record(m) ? m.mark : m);
+    let allowed = true;
+    if (format === 'text') allowed = !key;
+    if (format === 'tokens' || format === 'vector') allowed = /^\[\d+\]$/.test(key);
+    if (format === 'table') allowed = /^\[\d+\](?:\.[A-Za-z_$][\w$]*)?$/.test(key);
+    if (format === 'matrix') allowed = /^(?:values)?\[\d+\]\[\d+\]$/.test(key);
+    const lookup = v => format === 'matrix' && record(v) && key.startsWith('[') ? v.values : v;
+    if (allowed && (getPath(lookup(value), key) !== undefined || (removed && getPath(lookup(base), key) !== undefined))) continue;
+    if (allowed && (belowTemplate(raw, key) || (removed && belowTemplate(rawBase, key)))) {
+      if (ctx.viewer && removed) ctx.report('W302', child(path + '.marks', key), key);
+      continue;
+    }
+    ctx.report('E073', child(path + '.marks', key), key);
+  }
+}
+
+function need(ctx, item, path, key) {
+  if (!has(item, key)) ctx.report('E004', child(path, key), undefined, 'Supply the ' + key + ' field.');
+}
+
+function checkBlock(ctx, block, path, basis) {
+  switch (block.t) {
+    case 'code':
+      if (has(block, 'ref') === has(block, 'code')) ctx.report('E004', path, block, 'Write exactly one of ref or code.');
+      if (has(block, 'ref')) {
+        for (const k of ['lang', 'highlight', 'title']) if (has(block, k)) unknown(ctx, path + '.' + k, k, ['t', 'ref']);
+      }
+      break;
+    case 'callout':
+      if (block.limits !== undefined && block.tone !== 'analogy') ctx.report('E002', path + '.limits', block.limits);
+      if (block.tone === 'conflict' && list(block.refs).length < 2) ctx.report('E004', path + '.refs', block.refs);
+      break;
+    case 'table':
+      for (const [i, row] of list(block.rows).entries()) {
+        if (list(row).length !== list(block.head).length) ctx.report('E005', `${path}.rows[${i}]`, row, 'Match the header width.');
+      }
+      break;
+    case 'json':
+      if (!fits(block.format, block.value)) ctx.report('E074', path + '.value', block.value);
+      marks(ctx, block, block.value, undefined, path);
+      break;
+    case 'diff': marks(ctx, block, block.after, block.before, path); break;
+    case 'trace': case 'log':
+      if (runtime.has(basis) && !block.origin) ctx.report('E059', path + '.origin');
+      if (block.t === 'log' && basis === 'illustrative' && list(block.lines).some(line => {
+        const s = record(line) ? line.text : line;
+        return typeof s === 'string' && /\d\s*(?:ms|sec|s\b|MB|KB|%)/i.test(s);
+      })) ctx.report('W310', path + '.lines', 'measurement-like numbers');
+      break;
+    case 'hypotheses': ctx.hypotheses = true; break;
+    case 'figure': {
+      const view = ctx.views.get(block.view);
+      if (!view || registered(ctx.schemas, view.type)?.figure === false) ctx.report('E063', path + '.view', block.view);
+      break;
+    }
+  }
+}
+
+function semantic(ctx, spec, item, path, basis) {
+  if (spec === 'Source') {
+    if (['path', 'code', 'cite'].filter(k => has(item, k)).length !== 1 ||
+        (!has(item, 'path') && ['lines', 'expect', 'optional'].some(k => has(item, k))) ||
+        (has(item, 'cite') && has(item, 'lang'))) ctx.report('E051', path, item);
+    if (Array.isArray(item.lines) && item.lines.every(Number.isFinite) && item.lines[0] > item.lines[1]) {
+      ctx.report('E005', path + '.lines', item.lines, 'Write an ascending inclusive range.');
+    }
+  }
+  if (spec === 'Block' || spec === 'Source') {
+    if (typeof item.code === 'string' && item.code.split('\n', C.MAX_INLINE_LINES + 2).length -
+        Number(item.code.endsWith('\n')) > C.MAX_INLINE_LINES) ctx.report('E006', path + '.code', 'too many lines');
+  }
+  if (spec === 'Meta') {
+    const langs = list(item.langs);
+    if (!langs.includes(item.lang) || langs.length !== new Set(langs).size || langs.length > 2) {
+      ctx.report('E022', path + '.langs', item.langs);
+    }
+  }
+  if (spec === 'Block') checkBlock(ctx, item, path, basis);
+  if ((spec === 'Block' && item.t === 'quiz') || spec === 'Predict') {
+    if (Number.isInteger(item.answer) && item.answer >= list(item.options).length) {
+      ctx.report('E005', path + '.answer', item.answer, 'Choose a zero-based index in options.');
+    }
+  }
+  if (spec === 'Input') {
+    if (item.type === 'range') for (const k of ['min', 'max']) need(ctx, item, path, k);
+    if (item.type === 'select') need(ctx, item, path, 'options');
+    if (Number.isFinite(item.min) && Number.isFinite(item.max) && item.min > item.max) {
+      ctx.report('E005', path + '.min', item.min, 'Use a minimum no greater than max.');
+    }
+  }
+  if (spec === 'Calc') {
+    if (item.expr === undefined) {
+      need(ctx, item, path, 'show');
+      need(ctx, item, path, 'value');
+    } else if (item.show !== undefined || item.value !== undefined) ctx.report('E002', path, item, 'Use expr or show and value.');
+  }
+  if (spec === 'Entity') {
+    if (item.drill !== undefined && !ctx.views.has(item.drill)) ctx.report('E034', path + '.drill', item.drill);
+    for (const [i, id] of list(item.dependsOn).entries()) {
+      if (!has(ctx.doc.entities, id)) ctx.report('E034', `${path}.dependsOn[${i}]`, id);
+      else ctx.entities.add(id);
+    }
+  }
+  if (spec === 'Hypothesis' && item.state === 'confirmed' && !list(item.refs).length) {
+    ctx.report('W245', path + '.refs');
+  }
+  if (['Entity', 'Card', 'Step'].includes(spec) && !list(item.refs).length) {
+    if (item.status === 'verified') ctx.report('W240', path + '.status', item.status);
+    if (item.status === 'measured') ctx.report('W260', path + '.status', item.status);
+    if (spec === 'Step' && basis === 'code-derived') ctx.report('W241', path + '.refs');
+  }
+}
+
+function inspect(ctx, spec, value, path, basis, depth = 0) {
+  if (ctx.full()) return;
+  if (depth > C.MAX_JSON_DEPTH) return ctx.report('E006', path, 'excessive nesting');
+  if (spec === 'StepOrUse') spec = own(value, 'use') === undefined ? 'Step' : 'Use';
+  if (spec === 'Ref') checkRef(ctx, value, path);
+  if (spec === 'Mark' && value === 'masked' && !ctx.resolved) ctx.report('E057', path, value);
+  if (spec === 'Json') return checkJson(ctx, value, path, basis);
+  if (spec === 'Block' || spec === 'View') {
+    if (!record(value)) return ctx.report('E005', path, value, 'Write an object.');
+    const key = spec === 'View' ? 'type' : 't';
+    if (!has(value, key)) return need(ctx, value, path, key);
+    if (!describe(spec, value, ctx.schemas)) {
+      return enumError(ctx, path + '.' + key, value[key], spec === 'View' ? typesOf(ctx.schemas) : Object.keys(BLOCKS));
+    }
+  }
+  const shape = describe(spec, value, ctx.schemas);
+  if (typeof shape === 'string') return inspect(ctx, shape, value, path, basis, depth);
+  if (!shape) return ctx.report('E005', path, value);
+  if (shape.kind === 'text') checkText(ctx, spec, value, path, shape.max, basis);
+  if (typeof value === 'string' && synthetic.has(basis) && realContact(value)) ctx.report('W272', path, 'contact details');
+  if (shape.kind === 'text') return;
+  if (shape.kind === 'array' || shape.kind === 'tuple') {
+    if (!Array.isArray(value)) return ctx.report('E005', path, value, 'Write an array.');
+    if (shape.kind === 'tuple' && value.length !== shape.items.length) return ctx.report('E005', path, value);
+    if (value.length > shape.max || value.length < shape.min) ctx.report('E006', path, value);
+    for (let i = 0; i < value.length && i < (shape.max ?? Infinity) && !ctx.full(); i++) {
+      const childSpec = shape.kind === 'tuple' ? shape.items[i] : shape.items;
+      inspect(ctx, childSpec, value[i], path + '[' + i + ']', basis, depth + 1);
+    }
+    return;
+  }
+  if (shape.kind !== 'object' && shape.kind !== 'dict') return scalar(ctx, spec, shape, value, path);
+  if (!record(value)) return ctx.report('E005', path, value, 'Write an object.');
+  if (['View', 'Flow', 'Scenario', 'Block'].includes(spec)) basis = value.basis ?? basis;
+  const keys = Object.keys(value);
+  if (keys.length > shape.max) ctx.report('E006', path, keys.length);
+  if (shape.required) {
+    for (const key of shape.required) need(ctx, value, path, key);
+    if (spec === 'Document' && ctx.resolved) need(ctx, value, path, 'rendered');
+    if (spec === 'Step') {
+      const conflict = SHAPES.Step.fields.outcome.values.includes(value.status) ? 'status' :
+        ['error', 'wait', 'retry'].includes(value.kind) ? 'kind' : null;
+      if (conflict && has(value, 'outcome')) ctx.report('E002', path + '.' + conflict, value[conflict], 'Keep only outcome.');
+    }
+  }
+  for (const key of keys) {
+    if (ctx.full()) break;
+    const next = child(path, key);
+    if (reserved.has(key)) { ctx.report('E011', next, key); continue; }
+    if (shape.kind === 'dict') {
+      if (shape.keys) scalar(ctx, shape.keys, SHAPES[shape.keys], key, next);
+      inspect(ctx, shape.items, value[key], next, basis, depth + 1);
+    } else if (!has(shape.fields, key)) {
+      unknown(ctx, next, key, Object.keys(shape.fields));
+    } else if (!ctx.resolved && ((spec === 'Document' && key === 'rendered') || (spec === 'Block' && key === 'mml'))) {
+      ctx.report('E057', next, key);
+    } else inspect(ctx, shape.fields[key], value[key], next, basis, depth + 1);
+  }
+  semantic(ctx, spec, value, path, basis);
+}
+
+function warnGenerated(ctx, step, path) {
+  if (step?.[ORIGIN]?.generated) ctx.report('W235', path, step.id);
+}
+
+function same(a, b, depth = 0) {
+  if (depth > C.MAX_JSON_DEPTH) return false;
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every(k => has(b, k) && same(a[k], b[k], depth + 1));
+}
+
+function accepts(input, value) {
+  if (!record(input)) return false;
+  if (input.type === 'list' && !Array.isArray(value)) return false;
+  if (['number', 'range'].includes(input.type) && typeof value !== 'number') return false;
+  return coerceInput(input, value).ok;
+}
+
+// Parse each occurrence once. The bound functions below are reused for
+// defaults and all given combinations, including an unselected scenario.
+function compile(ctx, source, names, path) {
+  let parsed = ctx.parsed.get(source);
+  if (!parsed) {
+    parsed = parseExpr(source);
+    parsed.names = parsed.ast ? namesOf(parsed.ast) : [];
+    ctx.parsed.set(source, parsed);
+  }
+  const { ast, error } = parsed;
+  if (error) {
+    ctx.report(error.code, path, error.message);
+    return () => null;
+  }
+  for (const name of parsed.names) {
+    ctx.reads?.add(name);
+    if (!names.has(name)) ctx.report('E044', path, name, 'Declare this name in scope or use a declared input or variable.');
+  }
+  return scope => {
+    const result = evalExpr(ast, scope);
+    if (result.error) ctx.report('E044', path, result.error.message);
+    return result.value;
+  };
+}
+
+function compileValue(ctx, value, names, path, literal, depth = 0) {
+  if (depth > C.MAX_JSON_DEPTH) return null;
+  if (value && typeof value === 'object') {
+    const children = [];
+    for (const k of Object.keys(value)) {
+      const p = Array.isArray(value) ? path + '[' + k + ']' : child(path, k);
+      const run = compileValue(ctx, value[k], names, p, literal, depth + 1);
+      if (run) children.push([k, run]);
+    }
+    if (!children.length) return null;
+    return scope => {
+      const out = Array.isArray(value) ? value.slice() : overlay(value);
+      // A watch can embed its previous value more than once. Bound the
+      // expansion during construction, before a later step can double it.
+      let size = 0;
+      for (const [key, run] of children) {
+        const part = run(scope);
+        if (part && typeof part === 'object') size += bytes(part);
+        else if (typeof part === 'string') size += part.length;
+        if (size > C.MAX_JSON_BYTES) {
+          ctx.report('E006', path, 'oversized template output');
+          return null;
+        }
+        out[key] = part;
+      }
+      return out;
+    };
+  }
+  if (typeof value !== 'string' || !value.includes('{{')) return null;
+  const parts = [];
+  let pos = 0;
+  expressions(value, false, (src, closed, open, end) => {
+    if (!closed || !names) ctx.report('E044', path, closed ? 'a disallowed template' : 'an unclosed template');
+    if (literal) ctx.report('E049', path, 'a template');
+    if (closed && !names) {
+      const { error } = parseExpr(src);
+      if (error) ctx.report(error.code, path, error.message);
+    } else if (closed) {
+      parts.push({ prefix: value.slice(pos, open), run: compile(ctx, src, names, path) });
+      pos = end;
+    }
+  });
+  if (!parts.length) return null;
+  if (parts.length === 1 && !parts[0].prefix && pos === value.length) return parts[0].run;
+  return scope => {
+    let out = '';
+    for (const part of parts) {
+      const v = part.run(scope);
+      out += part.prefix + (typeof v === 'string' ? v : JSON.stringify(v));
+      if (out.length > C.MAX_JSON_BYTES) {
+        ctx.report('E006', path, 'oversized template output');
+        return null;
+      }
+    }
+    return out + value.slice(pos);
+  };
+}
+
+function checkStep(ctx, step, path, vars, scenarios, ids, dynamic, recorded, inputNames, names, literals) {
+  const local = has(step, 'at') && !has(step, 'from') && !has(step, 'to') && !has(step, 'data');
+  const transfer = !has(step, 'at') && has(step, 'from') && has(step, 'to') && step.from !== step.to &&
+    !has(step, 'in') && !has(step, 'out');
+  if ((!local && !transfer) || (step.outcome === 'skip' && (step.set || step.unset || step.badge)) ||
+      (step.against === 'first' && !step.channel)) ctx.report('E041', path, step);
+  for (const key of ['at', 'from', 'to']) if (typeof step[key] === 'string') ctx.entities.add(step[key]);
+  for (const id of [...fields(step.badge), ...list(step.focus)]) ctx.entities.add(id);
+  const options = list(step.decision?.options);
+  for (const key of fields(step.marks)) {
+    compileValue(ctx, step.marks[key]?.note, null, child(path + '.marks', key) + '.note');
+  }
+  if (step.decision?.options !== undefined) {
+    const matches = options.filter(o => same(o?.label, step.decision.a));
+    if (matches.length !== 1 || matches[0]?.to !== undefined) ctx.report('E041', path + '.decision.options', options);
+    for (const [i, opt] of options.entries()) {
+      if (opt?.to !== undefined && !scenarios.has(opt.to)) ctx.report('E043', `${path}.decision.options[${i}].to`, opt.to);
+    }
+  }
+  for (const key of fields(step.set)) if (!vars.has(key)) ctx.report('E048', child(path + '.set', key), key);
+  for (const [i, key] of list(step.unset).entries()) {
+    if (!vars.has(key)) ctx.report('E048', `${path}.unset[${i}]`, key);
+  }
+  if (!step.text && (local || step.decision || ['error', 'retry', 'wait'].includes(step.outcome))) ctx.report('W230', path + '.text');
+  const labels = typeof step.label === 'string' ? [step.label] : Object.values(step.label ?? {});
+  if (labels.some(s => typeof s === 'string' && s.length > C.MAX_ID)) ctx.report('W210', path + '.label', step.label);
+  if (step.against !== undefined) warnGenerated(ctx, ids.get(step.against), path + '.against');
+  if (recorded && step.when !== undefined) ctx.report('E049', path + '.when', step.when);
+  const when = step.when === undefined ? null : compile(ctx, step.when, inputNames, path + '.when');
+  const fieldsToRun = [];
+  const set = [];
+  for (const key of templateFields('Step', dynamic)) {
+    if (!has(step, key)) continue;
+    const p = path + '.' + key;
+    if (key === 'set') {
+      for (const id of fields(step.set)) {
+        set.push({ id, run: compileValue(ctx, step.set[id], names, child(p, id), recorded), value: step.set[id] });
+      }
+      continue;
+    }
+    const run = compileValue(ctx, step[key], key === 'dur' ? inputNames : names, p, recorded);
+    if (run) fieldsToRun.push({ key, run, path: p });
+    if (['attempt', 'dur'].includes(key) && typeof step[key] === 'string' && !whole(step[key])) {
+      ctx.report('E044', p, step[key], 'Write a number or a single template.');
+    }
+  }
+  for (const [i, calc] of list(step.calc).entries()) {
+    if (!record(calc)) continue;
+    const p = `${path}.calc[${i}]`;
+    compileValue(ctx, calc.label, null, p + '.label');
+    if (calc.expr !== undefined) fieldsToRun.push({ key: 'expr', run: compile(ctx, calc.expr, names, p + '.expr') });
+  }
+  for (const slot of ['data', 'in', 'out']) {
+    if (!has(step, slot)) continue;
+    if (!fieldsToRun.some(field => field.key === slot) && !fits(step.format, step[slot])) {
+      ctx.report('E074', path + '.' + slot, step[slot]);
+    }
+    if (literals.length) {
+      const stack = [step[slot]];
+      while (stack.length) {
+        const current = stack.pop();
+        if (literals.some(v => same(v, current))) { ctx.report('W236', path + '.' + slot, 'a literal input value'); break; }
+        if (current && typeof current === 'object') for (const child of Object.values(current)) stack.push(child);
+      }
+    }
+  }
+  const unset = list(step.unset).filter(k => typeof k === 'string');
+  const changes = [...new Set([...fields(step.set), ...unset]), ...fields(step.badge).map(k => '#' + k)];
+  const slots = ['data', 'in', 'out'].filter(k => has(step, k));
+  const templated = set.some(item => item.run) || fieldsToRun.some(field => field.key !== 'expr');
+  return { path, when, set, unset, changes, slots, fieldsToRun, dynamic, recorded, templated };
+}
+
+// Copied steps are identical objects. Share their evaluation only while
+// both the inherited initializers and every preceding step also match.
+function executionPaths(paths) {
+  const roots = new Map();
+  for (const [id, entry] of paths) {
+    const ancestors = new Set();
+    let current = id;
+    while (paths.has(current) && !ancestors.has(current)) {
+      ancestors.add(current);
+      current = paths.get(current).scenario.extends;
+    }
+    const chain = [...ancestors].reverse().filter(key => paths.get(key).scenario.init !== undefined);
+    const key = JSON.stringify(chain);
+    if (!roots.has(key)) roots.set(key, { chain, next: new Map() });
+    let { next } = roots.get(key);
+    for (const step of entry.steps) {
+      if (!next.has(step)) next.set(step, new Map());
+      next = next.get(step);
+    }
+  }
+  return roots.values();
+}
+
+function runPaths(ctx, root, plans, inputs, initial) {
+  const pending = [];
+  const stack = [];
+  function branch(next, scope, previous, changes, channels, first, byId) {
+    for (const [step, children] of next) {
+      stack.push({ step, children, previous, scope: overlay(scope), changes: new Set(changes),
+        channels: new Map(channels), first: new Map(first), byId: new Map(byId) });
+    }
+  }
+  branch(root, initial);
+  while (stack.length && !ctx.full()) {
+    const state = stack.pop();
+    const { scope, changes, channels, first, byId } = state;
+    let { step, children, previous } = state;
+    while (true) {
+      const visible = runStep(step, previous, scope, changes, channels, first, byId);
+      if (visible) previous = step.par;
+      if (children.size !== 1) {
+        if (children.size) branch(children, scope, previous, changes, channels, first, byId);
+        break;
+      }
+      [step, children] = children.entries().next().value;
+    }
+  }
+  function runStep(step, previous, scope, changes, channels, first, byId) {
+    const plan = plans.get(step);
+    if (!plan) return false;
+    const visible = !plan.when || !!plan.when(inputs);
+    if (visible && (!step.par || step.par !== previous)) changes.clear();
+    const keys = plan.slots;
+    const slots = keys.length ? Object.create(null) : null;
+    for (const key of keys) slots[key] = step[key];
+    for (let i = 0; i < plan.set.length; i++) {
+      const entry = plan.set[i];
+      pending[i] = entry.run ? entry.run(scope) : entry.value;
+    }
+    for (const field of plan.fieldsToRun) {
+      if (field.key === 'in') {
+        slots.in = field.run(scope);
+        if (!fits(step.format, slots.in)) ctx.report('E074', field.path, slots.in);
+      }
+    }
+    if (visible && step.outcome !== 'skip') {
+      if (step.par) {
+        for (const key of plan.changes) {
+          if (changes.has(key)) ctx.report('E047', plan.path, key);
+          changes.add(key);
+        }
+      }
+      for (let i = 0; i < plan.set.length; i++) scope[plan.set[i].id] = pending[i];
+      for (const key of plan.unset) delete scope[key];
+    }
+    for (const field of plan.fieldsToRun) {
+      if (field.key === 'in') continue;
+      const result = field.run(field.key === 'dur' ? inputs : scope);
+      if (has(slots, field.key)) {
+        slots[field.key] = result;
+        if (!fits(step.format, result)) ctx.report('E074', field.path, result);
+      }
+      if (field.key === 'attempt' && (!Number.isInteger(result) || result < C.MIN_ATTEMPT || result > C.MAX_ATTEMPT)) {
+        ctx.report('E005', field.path, result);
+      }
+      if (field.key === 'dur' && !Number.isFinite(result)) ctx.report('E005', field.path, result);
+    }
+    if (!keys.length) {
+      if (step.marks) marks(ctx, step, undefined, undefined, plan.path);
+      return visible;
+    }
+    let base = step.against === 'first' ? first.get(step.channel) :
+      step.against === 'none' ? undefined : step.against === undefined ? channels.get(step.channel) : byId.get(step.against);
+    const snapshot = key => ({ value: slots[key], raw: plan.dynamic ? step[key] : undefined });
+    if (keys.length === 2 && step.against !== 'none') base = snapshot('in');
+    const value = snapshot(keys.at(-1));
+    if (has(step, 'marks')) marks(ctx, step, value.value, base?.value, plan.path, value.raw, base?.raw);
+    if (visible) {
+      byId.set(step.id, value);
+      if (step.channel) {
+        if (!first.has(step.channel)) first.set(step.channel, snapshot(keys[0]));
+        channels.set(step.channel, value);
+      }
+    }
+    return visible;
+  }
+}
+
+function checkFlow(ctx, id, flow) {
+  ctx.reads = new Set();
+  const root = child('flows', id);
+  const inputs = list(flow.inputs);
+  const watch = list(flow.watch);
+  const scenarios = list(flow.scenarios);
+  if (inputs.length > C.MAX_INPUTS || watch.length > C.MAX_WATCH || scenarios.length > C.MAX_SCENARIOS ||
+      list(flow.select).length > C.MAX_SELECT_RULES || scenarios.some(s => list(s?.steps).length > C.MAX_STEPS)) return;
+  const paths = ctx.flows.get(id);
+  const defaults = defaultsOf(inputs);
+  const inputNames = new Set();
+  const inputMap = new Map();
+  const names = new Set();
+  const vars = new Set();
+  const initializers = [];
+  const validations = [];
+  const literals = [];
+  const dynamic = flow.inputs !== undefined || flow.watch !== undefined;
+  const basis = effectiveBasis(ctx.doc, { flow });
+  if (!basis) ctx.report('W250', root + '.basis');
+  if (runtime.has(basis) && !flow.origin) ctx.report('E059', root + '.origin');
+  compileValue(ctx, flow.title, null, root + '.title');
+  compileValue(ctx, flow.origin?.text, null, root + '.origin.text');
+  for (const [i, input] of inputs.entries()) {
+    if (!record(input)) continue;
+    const p = `${root}.inputs[${i}]`;
+    unique(ctx, inputNames, input.id, p + '.id');
+    if (typeof input.id === 'string') {
+      inputMap.set(input.id, input);
+      names.add(input.id);
+    }
+    if (input.target) ctx.entities.add(input.target);
+    if ((input.type === 'text' || input.type === 'list') && input.value?.length) literals.push(input.value);
+    for (const key of ['label', 'help']) compileValue(ctx, input[key], null, p + '.' + key);
+    for (const [j, option] of list(input.options).entries()) {
+      compileValue(ctx, option?.label, null, `${p}.options[${j}].label`);
+    }
+  }
+  for (const [i, input] of inputs.entries()) {
+    if (!record(input)) continue;
+    const p = `${root}.inputs[${i}]`;
+    const run = input.validate === undefined ? null : compile(ctx, input.validate, inputNames, p + '.validate');
+    const error = compileValue(ctx, input.error, inputNames, p + '.error');
+    validations.push({ input, run, error, path: p + '.value' });
+  }
+  for (const [i, entry] of watch.entries()) {
+    if (!record(entry) || typeof entry.id !== 'string') continue;
+    const p = `${root}.watch[${i}]`;
+    if (entry.at) ctx.entities.add(entry.at);
+    compileValue(ctx, entry.label, null, p + '.label');
+    const run = compileValue(ctx, entry.init, names, p + '.init', runtime.has(basis));
+    initializers.push({ id: entry.id, run, value: entry.init });
+    unique(ctx, names, entry.id, p + '.id');
+    vars.add(entry.id);
+  }
+
+  const rules = list(flow.select);
+  const used = new Set();
+  const tests = [];
+  const reasons = [];
+  const mixed = scenarios.some(s => s?.when !== undefined);
+  if (mixed || (flow.select !== undefined && (!rules.length || !inputs.length))) ctx.report('E043', root + '.select', flow.select);
+  for (const [i, rule] of rules.entries()) {
+    if (!record(rule)) continue;
+    const path = `${root}.select[${i}]`;
+    if (!paths.has(rule.use)) ctx.report('E043', path + '.use', rule.use);
+    if ((rule.when === undefined) !== (i === rules.length - 1)) ctx.report('E043', path + '.when', rule.when);
+    used.add(rule.use);
+    tests.push({ id: rule.use, run: rule.when === undefined ? null : compile(ctx, rule.when, inputNames, path + '.when') });
+    const source = scenarios[rule[ORIGIN]?.scenarioIndex];
+    reasons.push(compileValue(ctx, rule.because, inputNames, path + '.because',
+      source && runtime.has(source.basis ?? basis)));
+  }
+  const ids = new Map(), plans = new Map(), setups = new Map();
+  const cases = [{ values: defaults }];
+  const seen = new Set();
+  for (const [i, s] of scenarios.entries()) {
+    if (!record(s)) continue;
+    const path = `${root}.scenarios[${i}]`;
+    unique(ctx, seen, s.id, path + '.id');
+    for (const [n, step] of list(s.steps).entries()) {
+      if (!record(step) || step.use !== undefined || typeof step.id !== 'string') continue;
+      if (ids.has(step.id)) ctx.report('E010', `${path}.steps[${n}].id`, step.id);
+      ids.set(step.id, step);
+    }
+  }
+  for (const [i, s] of scenarios.entries()) {
+    if (!record(s) || ctx.full()) continue;
+    const path = `${root}.scenarios[${i}]`;
+    const recorded = runtime.has(s.basis ?? basis);
+    if (recorded && s[ORIGIN]?.hadWhen) ctx.report('E049', path + '.when', 'a rule');
+    if (recorded && !s.origin && !flow.origin) ctx.report('E059', path + '.origin');
+    if (rules.length && !used.has(s.id)) ctx.report('W231', path + '.id', s.id);
+    if (s.outcome === 'failure') ctx.failure = true;
+    if (record(s.given)) {
+      for (const key of fields(s.given)) {
+        if (!accepts(inputMap.get(key), s.given[key])) ctx.report('E046', child(path + '.given', key), s.given[key]);
+      }
+      cases.push({ values: overlay(defaults, s.given), path: path + '.given', id: s.id });
+    }
+    compileValue(ctx, s.title, null, path + '.title');
+    compileValue(ctx, s.origin?.text, null, path + '.origin.text');
+    compileValue(ctx, s.failure?.cause, null, path + '.failure.cause');
+    reasons.push(compileValue(ctx, s.desc, inputNames, path + '.desc', recorded));
+    reasons.push(compileValue(ctx, s.because, inputNames, path + '.because', recorded));
+    if (s.when !== undefined) {
+      if (recorded) ctx.report('E049', path + '.when', s.when);
+      reasons.push(compile(ctx, s.when, inputNames, path + '.when'));
+    }
+    for (const key of fields(s.init?.set)) if (!vars.has(key)) ctx.report('E048', child(path + '.init.set', key), key);
+    for (const key of [...fields(s.init?.badge), ...list(s.failure?.affected)]) ctx.entities.add(key);
+    const setup = fields(s.init?.set).map(name => ({
+      name, run: compileValue(ctx, s.init.set[name], names, child(path + '.init.set', name), recorded)
+    }));
+    const badges = compileValue(ctx, s.init?.badge, names, path + '.init.badge', recorded);
+    setups.set(s.id, (initial, scope) => {
+      badges?.(initial);
+      for (const { name, run } of setup) scope[name] = run ? run(initial) : s.init.set[name];
+    });
+    warnGenerated(ctx, ids.get(s.upto), path + '.upto');
+    if (record(s.failure)) {
+      if (!paths.get(s.id)?.indices.has(s.failure.step)) ctx.report('E034', path + '.failure.step', s.failure.step);
+      warnGenerated(ctx, ids.get(s.failure.step), path + '.failure.step');
+    }
+    for (const [j, step] of list(s.steps).entries()) {
+      if (!record(step) || ctx.full()) continue;
+      const field = `${path}.steps[${j}]`;
+      if (step.use !== undefined) {
+        for (const key of ['from', 'upto']) warnGenerated(ctx, ids.get(step[key]), field + '.' + key);
+      } else {
+        plans.set(step, checkStep(ctx, step, field, vars, paths, ids, dynamic, recorded, inputNames, names, literals));
+      }
+    }
+  }
+  for (const entry of paths.values()) {
+    const payloads = new Set();
+    const recorded = runtime.has(entry.scenario.basis ?? basis);
+    let explained = 0;
+    for (const step of entry.steps) {
+      const plan = plans.get(step);
+      if (recorded && plan && !plan.recorded && (plan.when || plan.templated)) {
+        ctx.report('E049', root + '.' + entry.path + '.steps', step.id, 'Copy only unconditional, literal steps into this scenario.');
+      }
+      if (step.text) explained++;
+      if (step.against !== undefined && !['first', 'none'].includes(step.against) && !payloads.has(step.against)) {
+        ctx.report('E034', plan?.path + '.against', step.against);
+      }
+      if (['data', 'in', 'out'].some(key => has(step, key))) payloads.add(step.id);
+    }
+    if (explained * 2 < entry.steps.length) ctx.report('W230', root + '.' + entry.path + '.steps', 'too few explanations');
+  }
+  const relevant = [...inputNames].filter(name => ctx.reads.has(name));
+  const runs = [...executionPaths(paths)];
+  const evaluated = new Set();
+  for (const sample of cases) {
+    if (ctx.full()) return;
+    const values = sample.values;
+    for (const { input, run, error, path } of validations) {
+      error?.(values);
+      const value = own(values, input.id);
+      if (!accepts(input, value) || (run && !run(values))) {
+        ctx.report('E046', sample.path && typeof input.id === 'string' ? child(sample.path, input.id) : path, value);
+      }
+    }
+    for (const reason of reasons) reason?.(values);
+    let pick;
+    for (const test of tests) {
+      const matches = !test.run || test.run(values);
+      if (matches && pick === undefined) pick = test.id;
+    }
+    if (sample.path && used.has(sample.id) && pick !== sample.id) ctx.report('E045', sample.path, pick);
+    if (!sample.path && !list(ctx.doc.meta?.modes).includes('debug')) {
+      const start = paths.get(pick ?? scenarios[0]?.id);
+      if (start?.scenario.outcome === 'failure') ctx.report('W232', root + '.' + start.path + '.outcome', 'failure');
+    }
+    // Equivalent scopes produce identical evaluations. Still check each
+    // rule and input above, as their diagnostics belong to a given path.
+    const signature = JSON.stringify(relevant.map(name => values[name]));
+    if (evaluated.has(signature)) continue;
+    evaluated.add(signature);
+    const initialized = overlay(values);
+    for (const init of initializers) initialized[init.id] = init.run ? init.run(initialized) : init.value;
+    for (const { chain, next } of runs) {
+      if (ctx.full()) return;
+      const scope = overlay(initialized);
+      for (const parent of chain) setups.get(parent)?.(initialized, scope);
+      runPaths(ctx, next, plans, values, scope);
+    }
+  }
+}
+
+function viewContext(ctx, view, path) {
+  const { doc } = ctx;
+  return {
+    doc, entity: id => own(doc.entities, id), flow: id => own(doc.flows, id), source: id => own(doc.sources, id),
+    view: id => ctx.views.get(id),
+    report(code, field, message, hint) {
+      ctx.report(code, field ? path + '.' + field : path, message, hint);
+    }
+  };
+}
+
+function checkViews(ctx) {
+  const levels = new Set();
+  const modes = new Set();
+  let prior = 0, visible = 0;
+  const bindings = new Map();
+  for (const [i, view] of list(ctx.doc.views).entries()) {
+    if (i >= C.MAX_VIEWS || ctx.full()) break;
+    if (!record(view)) continue;
+    const schema = registered(ctx.schemas, view.type);
+    if (!schema) continue;
+    const path = `views[${i}]`;
+    if (!view.hidden) visible++;
+    if (Number.isFinite(view.level)) {
+      levels.add(view.level);
+      if (view.level < prior) ctx.report('W290', path + '.level', view.level);
+      prior = view.level;
+    }
+    const chain = new Set([view.id]);
+    let parent = view.parent;
+    while (parent !== undefined) {
+      if (chain.has(parent) || !ctx.views.has(parent)) {
+        ctx.report('E034', path + '.parent', view.parent);
+        break;
+      }
+      chain.add(parent);
+      parent = ctx.views.get(parent).parent;
+    }
+    const context = viewContext(ctx, view, path);
+    schema.validate?.(view, context);
+    const addressables = list(schema.addressables?.(view, context));
+    for (const target of addressables) if (target.entity) ctx.entities.add(target.entity);
+    const locals = new Set(addressables.map(t => t.id));
+    const cursors = list(schema.cursors?.(view, context));
+    ctx.targets.set(view.id, { locals, cursors, view });
+    for (const cursor of cursors) {
+      if (!cursor.flowId) continue;
+      ctx.bound.add(cursor.flowId);
+      if (schema.endpoint) {
+        if (!bindings.has(cursor.flowId)) bindings.set(cursor.flowId, []);
+        bindings.get(cursor.flowId).push({ view, schema, context });
+      }
+    }
+    for (const ref of list(schema.refs?.(view))) {
+      const field = path + '.' + ref.path;
+      const id = ref.id;
+      const flow = ctx.flows.get(ref.flowId ?? cursors[0]?.flowId);
+      switch (ref.space) {
+        case 'entity':
+          ctx.entities.add(id);
+          if (!has(ctx.doc.entities, id)) ctx.report('E034', field, id);
+          break;
+        case 'source': checkRef(ctx, id, field); break;
+        case 'view': if (!ctx.views.has(id)) ctx.report('E034', field, id); break;
+        case 'flow':
+          if (!ctx.flows.has(id)) ctx.report('E040', field, id);
+          break;
+        case 'scenario': if (!flow?.has(id)) ctx.report('E043', field, id); break;
+        case 'step':
+          if (!flow || ![...flow.values()].some(p => p.indices.has(id))) ctx.report('E034', field, id);
+          break;
+        case 'local': if (!locals.has(id)) ctx.report('E034', field, id); break;
+      }
+    }
+    for (const mode of list(schema.modes)) modes.add(mode);
+    if (list(view.inputs).length || list(view.params).length) modes.add('interactive');
+  }
+  for (const [id, owners] of bindings) {
+    const flow = own(ctx.doc.flows, id);
+    if (!record(flow)) continue;
+    const root = child('flows', id);
+    function endpoint(value, path) {
+      if (typeof value === 'string' && !owners.some(o => {
+        const target = o.schema.endpoint(o.view, value, o.context);
+        return target && target.how !== 'off';
+      })) ctx.report('E040', root + '.' + path, value);
+    }
+    for (const [i, input] of list(flow.inputs).entries()) endpoint(input?.target, `inputs[${i}].target`);
+    for (const [i, watch] of list(flow.watch).entries()) endpoint(watch?.at, `watch[${i}].at`);
+    for (const [i, s] of list(flow.scenarios).entries()) {
+      const path = `scenarios[${i}]`;
+      for (const key of fields(s?.init?.badge)) endpoint(key, child(path + '.init.badge', key));
+      list(s?.failure?.affected).forEach((v, j) => endpoint(v, `${path}.failure.affected[${j}]`));
+      for (const [j, step] of list(s?.steps).entries()) {
+        if (!record(step) || step.use !== undefined) continue;
+        const p = `${path}.steps[${j}]`;
+        for (const k of ['at', 'from', 'to']) endpoint(step[k], p + '.' + k);
+        for (const key of fields(step.badge)) endpoint(key, child(p + '.badge', key));
+        list(step.focus).forEach((v, n) => endpoint(v, `${p}.focus[${n}]`));
+        if (step.via && !owners.some(o => ctx.targets.get(o.view.id).locals.has(step.via))) {
+          ctx.report('E034', p + '.via', step.via);
+        }
+      }
+    }
+  }
+  if (ctx.doc.meta?.complexity === 'high' && levels.size === 1) ctx.report('W290', 'views', 'one level');
+  if (levels.has(C.MIN_LEVEL)) modes.add('overview');
+  if (levels.size >= 3) modes.add('deep');
+  if (ctx.bound.size) modes.add('flow');
+  if (ctx.failure && ctx.hypotheses) modes.add('debug');
+  if (ctx.doc.tour) modes.add('teach');
+  if (Object.values(ctx.doc.flows ?? {}).some(flow => list(flow?.inputs).length)) modes.add('interactive');
+  if (modes.has('interactive')) modes.add('what-if');
+  const declared = list(ctx.doc.meta?.modes);
+  if (visible === 1 && !ctx.doc.tour && !declared.includes('deep')) modes.add('quick');
+  for (const [i, mode] of declared.entries()) if (!modes.has(mode)) ctx.report('W400', `meta.modes[${i}]`, mode);
+}
+
+function checkTour(ctx) {
+  for (const [i, stop] of list(ctx.doc.tour?.stops).entries()) {
+    if (i >= C.MAX_STOPS || ctx.full()) break;
+    if (!record(stop)) continue;
+    const path = `tour.stops[${i}]`;
+    const target = ctx.targets.get(stop.view);
+    if (!target) {
+      if (!ctx.views.has(stop.view)) ctx.report('E080', path + '.view', stop.view);
+      continue;
+    }
+    for (const [n, key] of list(stop.focus).entries()) {
+      if (!target.locals.has(key)) ctx.report('E080', `${path}.focus[${n}]`, key);
+    }
+    const { at } = stop;
+    if (!record(at)) continue;
+    const cursor = target.cursors[0];
+    const paths = ctx.flows.get(cursor?.flowId);
+    if (stop[ORIGIN]?.seekFlow && stop[ORIGIN].seekFlow !== cursor?.flowId) ctx.report('E080', path + '.seek', stop[ORIGIN].seekFlow);
+    if (at.scenario !== undefined && !paths?.has(at.scenario)) ctx.report('E080', path + '.at.scenario', at.scenario);
+    if (at.step !== undefined) {
+      const found = at.scenario ? paths?.get(at.scenario) : paths && [...paths.values()].find(p => p.indices.has(at.step));
+      if (!found?.indices.has(at.step)) ctx.report('E080', path + '.at.step', at.step);
+      else warnGenerated(ctx, found.steps[found.indices.get(at.step)], path + '.at.step');
+    }
+    if (at.frame !== undefined) {
+      const frames = list(target.view.frames);
+      if (record(at.frame) ? !Number.isInteger(at.frame.nth) || frames.filter(f => f?.event === at.frame.event).length < at.frame.nth :
+        !Number.isInteger(at.frame) || at.frame >= frames.length) ctx.report('E080', path + '.at.frame', at.frame);
+    }
+    const inputs = list(own(ctx.doc.flows, cursor?.flowId)?.inputs ?? target.view.inputs ?? target.view.params);
+    for (const key of fields(at.values)) {
+      if (!accepts(inputs.find(v => v?.id === key), at.values[key])) ctx.report('E080', child(path + '.at.values', key), at.values[key]);
+    }
+  }
+}
+
+function checkResolved(ctx) {
+  const data = ctx.doc.rendered;
+  if (!ctx.resolved || !record(data)) return;
+  let total = 0;
+  for (const key of fields(data.sources)) {
+    const path = child('rendered.sources', key);
+    const source = own(ctx.doc.sources, key);
+    const entry = data.sources[key];
+    if (!record(entry)) continue;
+    if (!source?.path || (entry.origin === 'missing' && !source.optional)) ctx.report('E050', path, key);
+    if (entry.origin === 'missing') continue;
+    let prior = 0;
+    for (const [i, line] of list(entry.lines).entries()) {
+      if (!record(line) || !Number.isInteger(line.n)) continue;
+      if (line.n <= prior || (Number.isInteger(entry.totalLines) && line.n > entry.totalLines)) {
+        ctx.report('E005', `${path}.lines[${i}].n`, line.n);
+      }
+      prior = line.n;
+      if (typeof line.s === 'string') total += new TextEncoder().encode(line.s).length;
+    }
+  }
+  if (total > C.MAX_EXCERPT_BYTES) ctx.report('E006', 'rendered.sources', total);
+  for (const key of ctx.sources) {
+    if (own(ctx.doc.sources, key)?.path && !has(data.sources, key)) ctx.report('E004', child('rendered.sources', key));
+  }
+}
+
+// Rank only reported paths. Indexing every leaf would retain hundreds of
+// thousands of strings for a large, valid input.
+function location(doc, path) {
+  const tokens = /(?:^|\.)([A-Za-z_$][\w$]*)|\[(\d+|"(?:[^"\\]|\\.)*")\]/gy;
+  const rank = [];
+  let value = doc;
+  let printed = '';
+  while (tokens.lastIndex < path.length) {
+    const part = tokens.exec(path);
+    if (!part) return { rank, path };
+    const key = part[1] ?? (part[2][0] === '"' ? JSON.parse(part[2]) : part[2]);
+    const meta = value?.[ORIGIN];
+    const original = meta?.['alias.' + key] ?? key;
+    const item = own(value, key);
+    if (Array.isArray(value)) {
+      rank.push(Number(key));
+      if (!meta?.single) printed += '[' + key + ']';
+      const index = item?.[ORIGIN]?.scenarioIndex;
+      if (index !== undefined) {
+        printed = printed.slice(0, printed.lastIndexOf('.select')) + '.scenarios[' + index + ']';
+        rank[rank.length - 1] = index;
+      }
+    } else if (meta?.bare !== key) {
+      const keys = meta?.order ?? fields(value);
+      const n = keys.indexOf(original);
+      rank.push(n === -1 ? keys.length : n);
+      if (original === 'seek' && printed.endsWith('.at')) printed = printed.slice(0, -3);
+      printed = child(printed, original);
+    }
+    value = item;
+  }
+  return { rank, path: printed };
+}
+
+function compareFindings(a, b) {
+  for (let i = 0; i < Math.min(a.rank.length, b.rank.length); i++) {
+    if (a.rank[i] !== b.rank[i]) return a.rank[i] - b.rank[i];
+  }
+  return a.rank.length - b.rank.length || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0);
+}
+
+function findings(ctx) {
+  const seen = new Set();
+  const errors = [], warnings = [];
+  ctx.full = () => errors.length >= MAX_FINDINGS;
+  ctx.report = (code, field, found, hint) => {
+    const def = CODES.get(code);
+    if (!def || def.phase === 'render' || (def.phase === 'run' && !ctx.viewer)) return;
+    const bucket = def.severity === 'error' ? errors : warnings;
+    if (bucket.length >= MAX_FINDINGS) return;
+    const { rank, path } = location(ctx.doc, field);
+    if (seen.has(code + path)) return;
+    seen.add(code + path);
+    const message = def.message.replace(/\{path\}|\{found\}/g, k => k === '{path}' ? path || '$' : display(found));
+    bucket.push({ code, path, severity: def.severity, message, hint: hint || def.hint, rank });
+  };
+  // Warning floods must never turn a failing check into a successful one.
+  return () => errors.concat(warnings).slice(0, MAX_FINDINGS).sort(compareFindings)
+    .map(({ rank, ...finding }) => finding);
+}
+
+function prepare(ctx) {
+  const { doc } = ctx;
+  for (const [i, view] of list(doc.views).entries()) {
+    if (i >= C.MAX_VIEWS) break;
+    if (typeof view?.id !== 'string') continue;
+    if (ctx.views.has(view.id)) ctx.report('E010', `views[${i}].id`, view.id);
+    ctx.views.set(view.id, view);
+  }
+  for (const [i, item] of list(doc.glossary).entries()) unique(ctx, ctx.terms, item?.id, `glossary[${i}].id`);
+  for (const [i, item] of list(doc.legend).entries()) unique(ctx, ctx.kinds, item?.key, `legend[${i}].key`);
+  for (const id of fields(doc.sources)) {
+    const code = doc.sources[id]?.code;
+    if (typeof code === 'string') ctx.lines.set(id, code.replace(/\n$/, '').split('\n').length);
+  }
+  const collision = doc.flows?.[ORIGIN]?.collision;
+  if (collision) ctx.report('E010', child('flows', collision), collision);
+  for (const id of fields(doc.flows).slice(0, C.MAX_FLOWS)) {
+    const path = child('flows', id);
+    ctx.flows.set(id, expandedPaths(doc.flows[id], (code, field, value) =>
+      ctx.report(code, path + '.' + field, value)));
+  }
+}
+
+/** Check a normalized value without loading files or executing any view.
+ * @param {object} doc @param {object|Map} schemas
+ * @param {{schema?:string,phase?:string}} [options] @returns {Array<{code:string,severity:string,path:string,message:string,hint:string}>}
+ */
+function validate(doc, schemas, options = {}) {
+  const phase = own(options, 'phase') ?? own(options, 'schema') ?? 'authoring';
+  const viewer = phase === 'viewer';
+  const ctx = {
+    doc: detached(doc), schemas, viewer, resolved: phase === 'resolved' || viewer,
+    views: new Map(), flows: new Map(), terms: new Set(), kinds: new Set(SHAPES.BuiltinKind.values),
+    sources: new Set(), entities: new Set(), bound: new Set(),
+    targets: new Map(), lines: new Map(), parsed: new Map(), single: 0
+  };
+  const result = findings(ctx);
+  doc = ctx.doc;
+  if (!record(doc)) {
+    ctx.report('E005', '', doc, 'Write an object containing vx, meta and views.');
+    return result();
+  }
+  if (doc[ORIGIN]?.tooDeep) {
+    ctx.report('E006', '', 'excessive nesting');
+    return result();
+  }
+  if (!ctx.resolved) {
+    const size = doc[ORIGIN]?.size;
+    if (size > C.MAX_SPEC_BYTES) {
+      ctx.report('E006', '', size, `Use at most ${C.MAX_SPEC_BYTES} bytes.`);
+      return result();
+    }
+  }
+  prepare(ctx);
+  inspect(ctx, 'Document', doc, '', doc.meta?.basis);
+  for (const id of ctx.flows.keys()) {
+    if (record(doc.flows[id]) && !ctx.full()) checkFlow(ctx, id, doc.flows[id]);
+  }
+  if (!ctx.full()) {
+    checkViews(ctx);
+    checkTour(ctx);
+    checkResolved(ctx);
+    if (ctx.single && list(doc.meta?.langs).length === 2) ctx.report('W200', 'meta.langs', ctx.single);
+    if (!ctx.arabic && doc.meta?.lang === 'ar') ctx.report('W201', 'meta.lang', 'no Arabic text');
+    for (const [key, seen] of [['entities', ctx.entities], ['sources', ctx.sources], ['flows', ctx.bound]]) {
+      for (const id of fields(doc[key])) if (!seen.has(id)) ctx.report('W280', child(key, id), id);
+    }
+  }
+  return result();
+}
+
+return { validate };
+})();
+
+// engine/src/core/sandbox.js
+const __vx_64 = (function () {
+const caps = __vx_1;
+const { isId } = __vx_2;
+const { messages: msg, eventTypes, plain, checkFrames, checkDisplayList, checkTree, visibleText } = __vx_46;
+
+const issued = new Set();
+let vxPolicy;
+
+/** Create once at boot. @returns {TrustedTypePolicy|null} */
+function createSandboxPolicy() {
+  if (vxPolicy) return vxPolicy;
+  try {
+    vxPolicy = globalThis.trustedTypes.createPolicy('vx', {
+      createScriptURL(url) {
+        if (!issued.has(url)) throw new TypeError('vx: not an engine URL');
+        return url;
+      }
+    });
+    return vxPolicy;
+  } catch {
+    return null;
+  }
+}
+
+function finding(message, path) {
+  return { source: 'worker', message: visibleText(message), path };
+}
+
+function shape(value, keys) {
+  return plain(value) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
+}
+
+function validError(data) {
+  return typeof data.file === 'string' && typeof data.message === 'string' && data.message.length <= caps.MAX_TEXT &&
+    (data.line === undefined || (Number.isSafeInteger(data.line) && data.line > 0)) &&
+    Object.keys(data).every(key => ['t', 's', 'n', 'file', 'message', 'line'].includes(key));
+}
+
+function checkReply(session, data) {
+  if (data.t === msg.frames) {
+    if (!shape(data, ['t', 's', 'n', 'frames', 'overflow']) || typeof data.overflow !== 'boolean') {
+      throw new Error('Invalid frames reply.');
+    }
+    const result = checkFrames(data.frames, { overflow: data.overflow, checkFrame: session.file.checkFrame });
+    if (!result.ok) throw new Error(result.error);
+    return { frames: data.frames, overflow: false };
+  }
+  if (data.t === msg.frame) {
+    if (!shape(data, ['t', 's', 'n', 'time', 'readouts', 'list']) ||
+        !Number.isFinite(data.time) || data.time < 0 || !plain(data.readouts)) throw new Error('Invalid model reply.');
+    const result = checkDisplayList(data.list);
+    if (!result.ok) throw new Error(result.error);
+    const readouts = Object.create(null);
+    for (const id of session.readouts) {
+      if (!Object.hasOwn(data.readouts, id) || !Number.isFinite(data.readouts[id])) throw new Error('Model diverged.');
+      readouts[id] = data.readouts[id];
+    }
+    return { time: data.time, readouts, list: data.list };
+  }
+  if (!shape(data, ['t', 's', 'n', 'tree'])) throw new Error('Invalid view reply.');
+  const result = checkTree(data.tree);
+  if (!result.ok) throw new Error(result.error);
+  return data.tree;
+}
+
+function environment({ width, height, lang, dark }) {
+  return { width, height, lang, dark };
+}
+
+function viewEnv(env) {
+  return { ...environment(env), data: env.data ?? null, inputs: env.inputs ?? Object.create(null) };
+}
+
+/**
+ * @typedef {{source:'worker',message:string,path?:string}} Finding
+ * @typedef {{id:string,surface:'tracer'|'model'|'view',code?:string,checkFrame?:(frame:object)=>boolean}} File
+ * @typedef {{width:number,height:number,lang:'ar'|'en',dark:boolean}} Environment
+ * @typedef {{time:number,readouts:Record<string,number>,list:unknown[][]}} Frame
+ * @typedef {{ns:string,tag:string,attrs:object,children:Array<Tree|string>}} Tree
+ * @typedef {{id:string,value:Frame,tick:(steps?:number)=>Promise<Frame>,step:()=>Promise<Frame>,
+ *   params:(params:object)=>Promise<Frame>,env:(view:Environment)=>Promise<Frame>,
+ *   pointer:(event:{type:string,x:number,y:number})=>Promise<Frame>,restart:()=>Promise<Frame>,
+ *   play:(speed?:number)=>void,pause:()=>void,setCurrent:(current:boolean)=>void,playing:boolean}} ModelSession
+ * @typedef {{id:string,value:Tree,render:(env:Environment & {data?:unknown,inputs?:object})=>Promise<Tree>,
+ *   event:(event:object)=>Promise<Tree>}} ViewSession
+ */
+
+/**
+ * One host per page. Files are in document order. All request failures reject
+ * with a Finding. Keep the returned handle to read the latest validated value,
+ * including replacement values after a Worker restart. close accepts the handle.
+ * @param {{files:Iterable<File>,policy:TrustedTypePolicy|null,onError?:(finding:Finding)=>void}} options
+ */
+function createSandbox({ files, policy, onError = () => {} }) {
+  const registry = new Map();
+  const sessions = new Map();
+  const failed = new Map();
+  const overruns = new Map();
+  let worker;
+  let url;
+  let pending;
+  let disabled;
+  let disposed = false;
+  let sequence = 0;
+  let counter = 0;
+  let queued = 0;
+  let tail = Promise.resolve();
+
+  function report(error) {
+    try {
+      onError(error);
+    } catch (cause) {
+      globalThis.reportError?.(cause);
+    }
+    return error;
+  }
+
+  function snapshot(value, fileId) {
+    try {
+      return structuredClone(value);
+    } catch {
+      throw report(finding('Worker input could not be cloned.', fileId));
+    }
+  }
+
+  for (const file of files) {
+    const { id, code, surface, checkFrame } = file;
+    if (registry.has(id)) {
+      if (registry.get(id).surface !== surface) failed.set(id, report(finding('Conflicting file registrations.', id)));
+      continue;
+    }
+    registry.set(id, { id, code, surface, checkFrame });
+    if (registry.size > caps.MAX_CODE_FILES || typeof code !== 'string' ||
+        new TextEncoder().encode(code).length >= caps.CODE_BYTES_EXCLUSIVE) {
+      failed.set(id, report(finding('Missing or oversized code file.', id)));
+    }
+  }
+
+  function revoke() {
+    if (!url) return;
+    issued.delete(url);
+    URL.revokeObjectURL(url);
+    url = undefined;
+  }
+
+  function take() {
+    const request = pending;
+    pending = undefined;
+    clearTimeout(request.timer);
+    return request;
+  }
+
+  function terminate(error, owner) {
+    worker?.terminate();
+    worker = undefined;
+    revoke();
+    if (pending) take().reject(error);
+    for (const session of sessions.values()) {
+      session.pause?.();
+      session.active = false;
+      session.reopen = session.opened && session.file !== owner && !session.fault;
+    }
+  }
+
+  function startupFailure(message, line) {
+    const file = [...registry.values()].find(f => !failed.has(f.id) && line >= f.first && line <= f.last);
+    const error = finding(message, file?.id);
+    if (file) failed.set(file.id, error);
+    else for (const id of registry.keys()) failed.set(id, error);
+    terminate(error);
+    report(error);
+  }
+
+  function failure(session, message, timeout = false) {
+    const file = session.file;
+    const error = finding(message, file.id);
+    if (timeout) {
+      const count = (overruns.get(file.id) ?? 0) + 1;
+      overruns.set(file.id, count);
+      if (count >= caps.MAX_OVERRUNS) failed.set(file.id, error);
+    }
+    session.fault = error;
+    terminate(error, file);
+    report(error);
+    return error;
+  }
+
+  function timeout() {
+    if (!pending) return;
+    if (pending.session) failure(pending.session, 'Worker request exceeded its time budget.', true);
+    else startupFailure('Worker startup exceeded its time budget.');
+  }
+
+  // Only one request is posted at a time. A queued request has no running timer.
+  function wait(session, expected, send) {
+    const n = ++sequence;
+    const budget = session ? caps.WORKER_REQUEST_MS : caps.WORKER_START_MS;
+    return new Promise((resolve, reject) => {
+      const deadline = performance.now() + budget;
+      pending = { session, expected, n, resolve, reject, deadline, timer: setTimeout(timeout, budget) };
+      try {
+        send(n);
+      } catch {
+        if (session) failure(session, 'Could not send the Worker request.');
+        else {
+          disabled = finding('The author-code Worker could not start.');
+          terminate(disabled);
+          report(disabled);
+        }
+      }
+    });
+  }
+
+  function ready(data, included) {
+    if (!shape(data, ['t', 'files']) || !Array.isArray(data.files) || data.files.length !== included.length) {
+      return startupFailure('Invalid Worker registration reply.');
+    }
+    for (let i = 0; i < included.length; i++) {
+      const row = data.files[i];
+      if (!shape(row, ['id', 'surface']) || row.id !== included[i].id ||
+          ![null, 'tracer', 'model', 'view'].includes(row.surface)) {
+        return startupFailure('Invalid Worker registration.');
+      }
+    }
+    revoke();
+    for (const [i, file] of included.entries()) {
+      if (data.files[i].surface === null || data.files[i].surface !== file.surface) {
+        failed.set(file.id, report(finding('Missing, duplicate or incorrect registration.', file.id)));
+      }
+    }
+    take().resolve();
+  }
+
+  function receive(data, included) {
+    if (!pending || !plain(data)) return;
+    const { session, n, expected, deadline } = pending;
+    if (performance.now() > deadline) return timeout();
+    if (!session) {
+      if (data.t === msg.ready) ready(data, included);
+      else if (data.t === msg.error && data.s === undefined && data.n === undefined && validError(data)) {
+        startupFailure(data.message, data.line);
+      }
+      return;
+    }
+    if (data.s !== session.id) return;
+    // Closing a session cannot cancel code already running. Drain its reply
+    // without committing it or charging the file for a spurious timeout.
+    if (!sessions.has(data.s)) {
+      if (data.n === n && (data.t === expected || data.t === msg.error)) {
+        take().reject(finding('Closed Worker session.', session.file.id));
+      }
+      return;
+    }
+    if (data.t === msg.select) {
+      if (expected === msg.tree && shape(data, ['t', 's', 'id']) && isId(data.id) && session.entities.has(data.id)) {
+        pending.selection = data.id;
+      }
+      return;
+    }
+    if (data.n !== n) return;
+    if (data.t === msg.error) {
+      const valid = data.file === session.file.id && validError(data);
+      return failure(session, valid ? data.message : 'Invalid Worker error.');
+    }
+    if (data.t !== expected) return;
+    let value;
+    try {
+      value = checkReply(session, data);
+    } catch (error) {
+      return failure(session, error.message);
+    }
+    const request = take();
+    request.resolve({ value, selection: request.selection });
+  }
+
+  async function start() {
+    if (worker) return;
+    if (!policy || policy !== vxPolicy || !globalThis.trustedTypes ||
+        typeof Worker !== 'function' || typeof Blob !== 'function') {
+      disabled = report(finding('Author code requires Worker, Blob and Trusted Types support.'));
+      throw disabled;
+    }
+    const runtime = document.getElementById('vx-worker')?.textContent;
+    if (!runtime) {
+      disabled = report(finding('Missing Worker runtime.'));
+      throw disabled;
+    }
+    const parts = [runtime];
+    const included = [];
+    const lines = text => text.match(/\r\n?|\n|\u2028|\u2029/g)?.length ?? 0;
+    let line = lines(runtime) + 1;
+    for (const file of registry.values()) {
+      if (failed.has(file.id)) continue;
+      const part = '\n__vx.define(' + JSON.stringify(file.id) + ', function (vx) {\n"use strict";\n' + file.code + '\n});\n';
+      file.first = line + 1;
+      line += lines(part);
+      file.last = line - 1;
+      included.push(file);
+      parts.push(part);
+    }
+    let trustedURL;
+    try {
+      url = URL.createObjectURL(new Blob(parts, { type: 'text/javascript' }));
+      issued.add(url);
+      trustedURL = policy.createScriptURL(url);
+    } catch {
+      revoke();
+      disabled = report(finding('Could not create the author-code Worker URL.'));
+      throw disabled;
+    }
+    await wait(null, msg.ready, () => {
+      const current = new Worker(trustedURL);
+      worker = current;
+      current.onmessage = event => {
+        if (worker === current) receive(event.data, included);
+      };
+      current.onerror = event => {
+        event.preventDefault();
+        if (worker !== current) return;
+        if (pending?.expected === msg.ready) startupFailure('Worker failed to load.', event.lineno);
+        else if (pending) failure(pending.session, 'Worker execution failed.');
+        else {
+          const error = finding('Worker stopped unexpectedly.');
+          terminate(error);
+          report(error);
+        }
+      };
+      current.onmessageerror = () => {
+        if (worker !== current || !pending) return;
+        if (pending.session) failure(pending.session, 'Unreadable Worker reply.');
+        else startupFailure('Unreadable Worker registration.');
+      };
+    });
+  }
+
+  function requireSession(session) {
+    if (disposed || !sessions.has(session.id)) throw finding('Closed Worker session.', session.file.id);
+    if (disabled) throw disabled;
+    if (failed.has(session.file.id)) throw failed.get(session.file.id);
+  }
+
+  async function request(session, type, payload, expected) {
+    requireSession(session);
+    const { value, selection } = await wait(session, expected, n => {
+      worker.postMessage({ t: type, s: session.id, n, ...payload });
+    });
+    requireSession(session);
+    session.value = value;
+    session.opened = session.active = true;
+    session.fault = null;
+    if (selection) session.select?.(selection);
+    session.notify?.(value);
+    return value;
+  }
+
+  function initialize(session) {
+    const file = session.file.id;
+    switch (session.file.surface) {
+      case 'tracer': return request(session, msg.trace, { file, inputs: session.inputs }, msg.frames);
+      case 'model': return request(session, msg.init, { file, params: session.params, view: session.view }, msg.frame);
+      case 'view': return request(session, msg.render, { file, env: session.env }, msg.tree);
+    }
+  }
+
+  function enqueue(session, action, shouldRun = () => true) {
+    queued++;
+    const result = tail.then(async () => {
+      requireSession(session);
+      if (!shouldRun()) return session.value;
+      await start();
+      requireSession(session);
+      for (const other of sessions.values()) {
+        if (!other.reopen || failed.has(other.file.id)) continue;
+        other.reopen = false;
+        if (other === session && !action) continue;
+        try {
+          await initialize(other);
+        } catch (error) {
+          if (!worker || sessions.has(other.id)) throw error;
+        }
+      }
+      requireSession(session);
+      if (!shouldRun()) return session.value;
+      if (!session.active || !action) await initialize(session);
+      return action ? action() : session.value;
+    }).finally(() => { queued--; });
+    tail = result.catch(() => {});
+    return result;
+  }
+
+  function open(id, surface, options) {
+    const file = registry.get(id);
+    if (!file || file.surface !== surface) throw report(finding('Unknown file or wrong surface.', id));
+    const session = { id: 's' + ++counter, file, opened: false, ...options };
+    sessions.set(session.id, session);
+    return session;
+  }
+
+  async function begin(session) {
+    try {
+      await enqueue(session);
+      return { id: session.id, get value() { return session.value; } };
+    } catch (error) {
+      sessions.delete(session.id);
+      throw error;
+    }
+  }
+
+  /** @param {string} fileId @param {object} inputs @returns {Promise<{id:string,frames:object[],overflow:boolean}>} */
+  async function trace(fileId, inputs) {
+    const session = open(fileId, 'tracer', { inputs: snapshot(inputs, fileId) });
+    const handle = await begin(session);
+    return { id: handle.id, get frames() { return session.value.frames; }, overflow: false };
+  }
+
+  /**
+   * @param {string} fileId
+   * @param {{env:Environment & {data?:unknown,inputs?:object},entities?:Iterable<string>,
+   *   select?:(id:string)=>void,onTree?:(tree:Tree)=>void}} opts
+   * @returns {Promise<ViewSession>}
+   */
+  async function openView(fileId, { env, entities = [], select, onTree }) {
+    const session = open(fileId, 'view', {
+      env: snapshot(viewEnv(env), fileId), entities: new Set(entities), select, notify: onTree
+    });
+    const handle = await begin(session);
+    handle.render = next => enqueue(session, () => {
+      session.env = snapshot(viewEnv(next), fileId);
+      return request(session, msg.render, { file: fileId, env: session.env }, msg.tree);
+    });
+    handle.event = ({ name, type, x, y, key, data }) => {
+      if (!eventTypes.has(type) || typeof name !== 'string' ||
+          (type === 'keydown' ? typeof key !== 'string' : !Number.isFinite(x) || !Number.isFinite(y))) {
+        return Promise.reject(report(finding('Invalid custom view event.', fileId)));
+      }
+      const event = type === 'keydown' ? { name, type, key } : { name, type, x, y };
+      if (data !== undefined) event.data = data;
+      return enqueue(session, () => request(session, msg.event, { event }, msg.tree));
+    };
+    return handle;
+  }
+
+  /**
+   * view dimensions and pointer coordinates are in world units, or CSS
+   * pixels without a world. Paused updates redraw with zero simulation steps.
+   * @param {string} fileId
+   * @param {{view:Environment,params?:object,readouts?:string[],dt?:number,
+   *   onFrame?:(frame:Frame)=>void,onSlow?:()=>void}} opts
+   * @returns {Promise<ModelSession>}
+   */
+  async function openModel(fileId, { view, params = {}, readouts = [], dt = caps.DEFAULT_DT, onFrame, onSlow }) {
+    if (!Number.isFinite(dt) || dt < caps.MIN_DT || dt > caps.MAX_DT) throw report(finding('Invalid model dt.', fileId));
+    const session = open(fileId, 'model', {
+      params: snapshot(params, fileId), view: environment(view), readouts: new Set(readouts), notify: onFrame
+    });
+    const handle = await begin(session);
+    let current = true;
+    let animation = null;
+    let last;
+    let acc = 0;
+    let speed = 1;
+    let ticking = false;
+    let generation = 0;
+    const tick = steps => request(session, msg.tick, { steps, dt }, msg.frame);
+
+    function update(type, payload) {
+      return enqueue(session, () => {
+        if (type === msg.params) session.params = payload.params;
+        if (type === msg.env) session.view = payload.view;
+        worker.postMessage({ t: type, s: session.id, ...payload });
+        return animation === null ? tick(0) : session.value;
+      });
+    }
+
+    function pause() {
+      generation++;
+      if (animation !== null) cancelAnimationFrame(animation);
+      animation = null;
+      acc = 0;
+    }
+
+    function animate(now) {
+      if (!current || document.hidden || session.fault) return pause();
+      animation = requestAnimationFrame(animate);
+      acc += Math.max(0, Math.min(now - last, caps.MAX_FRAME_DELTA_MS)) * speed / 1000;
+      last = now;
+      let steps = 0;
+      while (acc >= dt && steps < caps.MAX_TICK_STEPS) {
+        acc -= dt;
+        steps++;
+      }
+      if (acc >= dt) {
+        acc = 0;
+        onSlow?.();
+      }
+      if (!steps) return;
+      if (ticking) {
+        acc = Math.min(acc + steps * dt, caps.MAX_TICK_STEPS * dt);
+        return;
+      }
+      ticking = true;
+      const run = generation;
+      enqueue(session, () => tick(steps), () => run === generation)
+        .catch(pause).finally(() => { ticking = false; });
+    }
+
+    const visibility = () => { if (document.hidden) pause(); };
+    document.addEventListener('visibilitychange', visibility);
+    session.cleanup = () => document.removeEventListener('visibilitychange', visibility);
+    session.pause = pause;
+    handle.pause = pause;
+    handle.play = (rate = 1) => {
+      if (!current || document.hidden || !sessions.has(session.id) || session.fault) return;
+      speed = rate;
+      if (animation !== null) return;
+      last = performance.now();
+      animation = requestAnimationFrame(animate);
+    };
+    Object.defineProperty(handle, 'playing', { get: () => animation !== null });
+    handle.setCurrent = value => {
+      current = value;
+      if (!current) pause();
+    };
+    handle.tick = (steps = 1) => {
+      if (!Number.isInteger(steps) || steps < 0 || steps > caps.MAX_TICK_STEPS) {
+        return Promise.reject(report(finding('Invalid model step count.', fileId)));
+      }
+      return enqueue(session, () => tick(steps));
+    };
+    handle.step = () => handle.tick(1);
+    handle.params = async value => update(msg.params, { params: snapshot(value, fileId) });
+    handle.env = value => update(msg.env, { view: environment(value) });
+    handle.pointer = ({ type, x, y }) => {
+      if (!['down', 'move', 'up'].includes(type) || !Number.isFinite(x) || !Number.isFinite(y)) {
+        return Promise.reject(report(finding('Invalid pointer event.', fileId)));
+      }
+      return update(msg.pointer, { type, x, y });
+    };
+    handle.restart = () => {
+      pause();
+      return enqueue(session);
+    };
+    return handle;
+  }
+
+  /** @param {{id:string}} handle */
+  function close(handle) {
+    const session = sessions.get(handle.id);
+    if (!session) return;
+    session.pause?.();
+    session.cleanup?.();
+    sessions.delete(handle.id);
+    worker?.postMessage({ t: msg.close, s: handle.id });
+  }
+
+  function dispose() {
+    disposed = true;
+    terminate(finding('Worker disposed.'));
+    for (const session of sessions.values()) close(session);
+  }
+
+  function state() {
+    const counts = Object.create(null);
+    for (const [id, count] of overruns) counts[id] = count;
+    return {
+      running: Boolean(worker), pending: queued, disposed, failed: Array.from(failed.keys()),
+      overruns: counts, sessions: Array.from(sessions.keys())
+    };
+  }
+
+  return { trace, openModel, openView, close, dispose, state };
+}
+
+return { createSandboxPolicy, createSandbox };
+})();
+
+// engine/src/core/store.js
+const __vx_65 = (function () {
+/**
+ * Actions supply shallow patches. Each flush observes one snapshot, even if
+ * a listener dispatches another action during notification.
+ * @template {object} T
+ * @param {T} state
+ */
+function createStore(state) {
+  const listeners = new Set();
+  let queued = false;
+
+  function flush() {
+    queued = false;
+    const snapshot = state;
+    for (const listener of [...listeners]) {
+      if (!listeners.has(listener)) continue;
+      try {
+        const value = listener.selector(snapshot);
+        const previous = listener.value;
+        if (Object.is(value, previous)) continue;
+        listener.value = value;
+        listener.fn(value, previous);
+      } catch (error) {
+        globalThis.reportError?.(error);
+      }
+    }
+  }
+
+  /** @param {Partial<T> | ((state: T) => Partial<T>)} patch */
+  function set(patch) {
+    const changes = typeof patch === 'function' ? patch(state) : patch;
+    state = { ...state, ...changes };
+    if (queued) return;
+    queued = true;
+    queueMicrotask(flush);
+  }
+
+  /**
+   * @template V
+   * @param {(state: T) => V} selector
+   * @param {(value: V, previous: V) => void} fn
+   */
+  function subscribe(selector, fn) {
+    const listener = { selector, fn, value: selector(state) };
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  }
+
+  return { get: () => state, set, subscribe };
+}
+
+return { createStore };
+})();
+
+// engine/src/core/motion.js
+const __vx_66 = (function () {
+/**
+ * @param {{now?: () => number, raf?: (fn: FrameRequestCallback) => number,
+ *   caf?: (id: number) => void}} [clock]
+ */
+function createMotion({
+  now = () => performance.now(),
+  raf = fn => requestAnimationFrame(fn),
+  caf = id => cancelAnimationFrame(id)
+} = {}) {
+  const jobs = new Set();
+  const waiters = new Set();
+  let frame = null;
+  let instant = false;
+
+  function schedule() {
+    if (jobs.size) {
+      if (frame === null) frame = raf(tick);
+      return;
+    }
+    if (frame !== null) caf(frame);
+    frame = null;
+    for (const resolve of waiters) resolve();
+    waiters.clear();
+  }
+
+  function tick() {
+    frame = null;
+    const time = now();
+    // A callback can cancel another job or enqueue one for the next frame.
+    for (const job of [...jobs]) {
+      if (!jobs.has(job)) continue;
+      const t = instant ? 1 : Math.min(1, (time - job.start) / job.ms);
+      if (t === 1) {
+        job.update?.(1);
+        if (jobs.delete(job)) job.done?.();
+      } else if (job.update) {
+        job.update(job.ease ? job.ease(t) : t);
+      }
+    }
+    schedule();
+  }
+
+  /**
+   * @param {{ms: number, ease?: (t: number) => number, update?: (t: number) => void,
+   *   done?: () => void, scope?: unknown}} options
+   */
+  function tween({ ms, ease, update, done, scope }) {
+    if (instant || ms <= 0) {
+      update?.(1);
+      done?.();
+      return;
+    }
+    jobs.add({ ms, ease, update, done, scope, start: now() });
+    schedule();
+  }
+
+  function cancel(scope) {
+    for (const job of jobs) {
+      if (job.scope === scope) jobs.delete(job);
+    }
+    schedule();
+  }
+
+  function setInstant(value) {
+    instant = value;
+    if (instant && frame !== null) {
+      caf(frame);
+      tick();
+    }
+  }
+
+  return {
+    get pending() { return jobs.size; },
+    tween,
+    after: (ms, fn, scope) => tween({ ms, done: fn, scope }),
+    cancel,
+    settled: () => jobs.size ? new Promise(resolve => waiters.add(resolve)) : Promise.resolve(),
+    setInstant
+  };
+}
+
+return { createMotion };
+})();
+
+// engine/src/core/prefs.js
+const __vx_67 = (function () {
+const { langsOf } = __vx_4;
+const { getPath } = __vx_7;
+const { record } = __vx_12;
+
+const themes = ['auto', 'light', 'dark'];
+
+/** Validate before merging so a bad higher-priority field never masks a valid one.
+ * @param {object} doc @param {object} data */
+function preferences(doc, data) {
+  const result = {};
+  if (!record(data)) return result;
+  if (langsOf(doc).includes(data.lang)) result.lang = data.lang;
+  if (themes.includes(data.theme)) result.theme = data.theme;
+  if (['instant', 'full'].includes(data.motion)) result.motion = data.motion;
+  for (const key of ['keys', 'predict']) if (typeof data[key] === 'boolean') result[key] = data[key];
+  return result;
+}
+
+/** @param {object} doc @param {object} stored @param {object} hash @param {boolean} reduced */
+function resolvePrefs(doc, stored, hash, reduced = false) {
+  return { lang: doc.meta.lang, theme: 'auto', keys: true, predict: false, motion: reduced ? 'instant' : 'full',
+    ...preferences(doc, stored), ...preferences(doc, hash) };
+}
+
+function read(key) {
+  try {
+    const value = JSON.parse(globalThis.localStorage.getItem(key));
+    if (record(value)) return value;
+  } catch { /* File origins may deny storage. */ }
+  return {};
+}
+
+function save(key, data) {
+  try { globalThis.localStorage.setItem(key, JSON.stringify(data)); }
+  catch { /* The in-memory state remains usable. */ }
+}
+
+/** @param {object} doc */
+function createPrefs(doc) {
+  const key = 'vx:doc:' + doc.rendered.docId;
+  const stored = read('vx:prefs');
+  const saved = read(key).checks;
+  const checks = Object.create(null);
+  for (const [path, indices] of Object.entries(record(saved) ? saved : {})) {
+    const block = getPath(doc, path);
+    if (block?.t !== 'steps' || !Array.isArray(indices) || !Array.isArray(block.items)) continue;
+    checks[path] = indices.filter(i => Number.isInteger(i) && i >= 0 && i < block.items.length);
+  }
+  return {
+    stored,
+    persist(field, value) {
+      if (!['lang', 'theme', 'keys', 'predict'].includes(field)) return;
+      // Retain a global language unused by this document and any read-only motion setting.
+      const data = read('vx:prefs');
+      const next = preferences(doc, data);
+      if (['ar', 'en'].includes(data.lang)) next.lang = data.lang;
+      save('vx:prefs', { ...next, [field]: value });
+    },
+    checks: {
+      get: path => checks[path] ?? [],
+      set(path, indices) {
+        checks[path] = indices;
+        save(key, { checks });
+      }
+    }
+  };
+}
+
+return { themes, preferences, resolvePrefs, createPrefs };
+})();
+
+// engine/src/shared/tour.js
+const __vx_68 = (function () {
+const { MAX_GENERATED_STOPS, MAX_LEVEL, MIN_LEVEL } = __vx_1;
+const { startCursor, resolve, landing } = __vx_14;
+const { detached, viewInfo } = __vx_16;
+const { list, own, record } = __vx_12;
+const { renderTemplates } = __vx_5;
+
+function stop(stops, view, title, text, extra = {}) {
+  if (!view?.id || !title || !text) return;
+  const result = { view: view.id, title, text, ...extra };
+  stops.push(result);
+  return result;
+}
+
+function components(doc, view, success, stops) {
+  if (!view) return;
+  const ids = new Set(view.nodes.map(v => typeof v === 'string' ? v : v?.id));
+  const ordered = new Set();
+  for (const step of success?.steps ?? []) {
+    for (const id of [step.at, step.from, step.to]) if (ids.has(id)) ordered.add(id);
+  }
+  for (const id of ids) ordered.add(id);
+  for (const id of ordered) {
+    const entity = own(doc.entities, id);
+    if (entity) stop(stops, view, entity.name, entity.summary ?? entity.does, { focus: [id] });
+  }
+}
+
+function paths(view, flow, success, main, others) {
+  let lastAt;
+  for (const beat of success.beats) {
+    const first = success.steps[beat[0]];
+    const at = beat.length === 1 ? first.at : undefined;
+    const prior = at && at === lastAt ? main.pop() : null;
+    const item = stop(main, view, first.label, first.text ?? prior?.text,
+      { at: { scenario: success.scenarioId, step: first.id }, play: true });
+    const predict = beat.map(i => success.steps[i].predict).find(Boolean) ?? prior?.predict;
+    if (item && predict) item.predict = predict;
+    lastAt = item && at;
+  }
+  for (const s of list(flow.scenarios)) {
+    if (!record(s) || s.id === success.scenarioId) continue;
+    const next = resolve(flow, s.id, s.given);
+    const { k } = landing(success, next, -1);
+    const first = next.steps[next.beats[k]?.[0]];
+    if (!first) continue;
+    const desc = s.desc && renderTemplates(s.desc, next.inputs).value;
+    stop(others, view, s.title, desc || first.text, { at: { scenario: s.id, step: first.id } });
+  }
+}
+
+function trim(intro, items, main, others, recap) {
+  const size = () => intro.length + items.length + main.length + others.length + recap.length;
+  while (size() > MAX_GENERATED_STOPS && items.length > 3) items.pop();
+  while (size() > MAX_GENERATED_STOPS && others.length > 1) others.pop();
+  const room = MAX_GENERATED_STOPS - (size() - main.length);
+  const stride = Math.max(1, Math.ceil(main.length / room));
+  const path = main.filter((_, i) => (i + 1) % stride === 0 || i === main.length - 1);
+  return [...intro, ...items, ...path, ...others, ...recap];
+}
+
+/** @param {object} doc @returns {{autostart:boolean,stops:object[]}} */
+function generatedTour(doc) {
+  doc = detached(doc);
+  const views = list(doc?.views).filter(v => record(v) && !v.hidden && v.level < MAX_LEVEL - 1);
+  const first = views.reduce((best, v) => !best || v.level < best.level ? v : best, undefined);
+  const overview = views.find(v => v.level === MIN_LEVEL);
+  const meta = doc?.meta;
+  const intro = [], items = [], main = [], others = [], recap = [];
+  const summary = stop(intro, first, meta?.title, meta?.summary);
+  if (summary && meta.analogy) summary.example = { t: 'callout', tone: 'analogy',
+    text: meta.analogy.text, limits: meta.analogy.limits };
+  stop(intro, overview, overview?.title, overview?.intro);
+  const id = record(doc?.flows) ? Object.keys(doc.flows)[0] : undefined;
+  const flow = own(doc?.flows, id);
+  const bound = id && views.find(v => viewInfo(doc, v).flows.includes(id));
+  let success;
+  if (record(flow)) {
+    const scenario = list(flow.scenarios).find(s => s?.outcome === 'success');
+    const start = startCursor(flow);
+    success = resolve(flow, scenario?.id ?? start.scenarioId, scenario ? scenario.given : start.inputs);
+    if (bound) paths(bound, flow, success, main, others);
+  } else {
+    const view = views.find(v => Array.isArray(v.frames));
+    for (const [i, frame] of list(view?.frames).entries()) {
+      if (['compare', 'swap', 'found'].includes(frame?.event)) {
+        stop(main, view, view.title, frame.text, { at: { frame: i } });
+      }
+    }
+    if (main.length > 12) main.splice(11, main.length - 12);
+  }
+  components(doc, views.find(v => v.level === MIN_LEVEL + 1 && Array.isArray(v.nodes)), success, items);
+  stop(recap, first, { ar: 'وش تعلّمنا', en: 'What we covered' }, meta?.summary);
+  return { autostart: false, stops: trim(intro, items, main, others, recap) };
+}
+
+return { generatedTour };
+})();
+
+// engine/src/core/playback.js
+const __vx_69 = (function () {
+const { parseRich, pickText } = __vx_4;
+
+const speeds = [0.5, 1, 1.5, 2, 4];
+
+function length(tokens) {
+  let count = 0;
+  for (const token of tokens) {
+    if (token.text) count += [...token.text].length;
+    if (token.children) count += length(token.children);
+    if (token.items) for (const row of token.items) count += length(row);
+  }
+  return count;
+}
+
+/** Position duration in milliseconds. Steps already contain evaluated text.
+ * @param {object[]} steps @param {string} lang @param {number} [speed] @param {string} [kind] */
+function beatDuration(steps, lang, speed = 1, kind = 'flow') {
+  if (kind === 'algorithm') return 450 / speed;
+  const sync = steps.filter(step => !step.async);
+  const durations = (sync.length ? sync : steps).map(step => step.dur ?? 1);
+  const travel = kind === 'flow' ? Math.min(4, Math.max(0.5, ...durations)) : 1;
+  let count = 0;
+  for (const step of steps) {
+    for (const field of [step.label ?? step.title, step.text, kind === 'data' && step.op]) {
+      if (field) count += length(parseRich(pickText(field, lang).s));
+    }
+  }
+  return (900 * travel + Math.min(12000, Math.max(1200, 60 * count))) / speed;
+}
+
+/** One timer for the active player. Remaining time is measured at speed one,
+ * independently of decorative animation and reduced motion.
+ * @param {Function} advance */
+function createPlayback(advance) {
+  let timer, started, remaining, speed, key, pos;
+
+  function stop() {
+    clearTimeout(timer);
+    timer = undefined;
+  }
+
+  function sync(player, state) {
+    if (!state.playing || player?.key !== state.playing) return stop();
+    const now = performance.now();
+    if (timer !== undefined && key === player.key && pos === player.pos) {
+      if (speed === state.speed) return;
+      remaining = Math.max(0, remaining - (now - started) * speed);
+    } else {
+      key = player.key;
+      pos = player.pos;
+      remaining = pos < 0 || state.tour?.playInto ? 0 : player.ms(pos);
+    }
+    stop();
+    started = now;
+    speed = state.speed;
+    timer = setTimeout(() => {
+      timer = undefined;
+      advance(key);
+    }, remaining / speed);
+  }
+  return { sync, stop };
+}
+
+return { speeds, beatDuration, createPlayback };
+})();
+
+// engine/src/core/cursors.js
+const __vx_70 = (function () {
+const { landing, resolve, select, startCursor } = __vx_14;
+const { defaultsOf, overlay } = __vx_13;
+const { own } = __vx_12;
+const { viewInfo } = __vx_16;
+const { pickText } = __vx_4;
+const { beatDuration } = __vx_69;
+
+const priority = ['error', 'retry', 'wait', 'warn', 'skip', 'info', 'ok'];
+
+/** @param {object} doc @returns {object} */
+function firstView(doc) {
+  return doc.views.filter(v => !v.hidden).reduce((a, b) => !a || a.level > b.level ? b : a, null)
+    ?? doc.views[0];
+}
+
+/** @param {object} doc @param {object} view */
+function boundFlow(doc, view) {
+  if (!view || view.type === 'timeline') return;
+  // An interactive notes-only page can narrate its sole standalone flow in
+  // the shell. The notes view itself has no player or flow fields.
+  if (view.type === 'notes' && doc.meta.modes?.includes('interactive') &&
+      doc.views.every(v => v.type === 'notes')) {
+    const ids = Object.keys(doc.flows ?? {});
+    if (ids.length === 1) return ids[0];
+  }
+  return viewInfo(doc, view).flows[0] ?? (typeof view.flow === 'string' ? view.flow : view.flow?.id);
+}
+
+function base(key, kind, list = []) {
+  return { key, kind, scenarioId: null, mode: null, inputs: defaultsOf(list), list,
+    drafts: Object.create(null), fork: null, resolution: null, minPos: 0, pos: 0 };
+}
+
+function flowCursor(doc, id, fixed, key, values, pane) {
+  const flow = own(doc.flows, id);
+  if (!flow) return;
+  const start = startCursor(flow, { scenario: fixed });
+  const inputs = overlay(start.inputs, values);
+  const scenarioId = start.mode === 'auto' ? select(flow, inputs).scenarioId : start.scenarioId;
+  const cursor = { ...base(key, 'flow', flow.inputs), flow, flowId: id, locked: values,
+    scenarioId, mode: start.mode, inputs, minPos: -1, resolution: resolve(flow, scenarioId, inputs) };
+  if (pane) delete cursor.pos;
+  else cursor.pos = -1;
+  return cursor;
+}
+
+/** Replace a flow resolution, comparing authored beats before projecting a position.
+ * @param {object} cursor @param {object} changes @param {number} pos */
+function reflow(cursor, changes, pos) {
+  const next = { ...cursor, ...changes };
+  next.resolution = resolve(next.flow, next.scenarioId, next.inputs);
+  const result = landing(cursor.resolution, next.resolution, pos);
+  const changed = result.k !== cursor.resolution.beats.length || result.k !== next.resolution.beats.length;
+  next.fork = changed ? { pos: result.k, prev: cursor.scenarioId } : null;
+  if (cursor.pos !== undefined) next.pos = result.pos;
+  return { cursor: next, ...result, changed };
+}
+
+/** @param {object} cursor @param {object} inputs */
+function recompute(cursor, inputs) {
+  const { tracer, view } = cursor;
+  const frames = view.frames ?? tracer?.run(inputs);
+  const items = Array.isArray(frames) ? frames : [];
+  return { ...cursor, inputs, items, beats: items.map((_, i) => [i]), pos: 0, drafts: Object.create(null) };
+}
+
+function standalone(view, tracers) {
+  const tracer = own(tracers, view.algo);
+  const controls = tracer?.inputsFor?.(view.values) ?? tracer?.inputs ?? [];
+  const list = new Map(controls.map(input => [input.id, input]));
+  for (const input of view.inputs ?? view.params ?? []) list.set(input.id, { ...list.get(input.id), ...input });
+  const cursor = { ...base(view.id, view.type, [...list.values()]), view, tracer };
+  if (view.type === 'algorithm') {
+    const defaults = overlay(tracer?.defaults, cursor.inputs);
+    return recompute(cursor, overlay(defaults, view.values));
+  }
+  if (view.type === 'timeline' && view.events) {
+    cursor.items = view.events;
+    cursor.beats = view.events.map((_, i) => [i]);
+  } else if (view.type === 'timeline') {
+    cursor.items = view.spans ?? view.events;
+    const groups = new Map();
+    cursor.items.forEach((item, i) => {
+      const time = item.start ?? item.at;
+      if (!groups.has(time)) groups.set(time, []);
+      groups.get(time).push(i);
+    });
+    cursor.beats = [...groups.keys()].sort((a, b) => a < b ? -1 : a > b ? 1 : 0).map(t => groups.get(t));
+  } else if (view.stages) {
+    cursor.items = view.stages;
+    cursor.beats = view.stages.map((_, i) => [i]);
+  }
+  return cursor;
+}
+
+/** Lazily allocate the active cursor and any private pane cursors.
+ * @param {object} state @param {object} view */
+function activate(state, view) {
+  const { doc, split } = state;
+  const cursors = new Map(state.cursors);
+  const paneKeys = [];
+  let key = view.id;
+  if (split || view.type === 'compare' || view.type === 'changes') {
+    function add(name, target, scenario, values) {
+      const paneKey = key + '#' + name;
+      const id = boundFlow(doc, target);
+      if (!id) return;
+      if (!cursors.has(paneKey)) {
+        cursors.set(paneKey, flowCursor(doc, id, scenario ?? target.scenario, paneKey, values, true));
+      }
+      paneKeys.push(paneKey);
+    }
+    if (split) split.scenarios.forEach((id, i) => add(i, view, id));
+    else if (view.panes) view.panes.forEach((p, i) =>
+      add(i, doc.views.find(v => v.id === p.view), p.scenario, p.values));
+    else for (const side of ['before', 'after']) add(side, view[side]);
+    if (!cursors.has(key)) cursors.set(key, { ...base(key, 'compare'), minPos: -1, pos: -1 });
+  } else {
+    const id = boundFlow(doc, view);
+    if (id) {
+      key = view.scenario ? id + '@' + view.id : id;
+      if (!cursors.has(key)) cursors.set(key, flowCursor(doc, id, view.scenario, key));
+    } else if (['algorithm', 'simulation', 'timeline', 'chart', 'custom'].includes(view.type) || view.stages) {
+      if (!cursors.has(key)) cursors.set(key, standalone(view, state.tracers));
+    } else key = null;
+  }
+  return { ...state, viewId: view.id, cursorKey: key, cursors, paneKeys };
+}
+
+/** @param {object} state @param {string} [key] */
+function cursorAt(state, key = state.cursorKey) {
+  const cursor = state.cursors.get(key);
+  if (!cursor || cursor.pos !== undefined) return cursor;
+  const g = state.cursors.get(key.split('#')[0])?.pos ?? -1;
+  return { ...cursor, pos: Math.min(g, cursor.resolution.beats.length - 1) };
+}
+
+/** @param {object} state @returns {object[]} */
+function inputCursors(state) {
+  return state.paneKeys.length ? state.paneKeys.map(key => cursorAt(state, key)) : [cursorAt(state)].filter(Boolean);
+}
+
+/** @param {object} cursor @param {number} [pos] */
+function beatItems(cursor, pos = cursor.pos) {
+  const source = cursor.resolution ?? cursor;
+  return (source.beats?.[pos] ?? []).map(i => (source.steps ?? cursor.items)[i]);
+}
+
+/** @param {object[]} items */
+function severity(items) {
+  return priority.find(value => items.some(item => item.outcome === value)) ?? 'ok';
+}
+
+/** @param {object} state @param {Function} [seek] */
+function playerFor(state, seek) {
+  const cursor = cursorAt(state);
+  if (!cursor) return null;
+  const panes = inputCursors(state);
+  const beats = panes.reduce((longest, c) => {
+    const list = c.resolution?.beats ?? c.beats ?? [];
+    return list.length > longest.length ? list : longest;
+  }, []);
+  if (!beats.length) return null;
+  const { key, minPos, pos } = cursor;
+  return {
+    kind: 'beats', key, minPos, pos, beats, count: beats.length, fork: cursor.fork?.pos ?? null,
+    get diverge() {
+      if (panes.length !== 2 || panes[0].flowId !== panes[1].flowId) return null;
+      const { k } = landing(panes[0].resolution, panes[1].resolution, pos);
+      return k < beats.length ? k : null;
+    },
+    get marks() {
+      return beats.map((_, b) => {
+        const items = panes.flatMap(p => beatItems(p, b));
+        return { outcome: severity(items), label: items.map(item =>
+          pickText(item.label ?? item.title ?? item.event ?? '', state.lang).s).join(' · ') };
+      });
+    },
+    ms(b) {
+      return Math.max(...panes.map(p => beatDuration(beatItems(p, b), state.lang, 1, p.kind)));
+    },
+    seek
+  };
+}
+
+/** Live, read-only view of the cursor. @param {object} store @param {string} key */
+function cursorHandle(store, key) {
+  const read = () => cursorAt(store.get(), key);
+  return {
+    key, get scenarioId() { return read().scenarioId; }, get mode() { return read().mode; },
+    get resolution() { return read().resolution; }, get pos() { return read().pos; },
+    get inputs() { return read().inputs; }, get drafts() { return read().drafts; },
+    get fork() { return read().fork; },
+    subscribe(fn) { return store.subscribe(state => cursorAt(state, key), fn); }
+  };
+}
+
+return { firstView, boundFlow, reflow, recompute, activate, cursorAt, inputCursors, beatItems, severity, playerFor, cursorHandle };
+})();
+
+// engine/src/core/hash.js
+const __vx_71 = (function () {
+const { parseSel, formatSel } = __vx_2;
+const { coerceInput, defaultsOf, overlay } = __vx_13;
+const { parseExpr, evalExpr } = __vx_5;
+const { viewInfo } = __vx_16;
+const { own, record } = __vx_12;
+const { generatedTour } = __vx_68;
+const { preferences } = __vx_67;
+const { activate, cursorAt, firstView, inputCursors, playerFor } = __vx_70;
+
+const maxInputs = 2000;
+
+/** @param {object} doc @param {object} view @param {string|object} ref */
+function selectionFor(doc, view, ref) {
+  const sel = parseSel(typeof ref === 'string' ? ref : formatSel(ref));
+  if (!sel) return null;
+  if (sel.type === 'entity') return own(doc.entities, sel.id) ? sel : null;
+  if (viewInfo(doc, view).elements.some(e => e.type === sel.type && e.id === sel.id)) {
+    return { ...sel, viewId: view.id };
+  }
+  return null;
+}
+
+/** Check all supplied values together, including cross-field predicates.
+ * @param {object[]} list @param {object} raw @param {object} base */
+function checkedValues(list, raw, base) {
+  const values = Object.create(null);
+  for (const input of list) {
+    if (!Object.hasOwn(raw, input.id)) continue;
+    const result = coerceInput(input, raw[input.id]);
+    if (result.ok) values[input.id] = result.value;
+  }
+  let dropped;
+  do {
+    dropped = false;
+    const scope = overlay(base, values);
+    for (const input of list) {
+      if (!input.validate || !Object.hasOwn(values, input.id)) continue;
+      const rule = parseExpr(input.validate);
+      if (rule.error || !evalExpr(rule.ast, scope).value) {
+        delete values[input.id];
+        dropped = true;
+      }
+    }
+  } while (dropped);
+  return values;
+}
+
+function parse(hash) {
+  const fields = new Map();
+  for (const pair of hash.replace(/^#/, '').split('&')) {
+    const at = pair.indexOf('=');
+    if (at < 0) continue;
+    const key = pair.slice(0, at);
+    if (fields.has(key)) continue;
+    fields.set(key, undefined);
+    try { fields.set(key, decodeURIComponent(pair.slice(at + 1))); }
+    catch { /* A bad escape invalidates only its own field. */ }
+  }
+  return fields;
+}
+
+/** Validate against the target view, before dispatching a single transition.
+ * @param {string} hash @param {object} doc @param {object} [state] */
+function decodeHash(hash, doc, state = {}) {
+  const fields = parse(hash);
+  const out = preferences(doc, { lang: fields.get('lang'), theme: fields.get('theme'), motion: fields.get('motion') });
+  const views = new Map(doc.views.map(view => [view.id, view]));
+  const match = views.get(fields.get('v'));
+  if (match) out.v = match.id;
+  const view = match ?? views.get(state.viewId) ?? firstView(doc);
+  const target = ['in', 'sc', 'pk', 'i'].some(key => fields.has(key)) &&
+    activate({ doc, tracers: state.tracers, cursors: new Map() }, view);
+  const cursor = target && cursorAt(target);
+  const input = fields.get('in');
+  if (input && input.length <= maxInputs) {
+    try {
+      const raw = JSON.parse(input);
+      if (record(raw)) {
+        out.in = Object.create(null);
+        for (const pane of inputCursors(target)) {
+          const list = pane.list.filter(i => !Object.hasOwn(pane.locked ?? {}, i.id));
+          const values = checkedValues(list, raw, defaultsOf(list));
+          for (const [id, value] of Object.entries(values)) out.in[id] = value;
+        }
+      }
+    } catch { /* Invalid JSON. */ }
+  }
+  if (cursor?.flow && cursor.mode !== 'fixed') {
+    const scenario = new Map(cursor.flow.scenarios.map(s => [s.id, s])).get(fields.get('sc'));
+    if (scenario) out.sc = scenario.id;
+    if (fields.get('pk') === 'm') out.pk = 'm';
+  }
+  const i = fields.get('i');
+  if (/^(?:-1|\d+)$/.test(i) && target && playerFor(target)) out.i = Math.min(Number(i), Number.MAX_SAFE_INTEGER);
+  const sel = selectionFor(doc, view, fields.get('sel'));
+  if (sel) out.sel = sel;
+  const g = fields.get('g');
+  if (/^\d+$/.test(g) && Number(g) > 0) {
+    const count = (doc.tour ?? generatedTour(doc))?.stops.length;
+    if (count) out.g = Math.min(count, Number(g));
+  }
+  return out;
+}
+
+/** @param {object} state */
+function encodeHash(state) {
+  if (state.split) {
+    const view = state.doc.views.find(v => v.id === state.viewId);
+    // A transient split cannot displace the underlying view's linkable cursor.
+    state = activate({ ...state, split: null }, view);
+  }
+  const pairs = [];
+  const put = (key, value) => pairs.push(key + '=' + encodeURIComponent(value));
+  put('v', state.viewId);
+  const cursor = cursorAt(state);
+  if (cursor?.flow && cursor.mode !== 'fixed' && cursor.flow.scenarios.length > 1) put('sc', cursor.scenarioId);
+  if (cursor?.mode === 'manual') put('pk', 'm');
+  const player = playerFor(state);
+  if (player) put('i', player.pos);
+  const values = Object.create(null);
+  for (const pane of inputCursors(state)) {
+    for (const input of pane.list) {
+      if (!Object.hasOwn(pane.locked ?? {}, input.id) &&
+          JSON.stringify(pane.inputs[input.id]) !== JSON.stringify(input.value)) values[input.id] = pane.inputs[input.id];
+    }
+  }
+  const json = JSON.stringify(values);
+  if (json.length > 2 && json.length <= maxInputs) put('in', json);
+  if (state.selection) put('sel', formatSel(state.selection));
+  if (state.tour) put('g', state.tour.stop);
+  if (state.lang !== state.doc.meta.lang) put('lang', state.lang);
+  if (state.theme !== 'auto') put('theme', state.theme);
+  return '#' + pairs.join('&');
+}
+
+/** @param {object} store @param {Function} apply */
+function createHistory(store, apply) {
+  let timer;
+  function write(method, hash) {
+    try { history[method](null, '', hash); }
+    catch { /* Some file origins refuse history edits. */ }
+  }
+  globalThis.addEventListener('hashchange', () => {
+    clearTimeout(timer);
+    const state = store.get();
+    apply(decodeHash(location.hash, state.doc, state));
+  });
+  return (state, old, name) => {
+    if (name === 'applyHash' || name === 'visit' || name === 'restore') return;
+    if (state.viewId !== old.viewId) {
+      clearTimeout(timer);
+      write('replaceState', encodeHash(old));
+      write('pushState', encodeHash(state));
+      return;
+    }
+    if (state.playing && (name === 'advance' || name === 'play')) return;
+    if (state.playing === old.playing && state.selection === old.selection && state.tour === old.tour &&
+        state.lang === old.lang && state.theme === old.theme && state.cursors === old.cursors) return;
+    clearTimeout(timer);
+    const hash = encodeHash(state);
+    timer = setTimeout(() => write('replaceState', hash), 400);
+  };
+}
+
+return { selectionFor, checkedValues, decodeHash, encodeHash, createHistory };
+})();
+
+// engine/src/core/actions.js
+const __vx_72 = (function () {
+const { beatOfStep, expandScenario, pickScenario: pick, select: choose, startCursor } = __vx_14;
+const { defaultsOf, overlay } = __vx_13;
+const { generatedTour } = __vx_68;
+const { langsOf } = __vx_4;
+const { activate, beatItems, boundFlow, cursorAt, firstView, inputCursors, playerFor, recompute, reflow } = __vx_70;
+const { checkedValues, selectionFor } = __vx_71;
+const { speeds } = __vx_69;
+const { resolvePrefs, themes } = __vx_67;
+
+function put(state, cursor) {
+  return { ...state, cursors: new Map(state.cursors).set(cursor.key, cursor) };
+}
+
+function interrupt(state) {
+  return state.playing ? { ...state, playing: null, paused: true } : state;
+}
+
+function current(state) {
+  return state.doc.views.find(v => v.id === state.viewId);
+}
+
+/** @param {object} state */
+function closeSplit(state) {
+  if (!state.split) return state;
+  const cursors = new Map(state.cursors);
+  for (const key of state.paneKeys) cursors.delete(key);
+  cursors.delete(state.cursorKey);
+  return activate({ ...interrupt(state), split: null, cursors }, current(state));
+}
+
+/** @param {object} state @param {string} id */
+function go(state, id) {
+  const view = state.doc.views.find(v => v.id === id);
+  if (!view) return state;
+  const next = activate(interrupt(closeSplit(state)), view);
+  return { ...next, lastView: view.hidden ? state.lastView : overlay(state.lastView, { [view.level]: id }),
+    moved: next.cursorKey === state.cursorKey && state.moved,
+    selection: id === state.viewId || state.selection?.type === 'entity' ? state.selection : null,
+    overlay: null, filter: null, focusCleared: false, focusStep: null, pending: false, feedback: null };
+}
+
+/** @param {object} state @param {number} n */
+function level(state, n) {
+  const views = state.doc.views.filter(v => v.level === n && !v.hidden);
+  return go(state, (views.find(v => v.id === state.lastView[n]) ?? views[0])?.id);
+}
+
+/** @param {object} state @param {string} lang */
+function setLang(state, lang) {
+  return langsOf(state.doc).includes(lang) ? { ...interrupt(state), lang } : state;
+}
+
+/** @param {object} state @param {string} theme */
+function setTheme(state, theme) {
+  return themes.includes(theme) ? { ...interrupt(state), theme } : state;
+}
+
+function replaceFlow(state, cursor, changes) {
+  const result = reflow(cursor, changes, cursor.pos);
+  if (state.paneKeys.includes(cursor.key)) delete result.cursor.pos;
+  let next = put(interrupt(state), result.cursor);
+  if (result.changed && state.paneKeys.includes(cursor.key)) {
+    const global = cursorAt(next);
+    next = put(next, { ...global, pos: Math.min(global.pos, result.pos) });
+  }
+  return { ...next, moved: result.moved, paused: next.paused && !result.moved, focusCleared: false,
+    focusStep: null, pending: false, feedback: null };
+}
+
+/** @param {object} state @param {{key?:string,scenario:string}} payload */
+function pickScenario(state, { key, scenario }) {
+  const cursor = cursorAt(state, key);
+  if (!cursor?.flow || cursor.mode === 'fixed' || !cursor.flow.scenarios.some(s => s.id === scenario)) return state;
+  if (cursor.scenarioId === scenario) return interrupt(state);
+  return replaceFlow(state, cursor, { ...pick(cursor.flow, cursor, scenario), drafts: Object.create(null) });
+}
+
+/** @param {object} state @param {string} [key] */
+function followInputs(state, key) {
+  const cursor = cursorAt(state, key);
+  if (cursor?.mode !== 'manual') return state;
+  const match = choose(cursor.flow, cursor.inputs);
+  return match ? replaceFlow(state, cursor, { mode: 'auto', scenarioId: match.scenarioId }) : state;
+}
+
+function editable(state, key, id) {
+  const panes = state.paneKeys.length || !key ? inputCursors(state) : [cursorAt(state, key)];
+  return panes.filter(c => c?.list.some(i => i.id === id) && !Object.hasOwn(c.locked ?? {}, id));
+}
+
+function saveDraft(state, cursor, id, raw, error) {
+  const stored = state.cursors.get(cursor.key);
+  return put(state, { ...stored, drafts: overlay(cursor.drafts, { [id]: { raw, error } }) });
+}
+
+/** A typed edit first records the draft. Only a validated value may change the resolution.
+ * @param {object} state @param {{id:string,raw:unknown,key?:string,draft?:boolean,immediate?:boolean}} payload */
+function input(state, { key, id, raw, draft, immediate }) {
+  const panes = editable(state, key, id);
+  if (!panes.length) return state;
+  const changes = panes.map(c => checkedValues(c.list, { [id]: raw }, c.inputs));
+  const error = changes.some(values => !Object.hasOwn(values, id)) ? 'input.invalid' : null;
+  let next = state;
+  for (const [i, cursor] of panes.entries()) {
+    if (error || draft || (cursor.kind === 'algorithm' && !immediate)) {
+      next = saveDraft(next, cursor, id, raw, error);
+      continue;
+    }
+    const inputs = overlay(cursor.inputs, changes[i]);
+    const drafts = overlay(cursor.drafts);
+    delete drafts[id];
+    if (cursor.flow) {
+      const scenarioId = cursor.mode === 'auto' ? choose(cursor.flow, inputs).scenarioId : cursor.scenarioId;
+      next = replaceFlow(next, cursor, { scenarioId, inputs, drafts });
+    } else if (cursor.kind === 'algorithm') {
+      next = put(interrupt(next), recompute(cursor, inputs));
+    } else {
+      const reset = cursor.list.find(item => item.id === id).apply === 'restart';
+      next = put(next, { ...cursor, inputs, drafts, generation: (cursor.generation ?? 0) + Number(reset) });
+    }
+  }
+  return next;
+}
+
+/** @param {object} state @param {string} [key] */
+function applyInputs(state, key) {
+  const cursor = cursorAt(state, key);
+  if (cursor?.kind !== 'algorithm') return state;
+  const raw = Object.create(null);
+  for (const [id, draft] of Object.entries(cursor.drafts)) raw[id] = draft.raw;
+  return setAlgorithmValues(state, { key, raw });
+}
+
+function setAlgorithmValues(state, { key, raw }) {
+  const cursor = cursorAt(state, key);
+  if (cursor?.kind !== 'algorithm') return state;
+  const values = checkedValues(cursor.list, raw, cursor.inputs);
+  if (Object.keys(values).length !== Object.keys(raw).length) return state;
+  return put(interrupt(state), recompute(cursor, overlay(cursor.inputs, values)));
+}
+
+/** @param {object} state @param {{key?:string,n:number}} payload */
+function applyPreset(state, { key, n }) {
+  const cursor = cursorAt(state, key);
+  const preset = cursor?.view?.presets?.[n];
+  if (cursor?.kind !== 'simulation' || !Number.isInteger(n) || !preset) return state;
+  return put(state, { ...cursor, inputs: overlay(defaultsOf(cursor.list), preset.values),
+    drafts: Object.create(null), generation: (cursor.generation ?? 0) + 1 });
+}
+
+function position(state, b) {
+  const player = playerFor(state);
+  if (!player || !Number.isFinite(b)) return state;
+  const pos = Math.min(player.count - 1, Math.max(player.minPos, Math.trunc(b)));
+  if (pos === player.pos) return state;
+  return put({ ...state, moved: false, paused: false, focusCleared: false, focusStep: null, pending: false,
+    feedback: null }, { ...cursorAt(state), pos });
+}
+
+/** @param {object} state @param {number} b */
+function seek(state, b) {
+  return Number.isFinite(b) && playerFor(state) ? position(interrupt(state), b) : state;
+}
+
+/** @param {object} state */
+function pause(state) {
+  return { ...state, playing: null, paused: false };
+}
+
+/** @param {object} state */
+function next(state) {
+  if (!playerFor(state) || state.pending) return state;
+  return prediction(state) ?? position(pause(state), cursorAt(state).pos + 1);
+}
+
+// Only Play and Next ask. An explicit seek always restores its exact target.
+function prediction(state) {
+  if (!state.predict || state.tour || state.paneKeys.length) return;
+  const cursor = cursorAt(state);
+  if (!cursor?.flow) return;
+  const item = beatItems(cursor, cursor.pos + 1).find(s => s.predict || s.decision?.options?.length);
+  if (!item) return;
+  const pending = { step: item.id, resume: Boolean(state.playing) };
+  return { ...interrupt(state), pending, feedback: null };
+}
+
+function answerPrediction(state, option) {
+  if (!state.pending || state.tour) return state;
+  const { step, resume } = state.pending;
+  const result = position(state, cursorAt(state).pos + 1);
+  const feedback = { step, option };
+  return { ...result, feedback, playing: resume && result.cursors.get(result.cursorKey).pos <
+    playerFor(result).count - 1 ? result.cursorKey : null };
+}
+
+/** @param {object} state */
+function prev(state) {
+  return playerFor(state) ? position(pause(state), cursorAt(state).pos - 1) : state;
+}
+
+/** @param {object} state */
+function restart(state) {
+  return playerFor(state) ? position({ ...pause(state), pending: false, feedback: null }, cursorAt(state).minPos) : state;
+}
+
+/** @param {object} state */
+function play(state) {
+  const player = playerFor(state);
+  if (!player || state.pending || player.count - 1 === player.minPos) return state;
+  const start = player.pos === player.count - 1 ? restart(state) : state;
+  return { ...start, playing: player.key, paused: false };
+}
+
+/** @param {object} state @param {string} key */
+function advance(state, key) {
+  if (!state.playing || state.playing !== key) return state;
+  const player = playerFor(state);
+  const question = prediction(state);
+  if (question) return question;
+  const advanced = position(state, player.pos + 1);
+  if (state.tour?.playInto) return { ...pause(advanced), tour: { ...state.tour, playInto: false } };
+  return player.pos + 1 >= player.count - 1 ? pause(advanced) : advanced;
+}
+
+/** @param {object} state @param {number} speed */
+function setSpeed(state, speed) {
+  return speeds.includes(speed) ? { ...state, speed } : state;
+}
+
+/** @param {object} state @param {{sel:string|object,origin?:string}} payload */
+function select(state, { sel, origin = 'reader' }) {
+  if (sel === null) return clearSelection(state);
+  const selection = selectionFor(state.doc, current(state), sel);
+  if (!selection) return state;
+  return { ...(origin === 'auto' ? state : interrupt(state)), selection, focusCleared: false,
+    inspector: { ...state.inspector, tab: 'item' } };
+}
+
+/** @param {object} state */
+function clearSelection(state) {
+  return { ...interrupt(state), selection: null, focusCleared: false };
+}
+
+/** @param {object} state @param {{flow:string,scenario:string,step?:string}} payload */
+function seekStep(state, { flow, scenario, step }) {
+  let target = state;
+  if (cursorAt(state)?.flowId !== flow || (cursorAt(state).mode === 'fixed' && cursorAt(state).scenarioId !== scenario)) {
+    const view = state.doc.views.find(v => boundFlow(state.doc, v) === flow && (!v.scenario || v.scenario === scenario));
+    if (!view) return state;
+    target = go(state, view.id);
+  }
+  const cursor = cursorAt(target);
+  if (!cursor?.flow?.scenarios.some(s => s.id === scenario)) return state;
+  const picked = pickScenario(target, { scenario });
+  if (!step) return picked;
+  const pos = beatOfStep(cursorAt(picked).resolution, expandScenario(cursor.flow, scenario), step);
+  return { ...seek(picked, pos), focusStep: step };
+}
+
+/** @param {object} state @param {{viewId:string,scenario:string}} payload */
+function compareWith(state, { viewId, scenario }) {
+  const cursor = cursorAt(state);
+  if (state.viewId !== viewId || !cursor?.flow || cursor.scenarioId === scenario ||
+      !cursor.flow.scenarios.some(s => s.id === scenario)) return state;
+  const split = { viewId, scenarios: [cursor.scenarioId, scenario] };
+  const next = activate({ ...interrupt(state), split }, current(state));
+  for (const key of next.paneKeys) {
+    const pane = next.cursors.get(key);
+    next.cursors.set(key, { ...pane, inputs: cursor.inputs,
+      resolution: reflow(pane, { inputs: cursor.inputs }, cursor.pos).cursor.resolution });
+  }
+  return put(next, { ...cursorAt(next), pos: cursor.pos });
+}
+
+/** @param {object} state */
+function focusOwner(state) {
+  if (state.tour && !state.tour.cleared && state.stops[state.tour.stop - 1]?.focus?.length) return 'tour';
+  if (state.selection) return 'selection';
+  if (!state.focusCleared && playerFor(state)?.pos >= 0) return 'step';
+  return state.filter?.length ? 'filter' : null;
+}
+
+function clearFocus(state) {
+  const next = interrupt(state);
+  switch (focusOwner(state)) {
+    case 'tour': return { ...next, tour: { ...state.tour, cleared: true } };
+    case 'selection': return clearSelection(state);
+    case 'step': return { ...next, focusCleared: true };
+    default: return { ...next, filter: null };
+  }
+}
+
+function toggleGroup(state, id) {
+  const group = new Set(state.collapsed[state.viewId]);
+  if (!group.delete(id)) group.add(id);
+  return { ...interrupt(state), collapsed: overlay(state.collapsed, { [state.viewId]: [...group].sort() }) };
+}
+
+function setViewport(state, { transform, origin }) {
+  return { ...(origin === 'auto' ? state : interrupt(state)),
+    viewport: overlay(state.viewport, { [state.viewId]: transform }) };
+}
+
+function setFocusPane(state, n) {
+  return { ...interrupt(state), focusPane: overlay(state.focusPane, { [state.viewId]: n }) };
+}
+
+function setTab(state, tab) {
+  if (!['step', 'item', 'doc'].includes(tab)) return state;
+  return { ...state, inspector: { ...state.inspector, tab } };
+}
+
+function toggleInspector(state, docked) {
+  const open = !state.inspector.open;
+  return { ...(open && !docked ? interrupt(state) : state), inspector: { ...state.inspector, open } };
+}
+
+function setOverlay(state, value) {
+  return { ...(value ? interrupt(state) : state), overlay: value };
+}
+
+function setFilter(state, filter) {
+  return { ...interrupt(state), filter };
+}
+
+function setPending(state, pending) {
+  return { ...(pending ? interrupt(state) : state), pending };
+}
+
+function configure(state, motion) {
+  return ['instant', 'full'].includes(motion) ? { ...state, motion } : state;
+}
+
+/** @param {object} state @param {number} n */
+function tourGo(state, n) {
+  const stop = state.stops[n - 1];
+  if (!stop) return state;
+  let result = go(state, stop.view);
+  const at = stop.at ?? {};
+  if (at.scenario) result = pickScenario(result, { scenario: at.scenario });
+  for (const [id, raw] of Object.entries(at.values ?? {})) result = input(result, { id, raw, immediate: true });
+  const cursor = cursorAt(result);
+  const answers = state.tour?.answers ?? Object.create(null);
+  const pending = Boolean(stop.predict && !Object.hasOwn(answers, n));
+  const playInto = Boolean(at.step && (stop.play || pending));
+  if (at.step && cursor?.flow) {
+    const pos = beatOfStep(cursor.resolution, expandScenario(cursor.flow, cursor.scenarioId), at.step);
+    result = seek(result, playInto ? pos - 1 : pos);
+  } else if (at.frame !== undefined && cursor?.items) {
+    let nth = at.frame.nth ?? 1;
+    const b = typeof at.frame === 'number' ? at.frame :
+      cursor.items.findIndex(frame => frame.event === at.frame.event && --nth === 0);
+    if (b >= 0) result = seek(result, b);
+  }
+  result = { ...result, tour: { stop: n, answers, playInto }, pending };
+  return stop.play && !result.pending ? play(result) : result;
+}
+
+function tourStart(state) {
+  return tourGo(state, 1);
+}
+
+function tourAnswer(state, { n, option }) {
+  if (state.tour?.stop !== n) return state;
+  const answers = overlay(state.tour.answers, { [n]: option });
+  const result = { ...interrupt(state), tour: { ...state.tour, answers }, pending: false };
+  return state.tour.playInto || state.stops[n - 1].play ? play(result) : result;
+}
+
+function tourExit(state) {
+  return { ...interrupt(state), tour: null, pending: false };
+}
+
+function restoreCursor(state, cursor, hash) {
+  const defaults = defaultsOf(cursor.list);
+  const values = checkedValues(cursor.list, hash.in ?? {}, defaults);
+  if (cursor.flow) {
+    const fixed = cursor.mode === 'fixed';
+    const first = startCursor(cursor.flow, fixed ? { scenario: cursor.scenarioId } : {});
+    const base = fixed || !hash.sc ? first.inputs : defaults;
+    const inputs = overlay(overlay(base, values), cursor.locked);
+    const match = choose(cursor.flow, inputs);
+    const scenarioId = fixed ? cursor.scenarioId : hash.sc ?? match?.scenarioId ?? first.scenarioId;
+    const mode = fixed ? 'fixed' :
+      hash.pk === 'm' || match?.scenarioId !== scenarioId ? 'manual' : 'auto';
+    return replaceFlow(state, cursor, { inputs, scenarioId, mode, drafts: Object.create(null) });
+  }
+  const inputs = overlay(overlay(cursor.tracer?.defaults, defaults), values);
+  return put(state, cursor.kind === 'algorithm' ? recompute(cursor, inputs) : { ...cursor, inputs });
+}
+
+/** Apply already decoded fields in link order. Motion is applied only by initialState.
+ * @param {object} state @param {object} hash */
+function applyHash(state, hash) {
+  let result = interrupt(state);
+  if (hash.lang) result = setLang(result, hash.lang);
+  if (hash.theme) result = setTheme(result, hash.theme);
+  result = go(result, hash.v ?? state.viewId);
+  if (hash.in || hash.pk || hash.sc || (state.cursorKey !== undefined && (hash.v || hash.i !== undefined))) {
+    for (const c of inputCursors(result)) result = restoreCursor(result, c, hash);
+  }
+  if (hash.i !== undefined) result = seek(result, hash.i);
+  result = hash.sel ? select(result, { sel: hash.sel, origin: 'auto' }) : { ...result, selection: null };
+  if (hash.g) result = tourGo(result, hash.g);
+  else if (result.tour) result = tourExit(result);
+  return result;
+}
+
+/** @param {object} doc @param {object} [prefs] @param {object} [hash] @param {object} [options] */
+function initialState(doc, prefs = {}, hash = {}, options = {}) {
+  const viewId = firstView(doc).id;
+  const state = {
+    doc, findings: options.findings ?? [], tracers: options.tracers,
+    ...resolvePrefs(doc, prefs, hash, options.reduced), viewId, selection: null, cursors: new Map(),
+    playing: null, speed: 1, focusPane: Object.create(null), split: null, inspector: { tab: 'doc', open: true },
+    viewport: Object.create(null), collapsed: Object.create(null), lastView: Object.create(null),
+    tour: null, stops: (doc.tour ?? generatedTour(doc)).stops, overlay: null, pending: false, paused: false,
+    feedback: null, moved: false, focusStep: null
+  };
+  return applyHash(state, hash);
+}
+
+/** Pure action table shared by the dispatcher and Node.
+ * @type {Record<string, Function>} */
+const transitions = {
+  go, level, setLang, setTheme, pickScenario, followInputs, input, applyInputs, applyPreset, setAlgorithmValues,
+  seek, next, prev, play, advance, pause, restart, setSpeed, select, clearSelection, seekStep,
+  compareWith, closeSplit, clearFocus, toggleGroup, setViewport, setFocusPane, setTab,
+  toggleInspector, setOverlay, setFilter, setPending, answerPrediction, configure, tourStart, tourGo, tourAnswer,
+  tourExit, applyHash, interrupt,
+  setPredict: (state, predict) => ({ ...state, predict }),
+  setKeys: (state, keys) => ({ ...state, keys }),
+  setStep: (state, focusStep) => ({ ...interrupt(state), focusStep }),
+  visit: go, restore: (state, snapshot) => snapshot
+};
+
+/** Only the dispatcher writes to the store. Commit the render before returning
+ * from a seek, even though ordinary store subscriptions are batched.
+ * @param {object} store @param {Function} commit */
+function createActions(store, commit) {
+  const actions = Object.create(null);
+  for (const [name, transition] of Object.entries(transitions)) {
+    actions[name] = payload => {
+      const old = store.get();
+      const result = transition(old, payload);
+      if (result === old) return false;
+      store.set(result);
+      commit(store.get(), old, name);
+      return true;
+    };
+  }
+  return actions;
+}
+
+return { closeSplit, go, level, setLang, setTheme, pickScenario, followInputs, input, applyInputs, applyPreset, seek, pause, next, prev, restart, play, advance, setSpeed, select, clearSelection, seekStep, compareWith, focusOwner, tourGo, applyHash, initialState, transitions, createActions };
+})();
+
+// engine/src/version.js
+const __vx_73 = (function () {
+const VERSION = '0.1.0';
+
+return { VERSION };
+})();
+
+// engine/src/shared/index.js
+const __vx_74 = (function () {
+const { detached, expandedPaths, viewInfo } = __vx_16;
+const { list, own, record } = __vx_12;
+const { MAX_VIEWS, MAX_FLOWS } = __vx_1;
+
+function entries(value) {
+  return record(value) ? Object.entries(value) : [];
+}
+
+function sides(view) {
+  return [view, view?.before, view?.after].filter(record);
+}
+
+/** One entry per entity. Step locations refer to expanded paths, including
+ * steps currently hidden by a condition.
+ * @param {object} doc @returns {Map<string,{views:string[],steps:object[],failures:object[],files:string[]}>}
+ */
+function usageIndex(doc) {
+  doc = detached(doc);
+  const result = new Map();
+  const files = new Map();
+  for (const [id, entity] of entries(doc?.entities)) {
+    result.set(id, { views: [], steps: [], failures: [], files: [] });
+    for (const file of list(entity?.files)) {
+      if (!files.has(file)) files.set(file, new Set());
+      files.get(file).add(id);
+    }
+  }
+  for (const view of list(doc?.views).slice(0, MAX_VIEWS)) {
+    if (!record(view)) continue;
+    const contained = new Set();
+    for (const target of viewInfo(doc, view).elements) if (target.entity) contained.add(target.entity);
+    for (const side of sides(view)) {
+      for (const item of [...list(side.nodes), ...list(side.participants)]) {
+        contained.add(typeof item === 'string' ? item : item?.id);
+      }
+    }
+    for (const id of contained) result.get(id)?.views.push(view.id);
+    const diff = own(doc.rendered?.diffs, view.id);
+    for (const file of list(diff?.files ?? view.files)) {
+      if (typeof file?.path !== 'string') continue;
+      const ids = new Set([...(files.get(file.path) ?? []), ...(files.get(file.oldPath) ?? [])]);
+      for (const id of ids) result.get(id).files.push(file.path);
+    }
+  }
+  for (const [flowId, flow] of entries(doc?.flows).slice(0, MAX_FLOWS)) {
+    const paths = expandedPaths(flow);
+    for (const scenario of list(flow?.scenarios)) {
+      const scenarioId = scenario?.id;
+      const failed = new Set();
+      for (const step of paths.get(scenarioId)?.steps ?? []) {
+        for (const id of new Set([step.at, step.from, step.to])) {
+          const item = result.get(id);
+          if (!item) continue;
+          item.steps.push({ flowId, scenarioId, stepId: step.id });
+          if (step.outcome === 'error' && !failed.has(id)) {
+            failed.add(id);
+            item.failures.push({ flowId, scenarioId });
+          }
+        }
+      }
+    }
+  }
+  return result;
+}
+
+function closure(doc, start, reverse) {
+  const edges = new Map();
+  function connect(from, to) {
+    if (typeof from !== 'string' || typeof to !== 'string') return;
+    if (reverse) [from, to] = [to, from];
+    if (!edges.has(from)) edges.set(from, new Set());
+    edges.get(from).add(to);
+  }
+  for (const [id, entry] of entries(own(doc, 'entities'))) {
+    for (const dep of list(own(entry, 'dependsOn'))) connect(id, dep);
+  }
+  for (const view of list(own(doc, 'views'))) {
+    for (const side of [view, own(view, 'before'), own(view, 'after')]) {
+      for (const edge of list(own(side, 'edges'))) {
+        connect(own(edge, 'from'), own(edge, 'to'));
+        if (own(edge, 'bidir')) connect(own(edge, 'to'), own(edge, 'from'));
+      }
+    }
+  }
+  const hops = new Map([[start, 0]]);
+  for (const [id, count] of hops) {
+    for (const next of edges.get(id) ?? []) if (!hops.has(next)) hops.set(next, count + 1);
+  }
+  hops.delete(start);
+  return hops;
+}
+
+/** @param {object} doc @param {string} id @returns {Map<string,number>} */
+function dependencies(doc, id) {
+  return closure(doc, id, false);
+}
+
+/** @param {object} doc @param {string} id @returns {Map<string,number>} */
+function dependents(doc, id) {
+  return closure(doc, id, true);
+}
+
+return { usageIndex, dependencies, dependents };
+})();
+
+// engine/src/core/api.js
+const __vx_75 = (function () {
+const { VERSION } = __vx_73;
+const { cursorAt, playerFor } = __vx_70;
+const { focusOwner } = __vx_72;
+const { usageIndex } = __vx_74;
+
+function plain(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+
+function flowState(cursor) {
+  if (!cursor?.resolution) return null;
+  const { key, flowId, scenarioId, mode, resolution, pos, fork, inputs } = cursor;
+  const { watch, badges, visited } = pos < 0 ? resolution.initial : resolution.states[pos];
+  return {
+    key, id: flowId, scenario: scenarioId, pick: mode, rule: resolution.pick?.rule ?? null,
+    position: pos, count: resolution.beats.length, fork: fork?.pos ?? null,
+    steps: resolution.steps.map(({ id, outcome }) => ({ id, outcome: outcome ?? 'ok' })),
+    inputs, watch, badges, visited
+  };
+}
+
+/** Detached, JSON-safe projection. No timer, caches, drafts or DOM references.
+ * @param {object} state */
+function snapshot(state) {
+  const player = playerFor(state);
+  const cursor = cursorAt(state);
+  return plain({
+    view: state.viewId, lang: state.lang, theme: state.theme, selection: state.selection,
+    tab: state.inspector.tab, playing: Boolean(state.playing), speed: state.speed,
+    position: player?.pos ?? null, count: player?.count ?? null, flow: flowState(cursor),
+    panes: cursor?.kind === 'compare' ? state.paneKeys.map(key => flowState(cursorAt(state, key))) : undefined,
+    tour: state.tour && { stop: state.tour.stop, count: state.stops.length },
+    predict: { on: state.predict, pending: Boolean(state.pending) }, focus: focusOwner(state)
+  });
+}
+
+function describe(state, stage) {
+  const { doc, selection } = state;
+  if (!selection) return null;
+  if (selection.type !== 'entity') return stage.describe(selection) ?? null;
+  const entity = doc.entities[selection.id];
+  const usage = usageIndex(doc).get(selection.id);
+  return { title: entity.name, kind: entity.kind, status: entity.status, note: entity.note, refs: entity.refs,
+    sections: entity.details ? [{ title: entity.name, blocks: entity.details }] : [],
+    where: usage && { views: usage.views, files: usage.files, fails: usage.failures.map(f => f.scenarioId),
+      steps: usage.steps.map(item => ({ scenario: item.scenarioId, step: item.stepId })) } };
+}
+
+function frame() {
+  return new Promise(resolve => requestAnimationFrame(resolve));
+}
+
+/** @param {object} store @param {object} runtime */
+function publicApi(store, { actions, stage, motion, sandbox, errors }) {
+  const state = () => snapshot(store.get());
+  const call = fn => (...args) => {
+    fn(...args);
+    return state();
+  };
+  async function settled() {
+    do {
+      await motion.settled();
+      await frame();
+      await frame();
+    } while (sandbox.state().pending || motion.pending);
+  }
+  async function selfCheckAll() {
+    const before = store.get();
+    const results = Object.create(null);
+    try {
+      for (const view of before.doc.views) {
+        actions.visit(view.id);
+        await settled();
+        results[view.id] = stage.selfCheck();
+      }
+    } finally {
+      actions.restore(before);
+      await settled();
+    }
+    return plain(results);
+  }
+  return {
+    version: VERSION, ready: settled(), state, settled, errors,
+    go: call(actions.go), level: call(actions.level), select: call(sel => actions.select({ sel, origin: 'reader' })),
+    seek: call(actions.seek), next: call(actions.next), prev: call(actions.prev), play: call(actions.play),
+    pause: call(actions.pause), restart: call(actions.restart),
+    scenario: call(scenario => actions.pickScenario({ scenario })),
+    input: call((id, raw) => actions.input({ id, raw, immediate: true })),
+    lang: call(actions.setLang), theme: call(actions.setTheme),
+    tour: call(on => on ? actions.tourStart() : actions.tourExit()),
+    views: () => plain(store.get().doc.views.map(({ id, title }) => ({ id, title }))),
+    flows: () => plain(Object.entries(store.get().doc.flows ?? {}).map(([id, flow]) => ({ id, title: flow.title }))),
+    configure: options => { actions.configure(options?.motion); },
+    describe: () => plain(describe(store.get(), stage)),
+    selfCheck: () => plain(stage.selfCheck()), selfCheckAll
+  };
+}
+
+return { snapshot, publicApi };
+})();
+
+// engine/src/core/i18n.js
+const __vx_76 = (function () {
+const { pickText } = __vx_4;
+
+/**
+ * @param {{strings: {ar: Record<string,string>, en: Record<string,string>},
+ *   getLang: () => 'ar'|'en'}} options
+ * @returns {{t: (key:string, params?:object) => string,
+ *   tx: (text:unknown) => {s:string, lang:string, dir:string},
+ *   fmt: (number:number, opts?:Intl.NumberFormatOptions) => string}}
+ */
+function createI18n({ strings, getLang }) {
+  const lang = () => getLang() === 'en' ? 'en' : 'ar';
+  const defaults = new Map();
+  function t(key, params) {
+    const table = strings[lang()];
+    if (!Object.hasOwn(table, key)) return key;
+    if (!params) return table[key];
+    return table[key].replace(/\{(\w+)\}/g, (slot, name) =>
+      Object.hasOwn(params, name) ? String(params[name]) : slot);
+  }
+  function tx(text) {
+    const { s, lang: language, dir } = pickText(text, lang());
+    return { s, lang: language, dir };
+  }
+  function fmt(number, opts) {
+    const language = lang();
+    if (opts) return new Intl.NumberFormat(language, { ...opts, numberingSystem: 'latn' }).format(number);
+    if (!defaults.has(language)) {
+      defaults.set(language, new Intl.NumberFormat(language, { numberingSystem: 'latn' }));
+    }
+    return defaults.get(language).format(number);
+  }
+  return { t, tx, fmt };
+}
+
+return { createI18n };
+})();
+
+// engine/src/core/theme.js
+const __vx_77 = (function () {
+const tokens = ['bg', 'surface', 'surface-2', 'border', 'text', 'text-2', 'text-3', 'focus'];
+for (const hue of ['blue', 'purple', 'orange', 'green', 'red', 'cyan', 'gray', 'yellow', 'teal', 'pink']) {
+  tokens.push(hue + '-solid', hue + '-soft', hue + '-ink');
+}
+
+let cached;
+let cachedTheme;
+let prefersDark;
+
+/** @param {'light' | 'dark' | 'auto'} theme */
+function applyTheme(theme) {
+  const root = document.documentElement;
+  if (!['light', 'dark', 'auto'].includes(theme)) return;
+  if (root.dataset.theme === theme) return;
+  root.dataset.theme = theme;
+  cached = undefined;
+}
+
+/** @returns {Readonly<Record<string,string>>} Canvas colours keyed by token name without the leading dashes. */
+function colors() {
+  const root = document.documentElement;
+  let theme = root.dataset.theme;
+  if (theme === 'auto') {
+    prefersDark ??= matchMedia('(prefers-color-scheme: dark)');
+    theme = prefersDark.matches ? 'dark' : 'light';
+  }
+  if (cached && cachedTheme === theme) return cached;
+  const style = getComputedStyle(root);
+  const values = Object.create(null);
+  for (const name of tokens) values[name] = style.getPropertyValue('--' + name).trim();
+  cachedTheme = theme;
+  cached = Object.freeze(values);
+  return cached;
+}
+
+return { applyTheme, colors };
+})();
+
+// engine/src/ui/strings.js
+const __vx_78 = (function () {
+// viewer.md §7. Keep each pair together so changes to either language are visible.
+const ar = Object.create(null);
+const en = Object.create(null);
+
+function word(key, arabic, english) {
+  ar[key] = arabic;
+  en[key] = english;
+}
+
+// Levels and tabs
+word('level.1', 'الصورة الكبيرة', 'Big picture');
+word('level.2', 'المكوّنات', 'Components');
+word('level.3', 'المسار', 'Flow');
+word('level.4', 'الداخل', 'Internals');
+word('level.5', 'متقدّم', 'Advanced');
+word('tab.step', 'الآن', 'Now');
+word('tab.item', 'العنصر', 'Item');
+word('tab.doc', 'نظرة عامة', 'Overview');
+
+// TopBar, ViewBar and stage tools
+word('top.search', 'بحث', 'Search');
+word('top.tour', 'جولة مع شرح', 'Guided tour');
+word('top.lang', 'English', 'العربية');
+word('top.more', 'خيارات أكثر', 'More options');
+word('top.theme', 'المظهر', 'Theme');
+word('theme.auto', 'تلقائي', 'Auto');
+word('theme.light', 'فاتح', 'Light');
+word('theme.dark', 'داكن', 'Dark');
+word('top.fullscreen', 'ملء الشاشة', 'Full screen');
+word('top.help', 'مساعدة', 'Help');
+word('top.export', 'تصدير', 'Export');
+word('top.inspector', 'اللوحة الجانبية', 'Side panel');
+word('viewbar.all.code', 'كل شي هنا مؤكَّد من الكود', 'Everything here is verified in the code');
+word('viewbar.all', 'كل شي هنا: {basis}', 'Everything here: {basis}');
+word('viewbar.except', 'ما عدا المعلَّم: {n}', 'except the marked: {n}');
+word('tool.fit', 'ملاءمة', 'Fit');
+word('tool.zoomin', 'تكبير', 'Zoom in');
+word('tool.zoomout', 'تصغير', 'Zoom out');
+word('legend', 'مفتاح الرموز', 'Legend');
+word('focus.chip', 'التركيز: {owner}', 'Focus: {owner}');
+word('focus.tour', 'الجولة', 'the tour');
+word('focus.selection', 'العنصر المحدَّد', 'the selection');
+word('focus.step', 'الخطوة {n}', 'step {n}');
+word('focus.filter', 'الفلتر', 'the filter');
+word('focus.clear', 'إلغاء التركيز', 'Clear focus');
+
+// Status words
+word('status.verified', 'مؤكَّد', 'Verified');
+word('status.inferred', 'استنتاج', 'Inferred');
+word('status.illustrative', 'مثال توضيحي', 'Illustrative');
+word('status.conceptual', 'فكرة عامة', 'Conceptual');
+word('status.proposed', 'مقترح', 'Proposed');
+word('status.hypothetical', 'ماذا لو', 'What-if');
+word('status.measured', 'قياس فعلي', 'Measured');
+word('status.assumed', 'افتراض ما تحققنا منه', 'Assumed, not checked');
+word('status.unknown', 'غير معروف', 'Unknown');
+word('status.missing', 'ناقص', 'Missing');
+word('status.checked', 'فحصه المولِّد', 'Renderer-checked');
+
+// Basis words
+word('basis.illustrative', 'مثال توضيحي', 'Illustrative');
+word('basis.code-derived', 'من الكود', 'From the code');
+word('basis.runtime', 'تشغيل فعلي', 'Live run');
+word('basis.recorded', 'تشغيل مسجَّل', 'Recorded run');
+word('basis.hypothetical', 'ماذا لو', 'What-if');
+word('basis.conceptual', 'فكرة عامة', 'Conceptual');
+word('basis.proposed', 'مقترح', 'Proposed');
+
+// Outcomes
+word('outcome.ok', 'تم', 'OK');
+word('outcome.error', 'خطأ', 'Error');
+word('outcome.warn', 'تنبيه', 'Warning');
+word('outcome.wait', 'انتظار', 'Waiting');
+word('outcome.retry', 'إعادة محاولة', 'Retry');
+word('outcome.skip', 'تخطّي', 'Skipped');
+word('outcome.info', 'معلومة', 'Info');
+word('scenario.success', 'نجاح', 'Success');
+word('scenario.failure', 'فشل', 'Failure');
+word('scenario.partial', 'نجاح جزئي', 'Partial');
+word('scenario.neutral', 'محايد', 'Neutral');
+
+// Playback bar
+word('play.restart', 'إعادة من البداية', 'Restart');
+word('play.prev', 'السابق', 'Previous');
+word('play.play', 'تشغيل', 'Play');
+word('play.pause', 'إيقاف مؤقت', 'Pause');
+word('play.next', 'التالي', 'Next');
+word('play.replay', 'إعادة التشغيل', 'Replay');
+word('play.speed', 'السرعة', 'Speed');
+word('play.predict', 'خمّن قبل', 'Predict first');
+word('play.steps', 'قائمة الخطوات', 'Steps list');
+word('play.options', 'خيارات التشغيل', 'Playback options');
+word('sim.step', 'خطوة واحدة', 'Single step');
+word('sim.reset', 'إعادة ضبط', 'Reset');
+word('sim.slow', 'أبطأ من الوقت الحقيقي', 'Slower than real time');
+word('sim.diverged', 'توقّف النموذج: قيمة غير منتهية', 'Model stopped: a value is not finite');
+word('sim.assumptions', 'الافتراضات', 'Assumptions');
+
+// Caption strip
+word('counter.step', 'الخطوة {i} من {n}', 'Step {i} of {n}');
+word('counter.stage', 'المرحلة {i} من {n}', 'Stage {i} of {n}');
+word('counter.moment', 'اللحظة {i} من {n}', 'Moment {i} of {n}');
+word('caption.invite', 'اضغط تشغيل وتابع: {title}', 'Press play and follow: {title}');
+word('caption.more', 'المزيد', 'More');
+word('caption.less', 'أقل', 'Less');
+word('caption.paused', 'متوقف · Space يكمل', 'Paused · Space resumes');
+word('caption.fork', 'المسار يتغيّر بعد الخطوة {k}', 'The path changes after step {k}');
+word('caption.fork.start', 'المسار يختلف من أول خطوة', 'The path differs from the first step');
+word('caption.outside', 'خارج هذا العرض', 'Outside this view');
+word('caption.attempt', 'المحاولة {n}', 'Attempt {n}');
+word('stepslist.off', 'ما تنفّذ مع هذي المدخلات', 'Not run with these inputs');
+word('caption.end', 'انتهى المسار: {outcome}', 'Path finished: {outcome}');
+word('recap.failure', 'جرّب مسار الفشل', 'Try the failure path');
+word('recap.inputs', 'غيّر المدخلات', 'Change the inputs');
+word('recap.again', 'أعد', 'Replay');
+word('template.failed', 'تعذّر حساب القيمة', 'Value could not be computed');
+
+// Scenario strip and inputs
+word('why.auto', 'السيناريو: {title}، لأن {because}', 'Scenario: {title}, because {because}');
+word('why.auto.plain', 'السيناريو: {title}', 'Scenario: {title}');
+word('why.manual', 'اختيارك أنت. بهذي المدخلات القواعد تختار: {title}', 'Picked by hand. With these inputs the rules choose: {title}');
+word('why.follow', 'اتبع المدخلات', 'Follow inputs');
+word('why.fixed', 'سيناريو ثابت في هذا العرض', 'Fixed scenario in this view');
+word('strip.failure', 'انتقل لنقطة الفشل', 'Jump to failure');
+word('strip.compare', 'قارن مع…', 'Compare with…');
+word('strip.diverge', 'هنا يفترق المساران', 'Paths diverge here');
+word('strip.close', 'إغلاق المقارنة', 'Close comparison');
+word('inputs.open', 'غيّر المدخلات ({n})', 'Change inputs ({n})');
+word('inputs.apply', 'طبّق', 'Apply');
+word('inputs.random', 'عشوائي', 'Random');
+word('inputs.reset', 'إعادة ضبط', 'Reset');
+word('inputs.resetone', 'رجّع الافتراضي', 'Back to default');
+word('input.invalid', 'قيمة غير صالحة', 'Invalid value');
+word('input.down', 'متوقف', 'Down');
+word('failure.point', 'نقطة الفشل', 'Failure point');
+word('failure.suspected', 'نقطة فشل محتملة', 'Suspected failure point');
+
+// Inspector
+word('item.empty', 'اختر أي مكوّن', 'Pick any component');
+word('item.details', 'تفاصيل', 'Details');
+word('item.open', 'افتح من الداخل', 'Open inside');
+word('item.what', 'وش هو', 'What it is');
+word('item.does', 'وش يسوّي', 'What it does');
+word('item.why', 'ليش موجود', 'Why it exists');
+word('item.receives', 'يستقبل', 'Receives');
+word('item.produces', 'ينتج', 'Produces');
+word('item.depends', 'يعتمد على', 'Depends on');
+word('item.usedby', 'يستخدمه', 'Used by');
+word('item.alldeps', 'كل اللي يعتمد عليه', 'Everything this depends on');
+word('item.allusers', 'كل اللي يعتمد على هذا', 'Everything that depends on this');
+word('item.reach', 'وصول بنيوي، استنتاج', 'Structural reachability, inferred');
+word('item.state', 'حالته الآن', 'State now');
+word('item.controls', 'مفاتيح التجربة', 'What-if controls');
+word('item.elsewhere', 'يظهر أيضاً في', 'Also appears in');
+word('item.absent', 'مو ظاهر هنا · موجود في: {views}', 'Not shown here · found in: {views}');
+word('item.internals', 'الداخل', 'Internals');
+word('item.advanced', 'متقدّم', 'Advanced');
+word('item.code', 'وين في الكود', 'Where in the code');
+word('item.more', '+{n} أخرى', '+{n} more');
+word('item.members', '{n} عناصر', '{n} items');
+word('data.base', 'مقارنة مع الخطوة {n}: {label}', 'Compared with step {n}: {label}');
+word('data.changes', 'إظهار التغييرات', 'Show changes');
+word('data.plain', 'بدون تعليم', 'Plain');
+word('data.types', 'الأنواع', 'Types');
+word('data.showmore', 'عرض المزيد', 'Show more');
+word('mark.added', 'مضاف', 'Added');
+word('mark.removed', 'محذوف', 'Removed');
+word('mark.modified', 'معدَّل', 'Modified');
+word('mark.transformed', 'محوَّل', 'Transformed');
+word('mark.rejected', 'مرفوض', 'Rejected');
+word('mark.masked', 'محجوب', 'Masked');
+word('code.copy', 'نسخ المسار', 'Copy path');
+word('code.copied', 'تم النسخ', 'Copied');
+word('code.expand', 'عرض كل الأسطر', 'Show all lines');
+word('origin.disk.commit', 'مقروء من الملف عند commit {sha}', 'Read from disk at commit {sha}');
+word('origin.disk', 'مقروء من الملف', 'Read from disk');
+word('origin.inline', 'مقطع كتبه المؤلف', 'Inline snippet written by the author');
+word('origin.snapshot', 'نسخة مضمَّنة، ما أُعيدت قراءتها', 'Embedded snapshot, not re-read');
+word('origin.cite', 'مرجع خارجي', 'Citation');
+word('origin.reference', 'تطبيق مرجعي', 'Reference implementation');
+word('origin.missing', 'الملف غير موجود', 'File not found');
+word('origin.approx', 'تلوين تقريبي', 'Approximate colouring');
+
+// Overview tab and start card
+word('start.title', 'ابدأ من هنا', 'Start here');
+word('frame.what', 'وش هو', 'What it is');
+word('frame.does', 'وش يسوّي', 'What it does');
+word('frame.solves', 'وش يحل', 'What it solves');
+word('frame.why', 'ليش يهم', 'Why it matters');
+word('frame.fits', 'وين مكانه', 'Where it fits');
+word('analogy.limits', 'وين يوقف التشبيه', 'Where the analogy stops');
+word('start.play', 'شغّل: {title}', 'Play: {title}');
+word('start.tour', 'جولة مع شرح ({n})', 'Guided tour ({n})');
+word('start.pick', 'اختر أي مكوّن', 'Pick any component');
+word('doc.objectives', 'الأهداف', 'Objectives');
+word('doc.caveats', 'تنبيهات', 'Caveats');
+word('doc.evidence', 'ملخّص الأدلة', 'Evidence summary');
+word('doc.glossary', 'المصطلحات', 'Glossary');
+word('doc.embedded', 'المحتوى المضمَّن', 'Embedded content');
+word('doc.facts', 'عن المستند', 'About this document');
+word('compare.criteria', 'المعايير', 'Criteria');
+word('compare.verdict', 'الخلاصة', 'Verdict');
+word('compare.when', 'اختر هذا إذا', 'Choose this when');
+word('compare.best', 'الأفضل', 'Best');
+word('compare.only', 'هنا فقط', 'Only here');
+word('changes.summary', 'الملخّص', 'Summary');
+word('changes.impact', 'الأثر', 'Impact');
+word('changes.verify', 'التحقق', 'Verify');
+
+// Guided mode, predictions and blocks
+word('tour.next', 'التالي', 'Next');
+word('tour.prev', 'السابق', 'Previous');
+word('tour.exit', 'خروج', 'Exit');
+word('tour.reveal', 'اكشف الجواب', 'Reveal the answer');
+word('tour.resume', 'كمّل من الوقفة {n}', 'Continue from stop {n}');
+word('tour.start', 'من البداية', 'From the start');
+word('tour.recap', 'وش تعلّمنا', 'What we covered');
+word('tour.can', 'أقدر أشرح {objective}', 'I can explain {objective}');
+word('tour.deeper', 'تعمّق أكثر', 'Go deeper');
+word('quiz.right', 'صح', 'Correct');
+word('quiz.wrong', 'مو صحيح', 'Not correct');
+word('steps.clear', 'مسح العلامات', 'Clear ticks');
+word('hyp.confirmed', 'مؤكَّدة', 'Confirmed');
+word('hyp.suspected', 'محتملة', 'Suspected');
+word('hyp.ruled-out', 'مستبعدة', 'Ruled out');
+word('hyp.untested', 'ما اختُبرت', 'Untested');
+word('hyp.for', 'يدعمها', 'For');
+word('hyp.against', 'ينفيها', 'Against');
+word('log.illustrative', 'مثال توضيحي، مو سجل حقيقي', 'Illustrative example, not a real log');
+word('trace.ours', 'كودنا', 'Our code');
+word('figure.open', 'افتح', 'Open');
+word('diff.before', 'قبل', 'Before');
+word('diff.after', 'بعد', 'After');
+word('formula.failed', 'تعذّر عرض المعادلة', 'The formula could not be drawn');
+word('tone.info', 'معلومة', 'Note');
+word('tone.tip', 'نصيحة', 'Tip');
+word('tone.warn', 'تنبيه', 'Warning');
+word('tone.danger', 'خطر', 'Danger');
+word('tone.analogy', 'تشبيه', 'Analogy');
+word('tone.model', 'الصورة الذهنية', 'Mental model');
+word('tone.question', 'سؤال', 'Question');
+word('tone.conflict', 'تعارض', 'Conflict');
+
+// Views
+word('timeline.illustrative', 'توضيحي', 'Illustrative');
+word('event.compare', 'مقارنة', 'Compare');
+word('event.swap', 'تبديل', 'Swap');
+word('event.write', 'كتابة', 'Write');
+word('event.read', 'قراءة', 'Read');
+word('event.visit', 'زيارة', 'Visit');
+word('event.push', 'إضافة', 'Push');
+word('event.pop', 'سحب', 'Pop');
+word('event.call', 'استدعاء', 'Call');
+word('event.return', 'رجوع', 'Return');
+word('event.found', 'وُجد', 'Found');
+word('event.not-found', 'ما وُجد', 'Not found');
+word('event.done', 'انتهى', 'Done');
+word('event.info', 'ملاحظة', 'Note');
+word('changes.side', 'جنباً إلى جنب', 'Side by side');
+word('changes.overlay', 'فوق بعض', 'Overlay');
+word('changes.files', 'الملفات', 'Files');
+word('changes.both', 'الاثنين', 'Both');
+word('changes.scope', '{m} من {n} ملفات متغيّرة معروضة', '{m} of {n} changed files shown');
+word('changes.withheld', 'محجوب: ملف حسّاس', 'Withheld: sensitive file');
+word('changes.untracked', 'غير متتبَّع', 'Untracked');
+word('changes.binary', 'ملف ثنائي', 'Binary file');
+word('changes.truncated', 'مقتطع', 'Truncated');
+
+// Search, help and export
+word('search.placeholder', 'ابحث عن مكوّن، عرض أو مصطلح', 'Search components, views or terms');
+word('empty.search', 'ما فيه نتائج', 'No results');
+word('help.title', 'اختصارات لوحة المفاتيح', 'Keyboard shortcuts');
+word('help.keys', 'اختصارات بمفتاح واحد', 'Single-key shortcuts');
+word('export.png', 'تنزيل PNG', 'Download PNG');
+word('export.svg', 'تنزيل SVG', 'Download SVG');
+word('export.link', 'نسخ الرابط', 'Copy link');
+word('export.doc', 'تنزيل المستند (.vx.json)', 'Download document (.vx.json)');
+
+// Empty and error states
+word('empty.view', 'ما فيه شي يُعرض هنا', 'Nothing to show here');
+word('error.document', 'المستند فيه أخطاء وما يمكن عرضه', 'The document has errors and cannot be shown');
+word('error.view', 'تعذّر عرض هذا العرض', 'This view could not be shown');
+word('error.worker', 'تعذّر تشغيل الكود المخصّص لهذا العرض', 'The custom code of this view could not start');
+word('error.budget', 'الكود المخصّص تجاوز الحد المسموح وتوقّف', 'The custom code exceeded its limit and was stopped');
+
+// Type changes, accessible names and Unicode tooltips without a §7 wording entry.
+word('data.transition', 'من {from} إلى {to}', '{from} to {to}');
+word('data.expand', 'توسيع', 'Expand');
+word('data.collapse', 'طيّ', 'Collapse');
+word('unicode.ad', 'واصلة اختيارية', 'Soft hyphen');
+word('unicode.200b', 'مسافة بعرض صفري', 'Zero width space');
+word('unicode.200c', 'مانع وصل بعرض صفري', 'Zero width non-joiner');
+word('unicode.200d', 'واصل بعرض صفري', 'Zero width joiner');
+word('unicode.200e', 'علامة من اليسار إلى اليمين', 'Left-to-right mark');
+word('unicode.200f', 'علامة من اليمين إلى اليسار', 'Right-to-left mark');
+word('unicode.202a', 'تضمين من اليسار إلى اليمين', 'Left-to-right embedding');
+word('unicode.202b', 'تضمين من اليمين إلى اليسار', 'Right-to-left embedding');
+word('unicode.202c', 'إنهاء تنسيق الاتجاه', 'Pop directional formatting');
+word('unicode.202d', 'فرض الاتجاه من اليسار إلى اليمين', 'Left-to-right override');
+word('unicode.202e', 'فرض الاتجاه من اليمين إلى اليسار', 'Right-to-left override');
+word('unicode.2060', 'واصل كلمات', 'Word joiner');
+word('unicode.2066', 'عزل من اليسار إلى اليمين', 'Left-to-right isolate');
+word('unicode.2067', 'عزل من اليمين إلى اليسار', 'Right-to-left isolate');
+word('unicode.2068', 'عزل باتجاه أول حرف قوي', 'First strong isolate');
+word('unicode.2069', 'إنهاء عزل الاتجاه', 'Pop directional isolate');
+word('unicode.feff', 'مسافة غير فاصلة بعرض صفري', 'Zero width no-break space');
+word('unicode.tag', 'محرف وسم يونيكود', 'Unicode tag character');
+word('unicode.language', 'وسم اللغة', 'Language tag');
+word('unicode.cancel', 'إلغاء الوسم', 'Cancel tag');
+
+const strings = { ar, en };
+
+return { strings };
+})();
+
+// engine/src/core/export.js
+const __vx_79 = (function () {
+/** Download the exact embedded document. @param {string} [subject] */
+function downloadDocument(subject = 'document') {
+  const text = document.getElementById('vx-doc').textContent;
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  const link = document.createElement('a');
+  link.download = subject + '.vx.json';
+  link.href = url;
+  try { link.click(); }
+  finally { setTimeout(() => URL.revokeObjectURL(url), 0); }
+}
+
+return { downloadDocument };
+})();
+
+// engine/src/ui/topbar.js
+const __vx_80 = (function () {
+const { h, icon } = __vx_0;
+const { renderLabel } = __vx_6;
+const { downloadDocument } = __vx_79;
+const { langsOf } = __vx_4;
+
+/** @param {string} action @param {string} name @param {Function} onclick @param {object} [props] */
+function button(action, name, onclick, props = {}, ...children) {
+  return h('button', { type: 'button', class: 'vx-button', 'aria-label': name, title: name,
+    dataset: { vxAction: action }, onclick, ...props }, ...(children.length ? children : [name]));
+}
+
+/** @param {object} state @param {object} ui */
+function topbar(state, { ctx, actions, language, theme, phone, more }) {
+  const { meta, views } = state.doc;
+  const { t } = ctx;
+  const level = views.find(v => v.id === state.viewId).level;
+  const levels = h('nav', { class: 'vx-levels' });
+  for (let n = 1; n <= 5; n++) {
+    if (!views.some(v => v.level === n && !v.hidden)) continue;
+    const name = t('level.' + n);
+    levels.append(button('level', n + ' ' + name, () => actions.level(n), {
+      'aria-pressed': n === level, dataset: { vxAction: 'level', vxLevel: n }
+    }, h('bdi', { dir: 'ltr' }, n), h('span', null, name)));
+  }
+  const lang = langsOf(state.doc).length > 1 && button('lang', t('top.lang'), language,
+    { lang: ctx.lang === 'ar' ? 'en' : 'ar' }, icon('lang'), t('top.lang'));
+  const name = t('top.theme') + ' · ' + t('theme.' + state.theme);
+  const menu = h('div', { class: 'vx-menu', hidden: !more },
+    phone && lang, button('theme', name, theme, {}, icon('theme'), name));
+  if (document.fullscreenEnabled) menu.append(button('fullscreen', t('top.fullscreen'), () => {
+    const change = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+    change.catch(() => { menu.querySelector('[data-vx-action="fullscreen"]')?.remove(); });
+  }));
+  if (globalThis.URL?.createObjectURL) menu.append(button('download', t('export.doc'), () => downloadDocument(meta.subject)));
+  return h('header', { class: 'vx-top' }, h('div', { class: 'vx-title' },
+    h('h1', null, renderLabel(meta.title, ctx)), meta.subtitle && h('div', null, renderLabel(meta.subtitle, ctx))),
+  levels, !phone && lang, button('more', t('top.more'), actions.more, { 'aria-expanded': more }, icon('more')), menu);
+}
+
+return { button, topbar };
+})();
+
+// engine/src/ui/viewbar.js
+const __vx_81 = (function () {
+const { h } = __vx_0;
+const { renderLabel } = __vx_6;
+const { cursorAt } = __vx_70;
+const { effectiveBasis, defaultStatus } = __vx_15;
+const { basisBadge } = __vx_21;
+const { button } = __vx_80;
+
+/** @param {object} state @param {object} ui */
+function viewbar(state, { ctx, actions }) {
+  const { doc, viewId } = state;
+  const view = doc.views.find(v => v.id === viewId);
+  const cursor = cursorAt(state);
+  const scenario = cursor?.flow?.scenarios.find(s => s.id === cursor.scenarioId);
+  const basis = effectiveBasis(doc, { view, flow: cursor?.flow, scenario });
+  const tabs = h('nav', { class: 'vx-tabs' });
+  const seen = new Set();
+  let ancestor = view;
+  function tab(v) {
+    return button('view', ctx.tx(v.title).s, () => actions.go(v.id), {
+      'aria-current': v.id === viewId ? 'page' : 'false', dataset: { vxAction: 'view', vxTarget: v.id }
+    }, renderLabel(v.title, ctx));
+  }
+  while (ancestor?.parent && !seen.has(ancestor.parent)) {
+    seen.add(ancestor.parent);
+    ancestor = doc.views.find(v => v.id === ancestor.parent);
+    if (ancestor) tabs.prepend(tab(ancestor), ' / ');
+  }
+  for (const v of doc.views) if (!v.hidden && v.level === view.level) tabs.append(tab(v));
+  const line = h('div', { class: 'vx-basis' });
+  if (basis) {
+    const exceptions = (cursor?.resolution?.steps ?? []).filter(s => s.status &&
+      s.status !== defaultStatus(basis, true)).length;
+    const message = basis === 'code-derived' ? ctx.t('viewbar.all.code') :
+      ctx.t('viewbar.all', { basis: ctx.t('basis.' + basis) });
+    line.title = message + (exceptions ? ' · ' + ctx.t('viewbar.except', { n: exceptions }) : '');
+    line.append(h('span', null, line.title), basisBadge(basis, ctx));
+  }
+  return h('div', { class: 'vx-viewbar' }, tabs, line);
+}
+
+return { viewbar };
+})();
+
+// engine/src/ui/errors.js
+const __vx_82 = (function () {
+const { h } = __vx_0;
+const { plainText } = __vx_6;
+const { strings } = __vx_78;
+
+/** @param {HTMLElement} root @param {object[]} findings */
+function documentError(root, findings) {
+  const lang = document.documentElement.lang === 'en' ? 'en' : 'ar';
+  const list = h('ol');
+  for (const finding of findings) {
+    list.append(h('li', null, h('code', { dir: 'ltr' }, finding.code + ' ' + plainText(finding.path || '$')),
+      h('p', { dir: 'auto' }, plainText(finding.message))));
+  }
+  root.replaceChildren(h('main', { class: 'vx-error', role: 'alert', dataset: { vxError: 'document' } },
+    h('h1', null, strings[lang]['error.document']), list));
+}
+
+/** @param {string} id @param {Error} error @param {Function} t */
+function viewError(id, error, t) {
+  return h('section', { class: 'vx-error', role: 'alert', dataset: { vxError: 'view' } },
+    h('h2', null, t('error.view')), h('code', { dir: 'ltr' }, id),
+    h('p', { dir: 'auto' }, plainText(String(error.message ?? error))));
+}
+
+return { documentError, viewError };
+})();
+
+// engine/src/ui/stage.js
+const __vx_83 = (function () {
+const { h } = __vx_0;
+const { colors } = __vx_77;
+const { renderRich } = __vx_6;
+const { cursorAt, cursorHandle, playerFor } = __vx_70;
+const { focusOwner } = __vx_72;
+const { viewError } = __vx_82;
+
+function checkDom(el, view) {
+  const findings = new Map();
+  const issue = type => findings.set(type, { type, view, ids: [], note: type });
+  const bounds = el.getBoundingClientRect();
+  if (!bounds.width || !bounds.height || !el.childElementCount && !el.textContent.trim()) issue('empty');
+  const scrolling = el.closest('.vx-scroll-stage');
+  for (const node of el.querySelectorAll('*')) {
+    if (!node.getClientRects().length || node.closest('[aria-hidden="true"]')) continue;
+    const text = [...node.childNodes].filter(n => n.nodeType === Node.TEXT_NODE).map(n => n.data).join('').trim();
+    if (!text) continue;
+    const style = getComputedStyle(node);
+    if (parseFloat(style.fontSize) < (/\p{Script=Arabic}/u.test(text) ? 13 : 11)) issue('tiny');
+    if (node.matches('pre, code, math, [dir=ltr]') && style.direction !== 'ltr' ||
+        node.dir === 'rtl' && style.direction !== 'rtl') issue('direction');
+    if (style.textOverflow !== 'ellipsis' && style.webkitLineClamp === 'none' &&
+        (node.clientWidth && node.scrollWidth > node.clientWidth + 1 && style.overflowX === 'hidden' ||
+         node.clientHeight && node.scrollHeight > node.clientHeight + 1 && style.overflowY === 'hidden')) issue('clipped');
+    if (!scrolling) {
+      const box = node.getBoundingClientRect();
+      if (box.top < bounds.top - 1 || box.bottom > bounds.bottom + 1 ||
+          box.left < bounds.left - 1 || box.right > bounds.right + 1) issue('offstage');
+    }
+  }
+  return [...findings.values()];
+}
+
+/** Keep full views, panes and figures in independent motion scopes.
+ * @param {HTMLElement} el @param {object} store @param {object} runtime */
+function createStage(el, store, runtime) {
+  const { doc } = store.get();
+  const { views, errors, ctx, actions, motion, sandbox } = runtime;
+  const layoutCache = new Map();
+  let mounted = [];
+  const figures = new Set();
+
+  function mount(target, viewDef, mode, key) {
+    const host = {
+      doc, viewDef, mode, ctx, motion, sandbox, colors, layoutCache, measure: runtime.measure,
+      actions: { ...actions, select: (sel, origin = 'reader') => actions.select({ sel, origin }),
+        pickScenario: (key, scenario) => actions.pickScenario({ key, scenario }),
+        input: (key, id, raw) => actions.input({ key, id, raw }) },
+      cursor: id => cursorHandle(store, mode === 'pane' ? key : id ?? key),
+      renderRich: (text, scope) => renderRich(text, ctx, scope),
+      t: ctx.t, tx: ctx.tx, checkDom: node => checkDom(node, viewDef.id)
+    };
+    let instance;
+    function invoke(name, ...args) {
+      try {
+        if (name === 'mount') instance = views[viewDef.type].view.create(host);
+        return instance?.[name]?.(...args);
+      } catch (error) {
+        errors.push({ source: 'view', message: String(error.message ?? error), path: viewDef.id });
+        target.replaceChildren(viewError(viewDef.id, error, ctx.t));
+        motion.cancel(host);
+        instance = null;
+      }
+    }
+    target.dataset.vxView = viewDef.id;
+    target.classList.toggle('vx-scroll-stage', viewDef.type === 'notes');
+    invoke('mount', target);
+    return { invoke, key, target, supports: method => typeof instance?.[method] === 'function',
+      cancel() { motion.cancel(host); }, dispose() { invoke('unmount'); motion.cancel(host); } };
+  }
+
+  function mountFigure(target, id) {
+    const view = doc.views.find(v => v.id === id);
+    if (view && views[view.type]?.schema.figure) figures.add(mount(target, view, 'figure'));
+  }
+
+  function update(state, old, name) {
+    const view = doc.views.find(v => v.id === state.viewId);
+    const changed = new Set();
+    const cursor = cursorAt(state);
+    const before = old && cursorAt(old);
+    if (!old || old.viewId !== state.viewId || old.split !== state.split) {
+      for (const handle of [...mounted, ...figures]) handle.dispose();
+      figures.clear();
+      el.replaceChildren();
+      el.classList.toggle('vx-split', Boolean(state.split));
+      const keys = state.split ? state.paneKeys : [state.cursorKey];
+      mounted = keys.map((key, i) => {
+        const body = h('div', { class: 'vx-view', tabindex: 0, 'aria-label': ctx.tx(view.title).s });
+        const caption = h('div', { class: 'vx-pane-caption' });
+        if (state.split) {
+          el.append(h('section', { class: 'vx-pane', onpointerdown: () => actions.setFocusPane(i) }, body, caption));
+        } else el.append(body);
+        return { ...mount(body, view, state.split ? 'pane' : 'full', key), caption };
+      });
+    } else {
+      for (const field of ['lang', 'theme', 'selection']) if (state[field] !== old[field]) changed.add(field);
+      if (cursor?.pos !== before?.pos) changed.add('pos');
+      if (cursor?.resolution !== before?.resolution || state.paneKeys.some(key =>
+        state.cursors.get(key)?.resolution !== old.cursors.get(key)?.resolution)) changed.add('cursor');
+      if (cursor?.inputs !== before?.inputs || cursor?.generation !== before?.generation) changed.add('inputs');
+      if (state.viewport !== old.viewport || state.collapsed !== old.collapsed) changed.add('local');
+      if (state.filter !== old.filter || focusOwner(state) !== focusOwner(old) || state.tour !== old.tour) changed.add('focus');
+      if (changed.size) for (const handle of mounted) {
+        handle.target.setAttribute('aria-label', ctx.tx(view.title).s);
+        if (changed.has('pos') || changed.has('cursor') || changed.has('inputs')) handle.cancel();
+        handle.invoke('update', changed);
+      }
+      for (const handle of figures) {
+        if (!handle.target.isConnected) { handle.dispose(); figures.delete(handle); }
+        else if (changed.size) handle.invoke('update', changed);
+      }
+    }
+    const spotlight = focusOwner(state) === 'tour' ? state.stops[state.tour.stop - 1].focus : [];
+    for (const handle of mounted) {
+      handle.invoke('focus', spotlight);
+      if (state.selection && (name === 'select' || old?.viewId !== state.viewId)) {
+        handle.invoke('reveal', state.selection.id);
+      }
+      if (!old || old.filter !== state.filter || changed.has('focus') || changed.has('lang')) {
+        const filtering = focusOwner(state) === 'filter';
+        for (const item of handle.target.querySelectorAll('[data-vx-status]')) {
+          item.classList.toggle('vx-dim', filtering && !state.filter.includes(item.dataset.vxStatus));
+        }
+      }
+    }
+  }
+
+  return {
+    el, update, mountFigure, panes: () => mounted,
+    resize() { for (const item of mounted) item.invoke('update', new Set(['size'])); },
+    supports: method => mounted[0]?.supports(method),
+    invoke: method => mounted[0]?.invoke(method),
+    describe: selection => mounted[0]?.invoke('describe', selection),
+    player: () => !store.get().split && mounted[0]?.invoke('player') || playerFor(store.get(), actions.seek),
+    selfCheck: () => mounted.flatMap(item => item.invoke('selfCheck') ?? [])
+  };
+}
+
+return { createStage };
+})();
+
+// engine/src/ui/legend.js
+const __vx_84 = (function () {
+const { h, icon } = __vx_0;
+const { focusOwner } = __vx_72;
+const { cursorAt, inputCursors } = __vx_70;
+const { defaultStatus, effectiveBasis } = __vx_15;
+const { button } = __vx_80;
+
+/** @param {object} state @param {object} ui */
+function legend(state, { ctx, actions, legendOpen, stage }) {
+  const tools = h('div', { class: 'vx-tools' });
+  const owner = focusOwner(state);
+  if (owner) {
+    const label = ctx.t('focus.' + owner, { n: cursorAt(state)?.pos + 1 });
+    const name = ctx.t('focus.chip', { owner: label });
+    tools.append(button('clear-focus', name + ' · ' + ctx.t('focus.clear'), actions.clearFocus, {}, name, icon('close')));
+  }
+  const entries = new Map();
+  const view = state.doc.views.find(v => v.id === state.viewId);
+  for (const c of inputCursors(state)) {
+    const scenario = c.flow?.scenarios.find(s => s.id === c.scenarioId);
+    const basis = effectiveBasis(state.doc, { view, flow: c.flow, scenario });
+    for (const step of c.resolution?.steps ?? []) {
+      if (step.outcome && step.outcome !== 'ok') entries.set(step.outcome, ctx.t('outcome.' + step.outcome));
+      if (step.status && step.status !== defaultStatus(basis, true)) entries.set(step.status, ctx.t('status.' + step.status));
+    }
+  }
+  for (const el of stage.el.querySelectorAll('[data-vx-status]')) {
+    const name = el.dataset.vxStatus;
+    const word = ['status', 'outcome', 'mark', 'hyp'].map(group => group + '.' + name).find(key => ctx.t(key) !== key);
+    if (word) entries.set(name, ctx.t(word));
+  }
+  if (entries.size) {
+    tools.append(button('legend', ctx.t('legend'), actions.legend, { 'aria-expanded': legendOpen }, icon('legend')));
+    if (legendOpen) {
+      const list = h('div', { class: 'vx-menu' });
+      for (const [key, label] of entries) {
+        const active = state.filter?.includes(key) ?? false;
+        list.append(button('filter', label, () => {
+          const filter = new Set(state.filter);
+          if (!filter.delete(key)) filter.add(key);
+          actions.setFilter([...filter]);
+        }, { 'aria-pressed': active }, icon(key), label));
+      }
+      tools.append(list);
+    }
+  }
+  return tools;
+}
+
+return { legend };
+})();
+
+// engine/src/ui/caption.js
+const __vx_85 = (function () {
+const { h, icon } = __vx_0;
+const { dataText, renderLabel, renderRich, sentence } = __vx_6;
+const { beatItems } = __vx_70;
+const { expandScenario } = __vx_14;
+const { overlay } = __vx_13;
+const { effectiveBasis, defaultStatus } = __vx_15;
+const { viewInfo } = __vx_16;
+const { statusBadge, outcomeBadge } = __vx_21;
+const { button } = __vx_80;
+
+function endpoint(id, state, { ctx, actions }) {
+  const entity = state.doc.entities?.[id];
+  if (!entity) return null;
+  const view = state.doc.views.find(v => v.id === state.viewId);
+  const outside = !viewInfo(state.doc, view).elements.some(e => e.entity === id || e.id === id);
+  return button('endpoint', ctx.tx(entity.name).s, () => actions.select({ sel: id }), {
+    dataset: { vxAction: 'endpoint', vxNode: id }
+  }, renderLabel(entity.name, ctx), outside && h('small', null, ctx.t('caption.outside')));
+}
+
+function note(state, cursor, items, ctx) {
+  if (state.paused) return ctx.t('caption.paused');
+  if (state.moved && cursor.fork) {
+    const k = cursor.fork.pos;
+    return k ? ctx.t('caption.fork', { k }) : ctx.t('caption.fork.start');
+  }
+  if (cursor.resolution?.errors.some(e => items.some(s => e.path.startsWith('steps.' + s.id + '.')))) {
+    return ctx.t('template.failed');
+  }
+}
+
+function decision(step, cursor, ui, scope) {
+  const { ctx, actions } = ui;
+  const el = h('div', { class: 'vx-choices' }, renderLabel(step.decision.q, ctx, scope));
+  for (const option of step.decision.options ?? []) {
+    const text = option.label ?? option;
+    const taken = ctx.tx(text).s === ctx.tx(step.decision.a).s;
+    const label = h('span', null, taken && icon('success'), renderLabel(text, ctx, scope));
+    el.append(option.to && cursor.mode !== 'fixed' ? button('decision', ctx.tx(text).s,
+      () => actions.pickScenario({ key: cursor.key, scenario: option.to }), {}, label) : label);
+  }
+  return el;
+}
+
+function recap(cursor, scenario, { ctx, actions }) {
+  const failure = cursor.flow.scenarios.find(s => s.outcome === 'failure');
+  return h('div', { class: 'vx-choices' }, icon(scenario.outcome),
+    sentence('caption.end', { outcome: ctx.t('scenario.' + scenario.outcome) }, ctx),
+    cursor.mode !== 'fixed' && scenario.outcome === 'success' && failure &&
+      button('try-failure', ctx.t('recap.failure'), () => actions.pickScenario({ scenario: failure.id })),
+    cursor.list.length > 0 && button('change-inputs', ctx.t('recap.inputs'), actions.openInputs),
+    button('again', ctx.t('recap.again'), () => { actions.restart(); actions.play(); }));
+}
+
+function promptFor(state, cursor, { actions, ctx }) {
+  const tour = state.tour && state.stops[state.tour.stop - 1];
+  const id = state.pending.step ?? state.feedback?.step;
+  const step = cursor.resolution?.steps.find(s => s.id === id);
+  const question = tour?.predict ?? step?.predict ?? step?.decision;
+  if (!question) return null;
+  const options = question.options.map(o => o.label ?? o);
+  const answer = question.answer ?? options.findIndex(o => ctx.tx(o).s === ctx.tx(question.a).s);
+  const respond = option => state.tour ? actions.tourAnswer({ n: state.tour.stop, option }) :
+    actions.answerPrediction(option);
+  const line = h('div', { class: 'vx-choices' });
+  if (state.pending) {
+    line.append(dataText(ctx.tx(question.q).s, ctx));
+    options.forEach((option, n) => line.append(button('answer', ctx.tx(option).s, () => respond(n))));
+    line.append(button('reveal', ctx.t('tour.reveal'), () => respond(null)));
+  } else {
+    if (state.feedback.option !== null) {
+      const correct = state.feedback.option === answer;
+      line.append(icon(correct ? 'success' : 'failure'), ctx.t(correct ? 'quiz.right' : 'quiz.wrong'));
+    }
+    line.append(dataText(ctx.tx(options[answer]).s, ctx));
+    if (question.why) line.append(dataText(ctx.tx(question.why).s, ctx));
+  }
+  return line;
+}
+
+function body(text, scope, el, { ctx }) {
+  if (!text) return;
+  const content = h('div', { class: 'vx-narration' }, renderRich(text, ctx, scope));
+  const more = button('more-caption', ctx.t('caption.more'), () => {
+    const expanded = el.classList.toggle('vx-expanded');
+    const word = ctx.t(expanded ? 'caption.less' : 'caption.more');
+    more.setAttribute('aria-expanded', String(expanded));
+    more.setAttribute('aria-label', word);
+    more.title = word;
+    more.textContent = word;
+  }, { hidden: true, 'aria-expanded': false });
+  el.append(content, more);
+  requestAnimationFrame(() => {
+    if (content.isConnected) more.hidden = content.scrollHeight <= content.clientHeight + 1;
+  });
+}
+
+// Parallel steps update disjoint variables in written order. A later step's
+// assignments must not leak into an earlier label in the same beat.
+function scopesFor(cursor, items) {
+  const { resolution, pos, inputs } = cursor;
+  const result = new Map();
+  if (!resolution) return result;
+  const watch = resolution.states[pos].watch;
+  const scope = overlay(inputs, (resolution.states[pos - 1] ?? resolution.initial).watch);
+  for (const item of items) {
+    if (item.outcome !== 'skip') {
+      for (const id of Object.keys(item.set ?? {})) if (Object.hasOwn(watch, id)) scope[id] = watch[id];
+      for (const id of item.unset ?? []) delete scope[id];
+    }
+    result.set(item.id, overlay(scope));
+  }
+  return result;
+}
+
+/** Render only authored markup. Interpolate against the saved state of the beat.
+ * @param {object} state @param {object} cursor @param {object} ui */
+function caption(state, cursor, ui) {
+  const { ctx, actions } = ui;
+  const { resolution, flow, pos } = cursor;
+  const count = (resolution ?? cursor).beats.length;
+  const scenario = flow?.scenarios.find(s => s.id === cursor.scenarioId);
+  const items = beatItems(cursor);
+  const hint = note(state, cursor, items, ctx);
+  const el = h('section', { class: 'vx-caption', dataset: { vxCaption: '' } },
+    hint && h('div', { class: 'vx-caption-note' }, hint));
+  if (state.pending || state.feedback) {
+    const prompt = promptFor(state, cursor, ui);
+    if (prompt) el.append(prompt);
+    if (state.pending) return el;
+  }
+  if (pos < 0) {
+    el.append(sentence('caption.invite', { title: ctx.tx(scenario.title).s }, ctx));
+    body(scenario.desc, cursor.inputs, el, ui);
+    return el;
+  }
+  const view = state.doc.views.find(v => v.id === state.viewId);
+  const basis = effectiveBasis(state.doc, { view, flow, scenario });
+  const counter = cursor.kind === 'data' ? 'stage' : cursor.kind === 'timeline' ? 'moment' : 'step';
+  const label = ctx.t('counter.' + counter, { i: pos + 1, n: count });
+  const raw = new Map(flow ? expandScenario(flow, scenario.id).steps.map(s => [s.id, s]) : []);
+  const scopes = scopesFor(cursor, items);
+  const selected = items.find(s => s.id === state.focusStep) ?? items[0];
+  for (const [i, item] of items.entries()) {
+    const step = raw.get(item.id) ?? item;
+    const scope = scopes.get(item.id) ?? cursor.inputs;
+    const title = renderLabel(step.label ?? step.title ?? ctx.t('event.' + step.event), ctx, scope);
+    const endpoints = flow && h('div', { class: 'vx-endpoints' },
+      item.at ? endpoint(item.at, state, ui) : endpoint(item.from, state, ui),
+      item.to && icon('arrow'), item.to && endpoint(item.to, state, ui));
+    el.append(h('div', { class: 'vx-caption-line', dataset: { vxStep: item.id ?? pos } },
+      item.outcome && item.outcome !== 'ok' && outcomeBadge(item.outcome, ctx),
+      item.status && item.status !== defaultStatus(basis, true) && statusBadge(item.status, ctx, item.refs),
+      i === 0 && button('steps', label, actions.steps),
+      items.length > 1 && flow ? button('focus-step', ctx.tx(item.label).s, () => actions.setStep(item.id),
+        { 'aria-pressed': item === selected }, title) : h('strong', null, title),
+      item.attempt && sentence('caption.attempt', { n: item.attempt }, ctx), endpoints));
+  }
+  const step = raw.get(selected.id) ?? selected;
+  const scope = scopes.get(selected.id) ?? cursor.inputs;
+  body(step.text, scope, el, ui);
+  if (step.decision) el.append(decision(step, cursor, ui, scope));
+  if (scenario && pos === count - 1 && !state.tour && !state.paneKeys.length) el.append(recap(cursor, scenario, ui));
+  return el;
+}
+
+return { caption };
+})();
+
+// engine/src/ui/inputs.js
+const __vx_86 = (function () {
+const { h, on } = __vx_0;
+const { dataText, plainText, renderLabel, renderRich } = __vx_6;
+const { coerceInput, overlay } = __vx_13;
+const { evalExpr, parseExpr } = __vx_5;
+const { DEFAULT_NUMBER_STEP, DEFAULT_RANGE_STEPS, DEFAULT_TEXT_LENGTH } = __vx_1;
+
+/** @typedef {import('./blocks.js').ComponentContext} ComponentContext */
+/** @typedef {{ok:boolean,value:unknown,error:string|null}} Result */
+
+function optionText(label, ctx) {
+  return plainText(ctx.tx(label).s.replace(/`([^`]+)`/g, '$1'));
+}
+
+function numeric(input, el) {
+  if (input.min != null) el.min = String(input.min);
+  if (input.max != null) el.max = String(input.max);
+  const step = input.type === 'range'
+    ? (input.max - input.min) / DEFAULT_RANGE_STEPS : DEFAULT_NUMBER_STEP;
+  el.step = String(input.step ?? (step || DEFAULT_NUMBER_STEP));
+}
+
+function buildControl(input, ctx, edit) {
+  const { type, options } = input;
+  const name = optionText(input.label, ctx);
+  const dataset = { vxAction: 'input', vxInput: input.id };
+  const props = { dataset, 'aria-label': name };
+  if (type === 'select' && options.length <= 4) {
+    const buttons = options.map(option => h('button', {
+      type: 'button', dataset, onclick: () => edit(option.value)
+    }, renderLabel(option.label, ctx)));
+    return {
+      el: h('div', { class: 'vx-segments', role: 'group', 'aria-label': name }, ...buttons),
+      controls: buttons,
+      write(raw) {
+        buttons.forEach((button, i) => button.setAttribute('aria-pressed', String(raw === options[i].value)));
+      }
+    };
+  }
+  if (type === 'select') {
+    const el = h('select', props, ...options.map((option, i) => {
+      const { dir, lang } = ctx.tx(option.label);
+      return h('option', { dir, lang, value: i }, optionText(option.label, ctx));
+    }));
+    on(el, 'change', () => edit(options[el.selectedIndex]?.value));
+    return { el, controls: [el], write(raw) { el.selectedIndex = options.findIndex(o => o.value === raw); } };
+  }
+  if (type === 'toggle') {
+    const el = h('input', { ...props, type: 'checkbox', role: 'switch' });
+    on(el, 'change', () => edit(el.checked));
+    return { el, controls: [el], write(raw) { el.checked = raw === true; } };
+  }
+  const el = h('input', {
+    ...props, type: type === 'list' ? 'text' : type, dir: type === 'text' ? 'auto' : 'ltr'
+  });
+  if (type === 'text') el.maxLength = input.maxLength ?? DEFAULT_TEXT_LENGTH;
+  if (type === 'range' || type === 'number') numeric(input, el);
+  on(el, 'input', () => edit(el.value));
+  return {
+    el, controls: [el],
+    write(raw) { el.value = Array.isArray(raw) ? raw.join(', ') : String(raw); }
+  };
+}
+
+function field(input, value, ctx, onChange, getValues) {
+  const { id, type, unit, validate } = input;
+  const rule = validate && parseExpr(validate);
+  const control = buildControl(input, ctx, raw => update(raw, true));
+  const readout = h('output', { dir: 'ltr' });
+  const error = h('div', { class: 'vx-validation', role: 'status', dataset: { vxError: id } });
+  const reset = h('button', {
+    type: 'button', dataset: { vxAction: 'input-reset' },
+    onclick() {
+      update(input.value, true, true);
+      control.controls[0].focus();
+    }
+  }, ctx.t('inputs.resetone'));
+  const el = h('div', { class: 'vx-input', dir: ctx.dir, dataset: { vxField: id } },
+    h('div', { class: 'vx-label' }, renderLabel(input.label, ctx)),
+    h('div', { class: 'vx-toolbar' }, control.el, readout, reset),
+    input.help && renderRich(input.help, ctx), error);
+
+  function update(raw, report, write = false) {
+    // Retain the native draft and caret on input. In particular a partial
+    // decimal can have an empty .value while the user is still typing.
+    if (write || type === 'select') control.write(raw);
+    const result = coerceInput(input, raw);
+    const scope = overlay(getValues(), null);
+    scope[id] = result.ok ? result.value : raw;
+    if (result.ok && rule && (rule.error || !evalExpr(rule.ast, scope).value)) {
+      result.ok = false;
+      result.value = null;
+      result.error = 'input.invalid';
+    }
+    for (const item of control.controls) item.setAttribute('aria-invalid', String(!result.ok));
+    error.replaceChildren();
+    if (!result.ok) error.append(input.error ? renderRich(input.error, ctx, scope) : ctx.t(result.error));
+    error.hidden = result.ok;
+    readout.replaceChildren();
+    if (type === 'range') readout.append(String(raw));
+    if (unit) readout.append(' ', dataText(unit, ctx));
+    readout.hidden = !unit && type !== 'range';
+    reset.hidden = result.ok && JSON.stringify(result.value) === JSON.stringify(input.value);
+    if (report) onChange(raw, result);
+  }
+  update(value, false, true);
+  return { el, reset, restore: () => update(input.value, true, true) };
+}
+
+/** The caller supplies current applied values for cross-field validation.
+ * @param {object} input @param {unknown} value @param {ComponentContext} ctx
+ * @param {(raw:unknown,result:Result)=>void} onChange @param {()=>object} [getValues]
+ * @returns {HTMLElement}
+ */
+function renderInput(input, value, ctx, onChange, getValues = () => null) {
+  return field(input, value, ctx, onChange, getValues).el;
+}
+
+/** @param {object[]} inputs @param {()=>object} getValues @param {ComponentContext} ctx
+ * @param {(id:string,raw:unknown,result:Result)=>void} onChange @returns {HTMLElement}
+ */
+function renderInputs(inputs, getValues, ctx, onChange) {
+  const reset = h('button', {
+    type: 'button', dataset: { vxAction: 'inputs-reset' },
+    onclick() {
+      for (const entry of fields) if (!entry.reset.hidden) entry.restore();
+    }
+  }, ctx.t('inputs.reset'));
+  const refresh = () => { reset.hidden = fields.every(entry => entry.reset.hidden); };
+  const fields = inputs.map(input => {
+    const values = getValues();
+    const current = Object.hasOwn(values, input.id) ? values[input.id] : input.value;
+    return field(input, current, ctx, (raw, result) => {
+      refresh();
+      onChange(input.id, raw, result);
+    }, getValues);
+  });
+  refresh();
+  return h('div', { class: 'vx-inputs' }, ...fields.map(entry => entry.el), reset);
+}
+
+return { renderInput, renderInputs };
+})();
+
+// engine/src/ui/scenario-strip.js
+const __vx_87 = (function () {
+const { h, icon } = __vx_0;
+const { dataText, renderLabel, renderRich, sentence, plainText } = __vx_6;
+const { inputCursors } = __vx_70;
+const { checkedValues } = __vx_71;
+const { defaultsOf } = __vx_13;
+const { beatOfStep, expandScenario } = __vx_14;
+const { effectiveBasis } = __vx_15;
+const { basisBadge, outcomeBadge } = __vx_21;
+const { renderInputs } = __vx_86;
+const { button } = __vx_80;
+
+function why(cursor, { ctx, actions }) {
+  const match = cursor.resolution.pick;
+  if (cursor.mode === 'fixed') return ctx.t('why.fixed');
+  if (!match) return null;
+  const title = ctx.tx(cursor.flow.scenarios.find(s => s.id === match.scenarioId).title).s;
+  if (cursor.mode === 'manual') return h('div', null, sentence('why.manual', { title }, ctx), ' ',
+    button('follow', ctx.t('why.follow'), () => actions.followInputs(cursor.key)));
+  return sentence(match.because ? 'why.auto' : 'why.auto.plain', { title, because: ctx.tx(match.because).s }, ctx);
+}
+
+function scenarios(state, cursor, ui) {
+  const { ctx, actions } = ui;
+  const { flow, mode, scenarioId, key } = cursor;
+  const current = flow.scenarios.find(s => s.id === scenarioId);
+  const choices = h('div', { class: 'vx-choices' });
+  const strip = h('div', { class: 'vx-path' },
+    flow.title && h('strong', null, renderLabel(flow.title, ctx)), choices);
+  const fixed = mode === 'fixed';
+  const single = flow.scenarios.length === 1;
+  const menu = flow.scenarios.length > 4;
+  function chip(s, detailed) {
+    const view = state.doc.views.find(v => v.id === state.viewId);
+    const basis = effectiveBasis(state.doc, { view, flow, scenario: s });
+    return button('scenario', ctx.tx(s.title).s, () => actions.pickScenario({ key, scenario: s.id }), {
+      title: plainText(ctx.tx(s.desc ?? s.title).s), 'aria-pressed': scenarioId === s.id,
+      dataset: { vxAction: 'scenario', vxScenario: s.id }
+    }, detailed ? outcomeBadge(s.outcome, ctx) : icon(s.outcome), renderLabel(s.title, ctx),
+    detailed && basisBadge(basis, ctx), detailed && s.desc && renderRich(s.desc, ctx));
+  }
+  if (fixed || single) {
+    choices.append(icon(current.outcome), renderLabel(current.title, ctx));
+    if (single && !cursor.list.length) return strip;
+  } else if (menu) {
+    const list = h('div', { class: 'vx-menu', hidden: true }, ...flow.scenarios.map(s => chip(s, true)));
+    const toggle = button('scenarios', ctx.tx(current.title).s, () => {
+      list.hidden = !list.hidden;
+      toggle.setAttribute('aria-expanded', String(!list.hidden));
+    }, { 'aria-expanded': false }, icon(current.outcome), renderLabel(current.title, ctx));
+    choices.append(toggle, list);
+  } else choices.append(...flow.scenarios.map(s => chip(s, false)));
+
+  const reason = why(cursor, ui);
+  if (reason) strip.append(h('div', { class: 'vx-why', dataset: { vxWhy: mode } }, reason));
+  const controls = h('div', { class: 'vx-choices' });
+  if (current.failure?.step) controls.append(button('failure', ctx.t('strip.failure'), () =>
+    actions.seek(beatOfStep(cursor.resolution, expandScenario(flow, scenarioId), current.failure.step))));
+  if (!single && !state.paneKeys.length) {
+    const others = flow.scenarios.filter(s => s.id !== scenarioId);
+    const list = h('div', { class: 'vx-menu', hidden: true }, ...others.map(s =>
+      button('compare-with', ctx.tx(s.title).s, () => actions.compareWith({ viewId: state.viewId, scenario: s.id }),
+        { dataset: { vxAction: 'compare-with', vxScenario: s.id } }, icon(s.outcome), renderLabel(s.title, ctx))));
+    const toggle = button('compare', ctx.t('strip.compare'), () => {
+      list.hidden = !list.hidden;
+      toggle.setAttribute('aria-expanded', String(!list.hidden));
+    }, { 'aria-expanded': false });
+    controls.append(toggle, list);
+  }
+  if (controls.childElementCount) strip.append(controls);
+  return strip;
+}
+
+function values(state) {
+  const data = Object.create(null);
+  for (const c of inputCursors(state)) {
+    for (const input of c.list) {
+      if (Object.hasOwn(c.locked ?? {}, input.id)) continue;
+      data[input.id] = c.drafts[input.id] ? c.drafts[input.id].raw : c.inputs[input.id];
+    }
+  }
+  return data;
+}
+
+function randomValue(input) {
+  const pick = n => Math.floor(Math.random() * n);
+  const min = input.min ?? 0;
+  const max = input.max ?? min + 100;
+  const step = input.step ?? 1;
+  const number = () => min + step * pick(1 + Math.floor((max - min) / step));
+  switch (input.type) {
+    case 'number':
+    case 'range': return number();
+    case 'select': return input.options[pick(input.options.length)].value;
+    case 'toggle': return Boolean(pick(2));
+    case 'list': return input.value.map(v => typeof v === 'number' ? number() : v);
+    default: return input.value;
+  }
+}
+
+function randomize(cursor, actions) {
+  const raw = Object.create(null);
+  for (const input of cursor.list) raw[input.id] = randomValue(input);
+  if (cursor.view.algo === 'binary-search') raw.array.sort((a, b) => a - b);
+  const values = checkedValues(cursor.list, raw, cursor.inputs);
+  actions.setAlgorithmValues({ key: cursor.key, raw: values });
+}
+
+/** @param {object} state @param {object} ui */
+function scenarioStrip(state, ui) {
+  const { ctx, actions } = ui;
+  const strip = h('section', { class: 'vx-strip', dataset: { vxStrip: '' } });
+  const panes = inputCursors(state);
+  const list = new Map();
+  for (const cursor of panes) {
+    if (cursor.flow) strip.append(scenarios(state, cursor, ui));
+    for (const input of cursor.list) if (!Object.hasOwn(cursor.locked ?? {}, input.id)) list.set(input.id, input);
+  }
+  if (state.split) strip.append(button('close-split', ctx.t('strip.close'), actions.closeSplit));
+  if (!list.size) return strip;
+  strip.append(button('inputs', ctx.t('inputs.open', { n: list.size }), actions.disclose,
+    { 'aria-expanded': ui.inputsOpen }));
+  if (ui.inputsOpen) {
+    const cursor = panes[0];
+    const panel = h('div', { class: 'vx-input-panel' });
+    for (const [n, preset] of (cursor.view?.presets ?? []).entries()) {
+      panel.append(button('preset', ctx.tx(preset.label).s, () => actions.applyPreset({ n }),
+        { title: ctx.tx(preset.text ?? preset.label).s }, renderLabel(preset.label, ctx)));
+    }
+    const fields = renderInputs([...list.values()], () => values(ui.get()), ctx, ui.edit);
+    panel.append(fields);
+    if (cursor.kind === 'algorithm') {
+      for (const key of ['graph', 'tree']) {
+        if (cursor.inputs[key]) panel.append(dataText(JSON.stringify(cursor.inputs[key]), ctx));
+      }
+      fields.querySelector('[data-vx-action="inputs-reset"]').replaceWith(
+        button('inputs-reset', ctx.t('inputs.reset'), () =>
+          actions.setAlgorithmValues({ key: cursor.key, raw: defaultsOf(cursor.list) })));
+      panel.append(button('random', ctx.t('inputs.random'), () => randomize(cursor, actions)));
+      panel.append(button('apply', ctx.t('inputs.apply'), () => actions.applyInputs(cursor.key),
+        { disabled: Object.values(cursor.drafts).some(d => d.error) }));
+    }
+    strip.append(panel);
+  }
+  return strip;
+}
+
+return { scenarioStrip };
+})();
+
+// engine/src/ui/playback.js
+const __vx_88 = (function () {
+const { h, icon, on } = __vx_0;
+const { cursorAt, inputCursors, beatItems } = __vx_70;
+const { speeds } = __vx_69;
+const { beatOfStep, expandScenario } = __vx_14;
+const { defaultStatus, effectiveBasis } = __vx_15;
+const { dataText, renderLabel } = __vx_6;
+const { statusBadge } = __vx_21;
+const { button } = __vx_80;
+
+function marks(player, cursor, pending, ctx) {
+  const ticks = h('div', { class: 'vx-ticks', 'aria-hidden': true });
+  const scenario = cursor.flow?.scenarios.find(s => s.id === cursor.scenarioId);
+  const failure = scenario?.failure?.step;
+  const pin = failure && beatOfStep(cursor.resolution, expandScenario(cursor.flow, scenario.id), failure);
+  const fork = player.fork ?? player.diverge;
+  let last, run, size;
+  for (const [n, mark] of player.marks.entries()) {
+    const outcome = pending && n > player.pos ? 'neutral' :
+      fork !== null ? n < fork ? 'neutral' : scenario?.outcome ?? mark.outcome : mark.outcome;
+    if (player.count > 60 && outcome === last) {
+      run.style.flexGrow = String(++size);
+    } else {
+      run = h('span', { class: player.count > 60 ? 'vx-run' : 'vx-tick', dataset: { vxOutcome: outcome } },
+        outcome === 'retry' && player.count <= 60 && icon('retry'));
+      size = 1;
+      last = outcome;
+      ticks.append(run);
+    }
+  }
+  function marker(index, name, title) {
+    if (index == null || index < 0) return;
+    const percent = Math.min(100, (index + 0.5) * 100 / player.count);
+    ticks.append(h('span', { class: 'vx-marker', title, style: { insetInlineStart: percent + '%' },
+      dataset: { vxMark: name } }, icon(name)));
+  }
+  marker(pin, 'failure-pin', ctx.t('failure.point'));
+  marker(fork, 'fork', ctx.t(player.fork === null ? 'strip.diverge' : 'caption.fork', { k: fork }));
+  return ticks;
+}
+
+function scrubber(ui) {
+  let frame, hold;
+  const slider = h('input', { type: 'range', dir: 'ltr', dataset: { vxAction: 'seek' } });
+  const bubble = h('output', { class: 'vx-bubble', hidden: true });
+  const track = h('div', { class: 'vx-track' }, slider, bubble);
+  function preview() {
+    const player = ui.stage.player();
+    const pos = slider.valueAsNumber;
+    const label = player.marks[pos]?.label ?? '';
+    bubble.textContent = (pos + 1) + ' · ' + [...label].slice(0, 18).join('');
+  }
+  on(slider, 'input', () => {
+    if (!bubble.hidden) preview();
+    if (!frame) frame = requestAnimationFrame(() => {
+      frame = null;
+      if (slider.isConnected) ui.actions.seek(slider.valueAsNumber);
+    });
+  });
+  on(slider, 'pointerdown', () => {
+    if (!ui.phone) return;
+    hold = setTimeout(() => {
+      track.classList.add('vx-holding');
+      bubble.hidden = false;
+      preview();
+    }, 300);
+  });
+  function release() {
+    clearTimeout(hold);
+    track.classList.remove('vx-holding');
+    bubble.hidden = true;
+  }
+  on(slider, 'pointerup', release);
+  on(slider, 'pointercancel', release);
+  on(slider, 'blur', release);
+  return {
+    track,
+    sync(player, state, rebuild) {
+      slider.min = String(player.minPos);
+      slider.max = String(player.count - 1);
+      if (!frame) slider.value = String(player.pos);
+      slider.setAttribute('aria-label', ui.ctx.t('play.steps'));
+      slider.setAttribute('aria-valuetext', player.pos + 1 + ' / ' + player.count);
+      track.style.setProperty('--progress', (player.pos + 1) * 100 / player.count + '%');
+      if (rebuild || state.pending) {
+        track.querySelector('.vx-ticks')?.remove();
+        track.prepend(marks(player, cursorAt(state), state.pending, ui.ctx));
+      }
+    }
+  };
+}
+
+/** Preserve the native range control and its pointer capture across seeks.
+ * @param {HTMLElement} bar @param {object} ui */
+function createTransport(bar, ui) {
+  const { actions, ctx } = ui;
+  const { t } = ctx;
+  const track = scrubber(ui);
+  const row = h('div', { class: 'vx-transport', dir: 'ltr' });
+  const group = h('div', { class: 'vx-transport-group' });
+  const options = h('div', { class: 'vx-options' });
+  const control = (name, fn) => button(name, t('play.' + name), fn, {}, icon(name));
+  const prev = control('prev', actions.prev);
+  const play = control('play', actions.playPause);
+  const next = control('next', actions.next);
+  const counter = button('steps', t('play.steps'), actions.steps, { class: 'vx-button vx-counter', dir: 'ltr' });
+  const open = control('options', actions.options);
+  const restart = control('restart', actions.restart);
+  const speed = h('select', { dir: 'ltr', dataset: { vxAction: 'speed' },
+    onchange: event => actions.setSpeed(Number(event.target.value)) },
+  ...speeds.map(x => h('option', { value: x }, x + '×')));
+  const predict = button('predict', t('play.predict'), () => actions.setPredict(!ui.get().predict));
+  group.append(prev, play, next);
+  row.append(open, group, counter);
+  bar.append(row);
+
+  return function update(state, player, rebuild) {
+    bar.hidden = !player;
+    if (!player) return;
+    if (rebuild) {
+      if (ui.phone) {
+        bar.prepend(track.track);
+        options.replaceChildren(restart, speed, predict);
+        ui.panel.prepend(options);
+      } else {
+        row.prepend(restart);
+        counter.before(speed, predict, track.track);
+      }
+      for (const el of [prev, next, open, restart, counter, speed, predict]) {
+        const label = t('play.' + el.dataset.vxAction);
+        el.setAttribute('aria-label', label);
+        el.title = label;
+      }
+      predict.textContent = t('play.predict');
+      predict.hidden = state.paneKeys.length > 0 || !cursorAt(state)?.resolution?.steps.some(s =>
+        s.predict || s.decision?.options?.length);
+    }
+    open.hidden = !ui.phone;
+    open.setAttribute('aria-expanded', String(ui.options));
+    prev.disabled = player.pos === player.minPos;
+    const end = player.pos === player.count - 1;
+    next.disabled = end || Boolean(state.pending);
+    play.disabled = Boolean(state.pending);
+    const kind = state.playing ? 'pause' : end ? 'replay' : 'play';
+    play.title = t('play.' + kind);
+    play.setAttribute('aria-label', play.title);
+    play.dataset.vxAction = kind;
+    play.replaceChildren(icon(kind));
+    predict.setAttribute('aria-pressed', String(state.predict));
+    speed.value = String(state.speed);
+    counter.textContent = player.pos + 1 + ' / ' + player.count;
+    track.sync(player, state, rebuild);
+  };
+}
+
+function rowContent(cursor, b, state, ctx) {
+  const scenario = cursor.flow?.scenarios.find(s => s.id === cursor.scenarioId);
+  const view = state.doc.views.find(v => v.id === state.viewId);
+  const basis = effectiveBasis(state.doc, { view, flow: cursor.flow, scenario });
+  return beatItems(cursor, b).map(item => h('span', { class: 'vx-step-label' },
+    icon(item.outcome ?? 'ok'), dataText(ctx.tx(item.label ?? item.title ?? item.text ?? item.event ?? '').s, ctx),
+    item.status && item.status !== defaultStatus(basis, true) && statusBadge(item.status, ctx, item.refs)));
+}
+
+/** @param {object} state @param {object} player @param {object} ui */
+function stepsList(state, player, { ctx, actions }) {
+  const panes = inputCursors(state);
+  const cursor = panes[0];
+  const scenario = cursor.flow?.scenarios.find(s => s.id === cursor.scenarioId);
+  const list = h('div', { class: 'vx-step-list' });
+  const content = h('section', null, h('h2', null, cursor.flow?.title && renderLabel(cursor.flow.title, ctx),
+    scenario && ' · ', scenario && renderLabel(scenario.title, ctx)), list);
+  const off = new Map();
+  if (cursor.resolution?.off.length) {
+    const raw = expandScenario(cursor.flow, scenario.id).steps;
+    for (const step of cursor.resolution.off) {
+      const pos = cursor.resolution.beatOf[step.after] ?? -1;
+      if (!off.has(pos)) off.set(pos, []);
+      off.get(pos).push(raw.find(s => s.id === step.id));
+    }
+  }
+  function omitted(b) {
+    for (const step of off.get(b) ?? []) list.append(h('div', { class: 'vx-off' },
+      ctx.t('stepslist.off'), ' ', h('code', { dir: 'ltr' }, step.when)));
+  }
+  const windowed = player.count > 200;
+  const height = 52;
+  let start;
+  function draw(center) {
+    const from = windowed ? Math.max(0, center - 40) : 0;
+    if (start === from) return;
+    start = from;
+    const to = windowed ? Math.min(player.count, center + 41) : player.count;
+    list.replaceChildren();
+    list.style.paddingBlock = (from * height) + 'px ' + ((player.count - to) * height) + 'px';
+    if (!from) omitted(-1);
+    for (let b = from; b < to; b++) {
+      const hidden = state.pending && b > player.pos;
+      const cells = hidden ? ['—'] : panes.flatMap(c => rowContent(c, b, state, ctx));
+      const labels = h('span', { class: 'vx-step-labels' }, ...cells);
+      const row = button('seek-step', (b + 1) + ' ' + labels.textContent, () => {
+        actions.setOverlay(null);
+        player.seek(b);
+      }, { 'aria-current': b === player.pos ? 'step' : 'false', disabled: hidden,
+        dataset: { vxAction: 'seek-step', vxStep: b, vxActive: b === player.pos, vxDone: b < player.pos } },
+      h('bdi', { dir: 'ltr' }, b + 1), labels);
+      if (windowed) row.style.blockSize = height + 'px';
+      list.append(row);
+      omitted(b);
+    }
+  }
+  draw(Math.max(0, player.pos));
+  if (windowed) on(list, 'scroll', () => draw(Math.floor(list.scrollTop / height)));
+  requestAnimationFrame(() => list.querySelector('[aria-current="step"]')?.scrollIntoView({ block: 'center' }));
+  return content;
+}
+
+return { createTransport, stepsList };
+})();
+
+// engine/src/ui/shell.js
+const __vx_89 = (function () {
+const { h, icon, on } = __vx_0;
+const { createI18n } = __vx_76;
+const { renderRich, dataText } = __vx_6;
+const { applyTheme } = __vx_77;
+const { createKeys } = __vx_18;
+const { createHistory } = __vx_71;
+const { themes } = __vx_67;
+const { cursorAt, inputCursors, beatItems } = __vx_70;
+const { createActions } = __vx_72;
+const { createPlayback } = __vx_69;
+const { liveRegion, saveFocus } = __vx_20;
+const { usageIndex } = __vx_74;
+const { strings } = __vx_78;
+const { button, topbar } = __vx_80;
+const { viewbar } = __vx_81;
+const { createStage } = __vx_83;
+const { legend } = __vx_84;
+const { caption } = __vx_85;
+const { scenarioStrip } = __vx_87;
+const { createTransport, stepsList } = __vx_88;
+const { renderCode } = __vx_11;
+
+function dictionary(views) {
+  const tables = { ar: Object.create(null), en: Object.create(null) };
+  for (const lang of ['ar', 'en']) {
+    Object.assign(tables[lang], strings[lang]);
+    for (const [name, entry] of Object.entries(views)) {
+      for (const [key, value] of Object.entries(entry.strings?.[lang] ?? {})) tables[lang][name + '.' + key] = value;
+    }
+  }
+  return tables;
+}
+
+function preserveFocus(root, render) {
+  const active = document.activeElement;
+  const action = active?.dataset.vxAction;
+  const controls = () => [...root.querySelectorAll('[data-vx-action]')].filter(el => el.dataset.vxAction === action);
+  const index = action ? controls().indexOf(active) : -1;
+  render();
+  if (index < 0 || active.isConnected) return;
+  const replacement = controls()[index];
+  replacement?.focus({ preventScroll: true });
+  if (active.selectionStart != null && replacement?.setSelectionRange) {
+    replacement.setSelectionRange(active.selectionStart, active.selectionEnd);
+  }
+}
+
+function shortcuts(ui) {
+  const { actions, get } = ui;
+  function walk(offset) {
+    const state = get();
+    const views = state.doc.views.filter(v => !v.hidden);
+    const index = views.findIndex(v => v.id === state.viewId);
+    return actions.go(views[index + offset]?.id);
+  }
+  const keymap = {
+    playPause: actions.playPause, next: actions.next, prev: actions.prev, restart: actions.restart,
+    level: actions.level, prevView: () => walk(-1), nextView: () => walk(1),
+    language: ui.language, theme: ui.theme, closeOverlay: ui.close,
+    closeSplit: actions.closeSplit, clearSelection: () => get().selection ? actions.clearSelection() : false,
+    tourExit: () => get().tour ? actions.tourExit() : false,
+    nextStop: () => actions.tourGo(get().tour.stop + 1), prevStop: () => actions.tourGo(get().tour.stop - 1),
+    tour: () => get().tour ? actions.tourExit() : actions.tourStart()
+  };
+  for (const name of ['fit', 'zoomIn', 'zoomOut']) keymap[name] = () => {
+    if (!ui.stage.supports(name)) return false;
+    actions.interrupt();
+    ui.stage.invoke(name);
+  };
+  return createKeys(keymap, { single: get().keys, guided: () => Boolean(get().tour) });
+}
+
+/** @param {HTMLElement} root @param {object} store @param {object} runtime */
+function mountShell(root, store, runtime) {
+  const { get } = store;
+  const { doc } = get();
+  const { prefs, errors, motion } = runtime;
+  const phone = matchMedia('(width < 700px)');
+  const header = h('div', { class: 'vx-header' });
+  const work = h('main', { class: 'vx-work' });
+  const stageEl = h('div', { class: 'vx-stage' });
+  const inspector = h('aside', { class: 'vx-inspector', hidden: true });
+  const panel = h('div', { class: 'vx-strip-panel' });
+  const tools = h('div');
+  const zoom = h('div', { class: 'vx-zoom' });
+  const hud = h('div', { class: 'vx-hud' }, panel, tools);
+  const narration = h('div', { class: 'vx-narration-slot' });
+  const live = h('div', { class: 'vx-live' });
+  const announce = liveRegion(live);
+  const bar = h('footer', { class: 'vx-player', dir: 'ltr', dataset: { vxPlayback: '' } });
+  const modal = h('dialog', { class: 'vx-dialog' });
+  const canvas = h('div', { class: 'vx-canvas' }, hud, stageEl, zoom);
+  work.append(canvas, inspector);
+  root.className = 'vx-shell';
+  root.dataset.vxSide = get().lang === 'ar' ? 'left' : 'right';
+  root.replaceChildren(header, work, narration, bar, live, modal);
+  const clock = createPlayback(key => actions.advance(key));
+  const draftTimers = new Map();
+  const history = createHistory(store, hash => actions.applyHash(hash));
+  const actions = createActions(store, commit);
+  const ctx = {
+    doc, externalLinks: doc.rendered.externalLinks !== false, checks: prefs.checks,
+    get lang() { return get().lang; }, get dir() { return get().lang === 'ar' ? 'rtl' : 'ltr'; },
+    ...createI18n({ strings: dictionary(runtime.views), getLang: () => get().lang }),
+    mountFigure: (el, id) => stage.mountFigure(el, id),
+    actions: {
+      openView: actions.go,
+      select(sel) {
+        const views = usageIndex(doc).get(sel.id)?.views ?? [];
+        if (views.length && !views.includes(get().viewId)) actions.go(views[0]);
+        actions.select({ sel, origin: 'auto' });
+      },
+      pickScenario: (flow, scenario) => actions.seekStep({ flow, scenario }),
+      seekStep: (flow, scenario, step) => actions.seekStep({ flow, scenario, step }),
+      openSource: ref => popup(renderCode({ ref }, ctx), ctx.t('item.code')),
+      showTerm(id) {
+        const term = doc.glossary?.find(g => (g.id ?? g.term) === id);
+        if (term) popup(h('section', null, h('h2', null, dataText(term.term, ctx)),
+          term.aka && dataText(term.aka.join(' · '), ctx), renderRich(term.def, ctx)), term.term);
+      }
+    }
+  };
+  const stage = createStage(stageEl, store, { ...runtime, actions, ctx });
+  const ui = {
+    actions, get, ctx, stage, panel, edit, close,
+    get phone() { return phone.matches; },
+    more: false, options: false, legendOpen: false, inputsOpen: false,
+    theme: () => actions.setTheme(themes[(themes.indexOf(get().theme) + 1) % themes.length]),
+    language: () => actions.setLang(get().lang === 'ar' ? 'en' : 'ar')
+  };
+  function refresh() {
+    preserveFocus(root, () => draw(get(), get(), 'ui'));
+  }
+  Object.assign(actions, {
+    more() { ui.more = !ui.more; actions.interrupt(); refresh(); },
+    options() { ui.options = !ui.options; refresh(); },
+    legend() { ui.legendOpen = !ui.legendOpen; actions.interrupt(); refresh(); },
+    disclose() { ui.inputsOpen = !ui.inputsOpen; actions.interrupt(); refresh(); },
+    openInputs() { ui.inputsOpen = true; ui.options = true; actions.interrupt(); refresh(); },
+    steps() { actions.setOverlay('steps'); },
+    playPause() { return get().playing ? actions.pause() : actions.play(); }
+  });
+  const transport = createTransport(bar, ui);
+  const keys = shortcuts(ui);
+  let restoreFocus;
+
+  function popup(content, label) {
+    actions.interrupt();
+    if (!modal.open) restoreFocus = saveFocus(stageEl.firstElementChild);
+    modal.setAttribute('aria-label', label);
+    modal.replaceChildren(button('close', ctx.t('data.collapse'), close, {}, icon('close')), content);
+    if (!modal.open) modal.showModal();
+  }
+  function close() {
+    if (modal.open) {
+      if (get().overlay) actions.setOverlay(null);
+      else modal.close();
+    } else if (ui.more) ui.more = false;
+    else if (ui.legendOpen) ui.legendOpen = false;
+    else if (panel.querySelector('.vx-menu:not([hidden])')) {
+      for (const menu of panel.querySelectorAll('.vx-menu')) menu.hidden = true;
+    } else if (ui.options) ui.options = false;
+    else return false;
+    refresh();
+    return true;
+  }
+
+  function edit(id, raw, result) {
+    clearTimeout(draftTimers.get(id));
+    draftTimers.delete(id);
+    const flow = inputCursors(get()).some(c => c.flow);
+    actions.input({ id, raw, draft: flow });
+    if (!flow || !result.ok) return;
+    const key = get().cursorKey;
+    const pending = inputCursors(get()).find(c => c.drafts[id])?.drafts[id];
+    draftTimers.set(id, setTimeout(() => {
+      draftTimers.delete(id);
+      const draft = inputCursors(get()).find(c => c.drafts[id])?.drafts[id];
+      if (get().cursorKey === key && draft && draft === pending && !draft.error) actions.input({ id, raw: draft.raw });
+    }, 150));
+  }
+
+  function draw(state, old, name) {
+    const viewChanged = !old || old.viewId !== state.viewId || old.split !== state.split;
+    const language = !old || old.lang !== state.lang;
+    const theme = !old || old.theme !== state.theme;
+    if (language) {
+      document.documentElement.lang = state.lang;
+      document.documentElement.dir = ctx.dir;
+      document.title = ctx.tx(doc.meta.title).s;
+    }
+    if (theme) applyTheme(state.theme);
+    const cursor = cursorAt(state);
+    const rebuild = viewChanged || language || theme || name === 'ui' || name === 'input' ||
+      old.pending !== state.pending ||
+      inputCursors(state).some(c => {
+        const before = old.cursors.get(c.key);
+        return c.resolution !== before?.resolution || c.items !== before?.items || c.inputs !== before?.inputs;
+      });
+    if (viewChanged) {
+      ui.inputsOpen = ['algorithm', 'simulation', 'chart'].includes(cursor?.kind);
+      ui.options = false;
+      ui.legendOpen = false;
+      ui.more = false;
+    }
+    if (name === 'setLang') ui.more = false;
+    if (rebuild) {
+      header.replaceChildren(topbar(state, ui), viewbar(state, ui));
+      panel.querySelector('.vx-strip')?.remove();
+      panel.append(scenarioStrip(state, ui));
+      panel.hidden = ui.phone && !ui.options;
+      hud.classList.toggle('vx-options-open', ui.phone && ui.options);
+    }
+    stage.update(state, old, name);
+    tools.replaceChildren(legend(state, ui));
+    if (rebuild) {
+      zoom.replaceChildren();
+      for (const method of ui.phone ? ['fit'] : ['zoomOut', 'zoomIn', 'fit']) {
+        if (stage.supports(method)) zoom.append(button(method, ctx.t('tool.' + method.toLowerCase()), () => {
+          actions.interrupt();
+          stage.invoke(method);
+        }, {}, icon(method.toLowerCase())));
+      }
+    }
+    const player = stage.player();
+    transport(state, player, rebuild);
+    if (player && !state.paneKeys.length) {
+      narration.replaceChildren(caption(state, cursor, ui));
+      if (cursor.pos !== (old && cursorAt(old)?.pos) && name !== 'advance') {
+        const label = beatItems(cursor).map(item => ctx.tx(item.label ?? item.title ?? item.text).s).join(' · ');
+        announce((cursor.pos + 1) + ' / ' + player.count + ' ' + label, { playing: !!state.playing });
+      }
+    } else {
+      narration.replaceChildren();
+      if (state.split) for (const pane of stage.panes()) {
+        pane.caption.replaceChildren(caption(state, cursorAt(state, pane.key), ui));
+      }
+    }
+    if (state.overlay === 'steps' && player && old?.overlay !== 'steps') {
+      popup(stepsList(state, player, ui), ctx.t('play.steps'));
+    } else if (!state.overlay && old?.overlay && modal.open) modal.close();
+    keys.setSingle(state.keys);
+    clock.sync(player, state);
+  }
+
+  function commit(state, old, name) {
+    const field = { setLang: 'lang', setTheme: 'theme', setPredict: 'predict', setKeys: 'keys' }[name];
+    if (field) prefs.persist(field, state[field]);
+    if (state.motion !== old?.motion) {
+      root.dataset.vxMotion = state.motion;
+      motion.setInstant(state.motion === 'instant');
+    }
+    if (state.cursorKey !== old?.cursorKey || name === 'applyHash' || name === 'restore') {
+      for (const timer of draftTimers.values()) clearTimeout(timer);
+      draftTimers.clear();
+    }
+    for (const cursor of inputCursors(state)) {
+      if (!cursor.resolution || cursor.resolution === old?.cursors.get(cursor.key)?.resolution) continue;
+      for (const { code, path, message } of cursor.resolution.errors) errors.push({ source: 'template', code, path, message });
+    }
+    const draft = name === 'input' && inputCursors(state).every(c => c.inputs === old.cursors.get(c.key)?.inputs);
+    if (draft && cursorAt(state)?.kind === 'flow' && document.activeElement?.dataset.vxInput) return;
+    preserveFocus(root, () => draw(state, old, name));
+    if (old && !draft && name !== 'restore') history(state, old, name);
+  }
+
+  on(document, 'keydown', event => keys.dispatch(event));
+  on(stageEl, 'click', event => {
+    const control = event.target.closest('[data-vx-action]');
+    if (control && !['entity', 'view', 'scenario', 'step', 'input'].includes(control.dataset.vxAction)) {
+      actions.interrupt();
+    }
+  });
+  on(document, 'visibilitychange', () => { if (document.hidden) actions.interrupt(); });
+  on(modal, 'cancel', event => { event.preventDefault(); close(); });
+  on(modal, 'close', () => restoreFocus?.());
+  on(phone, 'change', refresh);
+  on(globalThis, 'resize', () => stage.resize());
+  commit(get(), null, 'boot');
+  return { actions, stage, inspector, ctx };
+}
+
+return { mountShell };
+})();
+
+// engine/src/main.js
+const __vx_90 = (function () {
+const { VIEWS, SCHEMAS, TRACERS } = __vx_61;
+const { normalize } = __vx_16;
+const { validate } = __vx_63;
+const { createSandboxPolicy, createSandbox } = __vx_64;
+const { createStore } = __vx_65;
+const { createMeasure } = __vx_28;
+const { createMotion } = __vx_66;
+const { createPrefs } = __vx_67;
+const { decodeHash } = __vx_71;
+const { initialState } = __vx_72;
+const { publicApi } = __vx_75;
+const { mountShell } = __vx_89;
+const { documentError } = __vx_82;
+
+function codeFiles(doc) {
+  const files = [];
+  for (const view of doc.views) {
+    const file = (view.tracer ?? view.model ?? view.code)?.file;
+    if (!file) continue;
+    const surface = view.tracer ? 'tracer' : view.model ? 'model' : 'view';
+    files.push({ id: file, surface, code: doc.rendered.code?.[file] });
+  }
+  return files;
+}
+
+async function boot() {
+  const root = document.getElementById('vx-root');
+  root.querySelector('p')?.remove();
+  const errors = [];
+  const report = reason => errors.push({ source: 'page', message: String(reason?.message ?? reason) });
+  globalThis.addEventListener('error', event => report(event.error ?? event.message));
+  globalThis.addEventListener('unhandledrejection', event => report(event.reason));
+
+  const policy = createSandboxPolicy();
+  let doc, findings;
+  try {
+    if (globalThis.trustedTypes && !policy) throw new Error('Trusted Types policy vx unavailable');
+    const raw = JSON.parse(document.getElementById('vx-doc').textContent);
+    if (raw?.vx > 1) {
+      documentError(root, [{ code: 'E001', path: 'vx', message: 'Unsupported document version' }]);
+      return;
+    }
+    doc = normalize(raw, SCHEMAS);
+    findings = validate(doc, SCHEMAS, { schema: 'resolved' });
+  } catch (error) {
+    documentError(root, [{ code: 'E005', path: '$', message: error.message }]);
+    return;
+  }
+  if (findings.some(f => f.severity === 'error')) {
+    documentError(root, findings);
+    return;
+  }
+
+  const prefs = createPrefs(doc);
+  const hash = decodeHash(location.hash, doc, { tracers: TRACERS });
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const store = createStore(initialState(doc, prefs.stored, hash, { findings, reduced, tracers: TRACERS }));
+  let shell;
+  const measure = createMeasure(() => shell?.stage.resize());
+  await measure.ready;
+  const sandbox = createSandbox({ files: codeFiles(doc), policy,
+    onError: error => errors.push({ source: 'worker', message: error.message, code: error.code, path: error.path }) });
+  const runtime = { views: VIEWS, motion: createMotion(), sandbox, errors, prefs, measure };
+  shell = mountShell(root, store, runtime);
+  globalThis.VX = publicApi(store, { ...runtime, ...shell });
 }
 
 boot();
