@@ -153,7 +153,7 @@ Each view type contributes these panels, in this order. A panel with no content 
 |---|---|
 | graph, sequence and data views bound to a flow | step switcher; condition; data; calculations; watch; code; blocks |
 | algorithm | variables; counters; calculations; code with the current line |
-| timeline with explicit spans | one card per span under the playhead: name, lane, start and end as left-to-right isolates, outcome glyph, status badge, `text`, code |
+| timeline | one card per span under the playhead: `label`, lane, start and end as left-to-right isolates, outcome glyph, status badge, `text`, code |
 | data with explicit stages | the current stage in the JSON viewer with change marks against the stage before it; lineage list |
 | simulation | simulated time; readouts with units; strip plots |
 | compare, changes | pane switcher, then the panels of the focused pane's view type |
@@ -222,7 +222,7 @@ For an entity, in this order (a section with no content is omitted):
 
 For the other selection types the tab shows: edge (label, kind word, status badge, `from` and
 `to` chips with the direction icon of section 5.5.3, text, refs); group (label, kind, summary,
-member chips); span (name, lane, start, end, outcome, status, text, refs); stage (title, `op`,
+member chips); span (label, lane, start, end, outcome, status, text, refs); stage (label, `op`,
 the value, refs); cell (structure name, index or key, value, cell-state words); file (path,
 change status, added and removed counts, the nodes that list it); point (series name, x and y
 values with units, `text`).
@@ -281,6 +281,9 @@ It is the text alternative of the stage.
   2.1.4 calls for it. The steps of a multi-step beat share one number and are joined by a
   bracket.
 - Done, current and upcoming rows are styled differently (upcoming rows use `--text-2`).
+- A step that the current inputs remove through `Step.when` is listed at its place as a row
+  in `--text-3` with a dashed bar, without a number, with the words of `stepslist.off` and its
+  condition as a left-to-right isolate. Such a row is not counted and cannot be clicked.
 - Clicking a row seeks to it. The current row is scrolled into view when the popover opens.
 - Above 200 positions the list is windowed (section 5.8).
 - While a prediction is pending, the rows after the current position show a neutral
@@ -411,7 +414,7 @@ choice and inputs are not in this bar (section 2.5).
 |---|---|---|---|
 | graph, sequence or data view bound to a flow | the flow cursor | the beats of the resolved scenario | -1 ("not started") |
 | algorithm | frames | one per frame | 0 |
-| timeline with explicit spans | moments | the distinct span start times in ascending order; with only `events`, the events in written order | 0 |
+| timeline | moments | the distinct span start times in ascending order; with only `events`, the events in written order | 0 |
 | data with explicit stages | stages | one per stage | 0 |
 | compare, changes (Side by side) | one global position | section 3.8 | -1 |
 | simulation | continuous clock | none (section 3.6) | none |
@@ -440,8 +443,8 @@ readMs     = clamp(60 × C, 1200, 12000)      // when the table says "reading ti
 |---|---|---|---|
 | flow beat | `900 × clamp(D, 0.5, 4)` | reading time | characters of `label` plus `text` of every step of the beat |
 | algorithm frame | 450 | 0 | not used |
-| timeline moment | 900 | reading time | characters of `name` plus `text` of the spans or events that start at the moment |
-| data stage | 900 | reading time | characters of the stage title, `op` and `text` |
+| timeline moment | 900 | reading time | characters of `label` plus `text` of the spans, or of `title` plus `text` of the events, that start at the moment |
+| data stage | 900 | reading time | characters of the stage `label`, `op` and `text` |
 
 - D is the largest `dur` among the steps of the beat that are not `async`; when every step of
   the beat is `async`, the largest `dur` of the beat. A step without `dur` counts as 1.
@@ -545,8 +548,10 @@ buttons, the inputs disclosure.
   `neutral` dot. The words are in section 7.
 - `Scenario.desc` also appears in the caption at position -1 (section 2.11.2).
 - A flow with one scenario and no inputs shows the flow title and the scenario title only.
-- When the cursor mode is `fixed` (a view with `scenario`, a compare pane, a side of a changes
-  view) the strip shows the scenario title with its outcome glyph and no chips or menu.
+- When the cursor mode is `fixed` (a view, a compare pane or a side of a changes view that
+  names a `scenario`, and both panes of a split) the strip shows the scenario title with its
+  outcome glyph and no chips or menu. Which cursors are `fixed` is defined in `engine.md`
+  section 3.2.
 
 #### 2.5.2 Why-line
 
@@ -564,7 +569,9 @@ One line under the scenario chips says why this scenario is on screen. The pick 
 
 These reader actions are the same event, "pick by hand": a scenario chip, a menu row, a
 decision option that has `to` (section 2.11.3), a `#scenario:` or `#step:` link, a tour stop
-with `at.scenario`, the start-card button, the hash key `sc`, and `VX.scenario(id)`.
+with `at.scenario`, the start-card button, and `VX.scenario(id)`. The hash key `sc` is not a
+pick by hand; it follows section 2.9.3. Picking the scenario that is already on screen
+changes nothing (`format.md` section 5.5).
 
 After a pick, and after an input edit that changes the path, the cursor lands by the landing
 rule of `format.md` section 5.6 and playback pauses. What the reader sees:
@@ -618,9 +625,9 @@ When edits take effect:
 - **Invalid input.** The control keeps the typed value and shows the error text under it
   (`Input.error`, or `input.invalid` of section 7). Nothing else changes: the last valid
   state stays on screen.
-- **Presets** (algorithm, simulation and chart views). One button per preset above the
-  inputs. A preset sets the inputs it lists and resets every other input to its default. On
-  an algorithm view it also applies; on a simulation view `init` runs again.
+- **Presets** (simulation views). One button per preset above the inputs, with the preset
+  `label` and its `text` as the tooltip. A preset sets the params it lists, resets every
+  other param to its default, and `init` runs again (`format.md` section 6.6).
 - **Compare views.** The disclosure shows the union of the panes' inputs, merged by `id`. One
   control drives every pane whose flow or view declares that input. A value that a pane fixes
   in `values` is shown read-only in that pane's header and is not changed by the control.
@@ -705,7 +712,7 @@ When the document has no `tour`, the viewer builds one. Stops, in order:
 | 1 | summary | one, on the landing view | document title | `meta.summary`; `example` is the analogy callout with its limits |
 | 2 | big picture | one, on the first non-hidden level-1 view | view title | `View.intro` |
 | 3 | components | one per entity of the first non-hidden level-2 graph view, `focus` on that entity, ordered by first use in the success scenario, then node order | entity name | entity `summary`, then `does` |
-| 4 | path | one per beat of the success scenario in the first non-hidden flow-bound view, with `at.step` and `play: true`; consecutive `at` beats on the same entity merge into one stop on the last of them; a step's `predict` is carried | step `label` | `Step.text` |
+| 4 | path | one per beat of the success scenario in the first non-hidden flow-bound view, with `at.scenario`, `at.step` and `play: true`; consecutive `at` beats on the same entity merge into one stop on the last of them; a step's `predict` is carried | step `label` | `Step.text` |
 | 5 | other paths | one per other scenario of that flow, with `at.scenario` and `at.step` on its first beat that differs from the success scenario | scenario `title` | `Scenario.desc`, then `Step.text` |
 | 6 | recap | one | `tour.recap` of section 7 | `meta.summary`; one checkbox line «أقدر أشرح OBJECTIVE» per item of `meta.objectives`, not stored; under «تعمّق أكثر», links to the non-hidden level-4 and level-5 views |
 
@@ -891,7 +898,7 @@ flow.
 |---|---|---|
 | `ready` | | Promise that resolves when the first view has rendered and fonts have settled |
 | `version` | | engine version string |
-| `errors` | | array of `{ message, source }`: uncaught errors, rejected promises, failed templates and Worker failures since load |
+| `errors` | | array of the runtime errors since load: uncaught errors, rejected promises, failed templates and Worker failures; the entry shape is in `engine.md` section 8 |
 | `state()` | | the snapshot of section 2.9.6 |
 | `go(viewId)` | view id | opens the view |
 | `level(n)` | 1 to 5 | opens that level's last visited view |
@@ -958,8 +965,9 @@ most 72 characters wide. Text direction inside every block follows section 5.5.
   link.
 - External links open with `target="_blank"` and `rel="noopener noreferrer"`. After the
   link text come an external-link icon and the real host name as a left-to-right isolate, so
-  the text cannot hide the target. A link that fails the link rules of `format.md` section 10.12
-  is rendered as plain text.
+  the text cannot hide the target. A link that fails the link rules of `format.md` section
+  1.4 is rendered as plain text, and so is every external link when
+  `rendered.externalLinks` is `false`.
 
 ### 2.11 Caption strip
 
@@ -996,7 +1004,8 @@ A step with `decision` shows, under its text, the question `decision.q` and one 
 entry of `options`. The chip equal to `decision.a` is marked with a check as the branch
 taken. An option that has `to` is a button: pressing it picks that scenario by hand, and by
 the landing rule the cursor stays on the last common position, so the next press of Next
-shows the other branch. An option without `to` is a plain label.
+shows the other branch. An option without `to` is a plain label. With a `fixed` cursor
+every option is a plain label.
 
 #### 2.11.4 Notes
 
@@ -1117,10 +1126,11 @@ Smooth paths. Labels sit on a small background plate and never cover a node. Two
 between the same pair bow apart. An edge whose `from` equals its `to` is a loop on the right
 side of the node. `bidir: true` draws a head at both ends. An edge status that differs from
 the default (section 2.1.4) is a badge on the label plate, or at the midpoint without a label.
+The default kind of an edge depends on the variant (`format.md` section 6.1).
 
 | edge kind | line | head or mark |
 |---|---|---|
-| `flow` (default), `sync` | solid | filled head |
+| `flow` | solid | filled head |
 | `async` | dashed | open head |
 | `return` | dotted | open head |
 | `data` | solid | filled head and a small database glyph |
@@ -1140,7 +1150,7 @@ the default (section 2.1.4) is a badge on the label plate, or at the midpoint wi
 | `layered` (default) | ranks from the vendored layered-layout library, with compound groups |
 | `lanes` | each lane group is a band; nodes are ordered by flow rank inside the band |
 | `radial` | rings around the first node |
-| `grid` | rows and columns in document order, honouring `x` and `y` when given |
+| `grid` | each node in the column `x` and the row `y` that it states, both counted from 0 |
 | `manual` | the author's `x` and `y` |
 
 - When the layered library fails, the view uses a grid packed by group: the members of a
@@ -1370,9 +1380,9 @@ first assumption after it. Activating it expands the full list in the strip.
 - Each series has its hue and a second cue: markers cycle through circle, square, triangle,
   diamond and cross, and line dashes through solid, dashed, dotted and dash-dot.
 - Hover or tap shows a crosshair and a tooltip. A point with `text` can be selected.
-- A series with `fn` (in `line` and `function` charts) is sampled at 240 evenly spaced x
-  values from `x.min` to `x.max` and sampled again when an input changes. A sample that is
-  not finite breaks the line.
+- A series with `fn` (in `line` and `function` charts) is sampled at 200 evenly spaced x
+  values across `x.domain` (`format.md` section 6.7) and sampled again when an input
+  changes. A sample that is not finite breaks the line.
 - `heatmap` draws a labelled grid with a value scale and prints the value in a cell that is
   at least 28 px wide and 18 px tall.
 - The basis badge and the source name show where the numbers come from.
@@ -1917,6 +1927,7 @@ Words that come from the document (titles, labels, texts) are not interface word
 | `caption.fork.start` | المسار يختلف من أول خطوة | The path differs from the first step | 40 |
 | `caption.outside` | خارج هذا العرض | Outside this view | 24 |
 | `caption.attempt` | المحاولة {n} | Attempt {n} | 16 |
+| `stepslist.off` | ما تنفّذ مع هذي المدخلات | Not run with these inputs | 32 |
 | `caption.end` | انتهى المسار: {outcome} | Path finished: {outcome} | 40 |
 | `recap.failure` | جرّب مسار الفشل | Try the failure path | 24 |
 | `recap.inputs` | غيّر المدخلات | Change the inputs | 24 |

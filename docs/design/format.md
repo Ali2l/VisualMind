@@ -441,10 +441,10 @@ type Block =
 
 - `callout` with tone `conflict` states that two pieces of evidence disagree (documentation
   against code); its `refs` point at both. `limits` belongs to tone `analogy`.
-- `log` and `trace` hold only text that the user supplied or the author observed. A
-  `basis` of `runtime` or `recorded` needs `origin` (`E059`). `trace.error` is the error line; in a frame, `fn` is the function, `at` a
-  location text such as `orders.ts:42`, `ref` opens the code, and `ours` marks a frame in
-  the user's own code.
+- `log` and `trace` hold only text that the user supplied or the author observed. `basis`
+  is required on both; `runtime` or `recorded` needs `origin` (`E059`). `trace.error` is
+  the error line; in a frame, `fn` is the function, `at` a location text such as
+  `orders.ts:42`, `ref` opens the code, and `ours` marks a frame in the user's own code.
 - `quiz.answer` and every `predict.answer` is the 0-based index into `options`. `options`
   has 2 to 6 entries.
 - `diff.labels` names the two sides; the default is Before and After. `diff.marks` paths
@@ -732,7 +732,7 @@ A cursor picks its scenario in one of three modes.
 - The starting scenario of a flow is the one its rules choose for the default inputs, or
   its first scenario when it has no rules. `W232` is raised when the starting scenario has
   `outcome: "failure"` and `meta.modes` does not include `debug`: put the success scenario
-  first.
+  first, or choose default inputs that lead to it.
 - Picking S by hand (scenario menu, a `#scenario:` or `#step:` link, a tour stop, a decision
   option with `to`, `VX.scenario`) in a flow with rules:
   1. inputs := the current inputs overlaid by `S.given`. If the rules now choose S, the mode
@@ -937,8 +937,8 @@ view that has no edge with that id ignores `via`.
   position stays on the last common beat, so the next beat shows the other branch.
 - The branch that another scenario takes is a step of that scenario with its own `a`. A
   decision step copied by `use` or `extends` keeps its `a` and its options.
-- A `decision` belongs to a step with `at` or to a step with `from` and `to`. `q`, `a` and
-  the option labels are compared as written, before templates are evaluated.
+- A `decision` belongs to a step with `at` or to a step with `from` and `to`. `a` is
+  compared with the option labels as written, before templates are evaluated.
 - `predict` asks the reader before the step is revealed. `options` has 2 to 6 entries and
   `answer` is the 0-based index of the right one (`E005`). When and how it is asked is
   `viewer.md` section 2.6.
@@ -1300,8 +1300,9 @@ interface SimulationView extends ViewBase {
   `init` again. Keys of `values` are param ids and the values fit (`E046`). Presets have no
   id; a preset is named by its 0-based position in `presets`. Only a simulation view has
   presets.
-- A readout value is a finite number. `readouts[].digits` is 0 to 8, default 2. `plots[].window` is the number of samples kept,
-  10 to 5000, default 300. `plots[].y` names a readout (`E034`).
+- A readout value is a finite number. `readouts[].digits` is 0 to 8, default 2.
+  `plots[].window` is the number of samples kept, 10 to 5000, default 300. `plots[].y` names
+  a readout (`E034`).
 - With `world`, the box is fitted into the stage with its aspect ratio kept and is centred.
   Without `world`, one unit is one CSS pixel. The origin is the top-left corner, x grows to
   the right and y grows downwards.
@@ -1358,9 +1359,9 @@ interface CompareView extends ViewBase {
   `min(g, its last beat)`.
 - `pane.scenario` fixes the scenario of the pane (`E043`). `pane.values` fixes input values
   of the pane: the keys are inputs of the pane's flow or view and the values fit (`E046`).
-- An input edit in the scenario strip (`viewer.md` section 2.5) reaches every pane, except
-  a pane that fixes that input in `values`. Inputs with the same id in the flows of two panes are one control, so they
-  have the same `type` and the same `options` (`E065`).
+- An input edit in the scenario strip (`viewer.md` section 2.5) reaches every pane, except a
+  pane that fixes that input in `values`. Inputs with the same id in the flows of two panes
+  are one control, so they have the same `type` and the same `options` (`E065`).
 - `align` defaults to `true` when at least two panes are graph views that share a node id,
   and to `false` otherwise.
 - How panes are laid out and where two panes of one flow first differ is `viewer.md`
@@ -1491,7 +1492,7 @@ vx.simulation({
   the simulated time before the step. A function that returns nothing keeps the state
   object it was given.
 - `readouts` returns one finite number per declared readout id; other keys are dropped. A
-  value that is not a finite number pauses the simulation (`viewer.md` section 3.6).
+  value that is not a finite number pauses the simulation (`viewer.md` section 3.6.3).
 - `view.width` and `view.height` are the size of the world box, or of the stage in pixels
   when there is no `world`. Pointer coordinates are world coordinates.
 - `draw` records drawing commands on `g`. The engine replays them on the real canvas.
@@ -1530,8 +1531,9 @@ interface G {
   Angles are in radians, measured from the positive x axis towards the positive y axis.
 - Colour names are resolved by the viewer for the current theme. A `Color` that is neither
   a listed name nor `#rgb` or `#rrggbb` fails validation.
-- One `draw` call records at most 5000 commands. Every number is finite. `g` has no other
-  method, measures nothing and gives no access to the canvas.
+- One `draw` call records at most 5000 commands and at most 20000 `poly` points in all.
+  Every number is finite. `g` has no other method, measures nothing and gives no access to
+  the canvas.
 
 **Custom view** (`CustomView.code`):
 
@@ -1548,49 +1550,70 @@ interface Api {
   data: Json; inputs: Record<Id, Json>;
   lang: Lang; dark: boolean; width: number; height: number;
   t(text: Text): string;                           // the string for the current language
-  select(id: Id): void;                            // asks the viewer to select an existing entity or view id
+  select(id: Id): void;                            // asks the viewer to select the entity with that id
 }
+type Attrs = Record<string, Json>;                 // only the names listed below
 type Tree = { tag: string; ns: "html" | "svg"; attrs: Attrs; children: Array<Tree | string> };
-type ViewEvent = { name: string; type: string; value?: string | number | boolean; x?: number; y?: number; key?: string; data?: Json };
+type ViewEvent = { name: string; type: string; x?: number; y?: number; key?: string; data?: Json };
 ```
 
 - `render` runs after `init`, after every handler, and when inputs, language, theme or size
   change. It returns one tree. A string or number child is text. `null` children are
-  dropped.
+  dropped. `Api.width` and `Api.height` are the size of the view in CSS pixels.
 - HTML tags: `div`, `span`, `p`, `ul`, `ol`, `li`, `strong`, `em`, `code`, `pre`, `small`,
-  `h3`, `h4`, `br`, `hr`, `table`, `thead`, `tbody`, `tr`, `th`, `td`, `button`, `label`,
-  `input`.
+  `h3`, `h4`, `br`, `hr`, `table`, `thead`, `tbody`, `tr`, `th`, `td`, `button`. There is no
+  form field: the controls of a custom view are its `inputs`.
 - SVG tags: `svg`, `g`, `path`, `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`,
   `text`, `tspan`, `title`.
-- Attributes of every element: `key` (identity between renders), `class` (names that start
-  with `vx-`), `title`, `dir` (`ltr`, `rtl`), `role`, `aria-label`, `tabindex` (0 or -1),
-  `style`, `on`, `data`.
-- More HTML attributes: `colspan`, `rowspan`, `disabled`; on `input`: `type` (`range`,
-  `number`, `text`, `checkbox`), `value`, `min`, `max`, `step`, `checked`.
-- More SVG attributes: `viewBox`, `width`, `height`, `x`, `y`, `x1`, `y1`, `x2`, `y2`, `cx`,
-  `cy`, `r`, `rx`, `ry`, `d`, `points`, `transform`, `fill`, `stroke`, `stroke-width`,
-  `stroke-dasharray`, `stroke-linecap`, `stroke-linejoin`, `opacity`, `text-anchor`,
-  `dominant-baseline`, `font-size`, `font-weight`.
+- Attributes of every element: `key`, `title`, `dir` (`ltr`, `rtl`), `lang` (`ar`, `en`),
+  `role` (`img`, `list`, `listitem`, `group`, `status`, `button`, `table`, `row`, `cell`,
+  `presentation`), `aria-label`, `aria-hidden` (`true`), `aria-pressed` (`true`, `false`),
+  `tabindex` (0 or -1), `style`, `on`, `data`.
+- More HTML attributes: `colspan` and `rowspan` (1 to 50) on `th` and `td`; `disabled` on
+  `button`.
+- More SVG attributes: `viewBox`, `preserveAspectRatio`, `width`, `height`, `x`, `y`, `x1`,
+  `y1`, `x2`, `y2`, `cx`, `cy`, `r`, `rx`, `ry`, `dx`, `dy`, `d`, `points`, `transform`,
+  `fill`, `stroke`, `stroke-width`, `stroke-dasharray`, `stroke-linecap`, `stroke-linejoin`,
+  `opacity`, `fill-opacity`, `stroke-opacity`, `text-anchor`, `dominant-baseline`,
+  `font-size`, `font-weight`.
+- An attribute value is a string, a number or a boolean. A string has at most 2000
+  characters; `d` and `points` have at most 20000.
 - `style` is an object. Allowed properties: `color`, `background`, `border`,
   `border-radius`, `padding`, `margin`, `gap`, `display`, `flex-direction`, `flex-wrap`,
   `flex`, `align-items`, `justify-content`, `grid-template-columns`, `width`, `height`,
-  `min-width`, `max-width`, `font-size`, `font-weight`, `text-align`, `opacity`. A value
-  matches `^[A-Za-z0-9 #%.,()/+-]{1,100}$` and does not contain `url(`. The same value rule
-  applies to `fill` and `stroke`.
+  `min-width`, `max-width`, `min-height`, `max-height`, `font-size`, `font-weight`,
+  `text-align`, `opacity`. A value matches `^[A-Za-z0-9 #%.,()/+-]{1,100}$` and does not
+  contain `url(`. The same value rule applies to `fill` and `stroke`.
 - `on` maps an event type to a handler name: `{ "click": "pick" }`. Event types: `click`,
-  `input`, `change`, `pointerdown`, `pointermove`, `pointerup`, `keydown`. The engine calls
-  `on[name](state, event, api)` in the Worker. `event.data` is the `data` attribute of the
-  element, `value` the value of an `input`, `x` and `y` the pointer position inside the view
-  in pixels, `key` the key name.
-- Any other tag, attribute, style property or event type is dropped and recorded in
+  `pointerdown`, `pointermove`, `pointerup`, `pointerenter`, `pointerleave`, `keydown`. A
+  handler name matches `^[A-Za-z][A-Za-z0-9_-]{0,39}$` and is a key of the registered `on`.
+  The engine calls that handler as `(state, event, api)` in the Worker.
+- In a `ViewEvent`, `name` is the handler name and `type` the event type. `data` is the
+  `data` attribute of the element. `x` and `y` are the pointer position inside the view in
+  CSS pixels, present for `click` and the pointer events. `key` is the physical key
+  (`KeyboardEvent.code`), present for `keydown`.
+- `key` gives an element its identity between renders: after a render the keyboard focus
+  returns to the element that has the `key` of the element that held it, or to the element
+  at the same position in the tree when it had no `key`.
+- `select(id)` selects the entity with that id. Any other id is ignored.
+- Any other tag, attribute, value, style property or event type is dropped and recorded in
   `VX.errors`. No attribute takes a URL.
 - Limits: a tree has at most 5000 elements, a depth of at most 40 and at most 5000 characters
   per text child.
 
-Time limits, enforced by terminating the Worker: 500 ms for `run` and for each `init`;
-50 ms for each `step`, `readouts`, `draw` and `pointer` call; 100 ms for each `render` and
-each handler call. A file larger than the limit, a failed validation or a passed time limit
-puts the view into its error state. Built-in views are not affected.
+Time limits. The page times each request to the Worker and terminates the Worker when a
+request takes too long.
+
+| request | what runs inside it | limit |
+|---|---|---|
+| start | every code file of the document is loaded and registers | 3000 ms |
+| tracer run | one `run` | 500 ms |
+| model start | `init`, then `readouts` and `draw` | 500 ms |
+| model tick | at most 8 `step` calls, the `pointer` calls that are waiting, then `readouts` and `draw` | 500 ms |
+| view render | `init` on the first request, one handler when an event caused the request, then `render` | 500 ms |
+
+A file larger than the limit, a failed validation or a passed time limit puts the view into
+its error state (`viewer.md` section 6). Built-in views are not affected.
 
 ## 7. Tour (guided teaching mode)
 
@@ -1616,6 +1639,9 @@ interface Tour {
 }
 ```
 
+- `focus` lists ids that the view of the stop shows: a node, a group or an edge with an
+  explicit `id` in a graph view or in a side of a changes view; a participant of a sequence
+  view; a span of a timeline view; a stage of a data view.
 - A stop applies `at` in this order: `at.scenario` is picked by hand (section 5.5); then
   `at.values` are set as input edits that take effect at once; then the position is set.
   Without `at.scenario` the scenario on screen stays. Values that make the rules choose
@@ -1912,7 +1938,7 @@ section 12.
   and contains a `.git` entry (`E054`).
 - A repository whose local git configuration holds a setting that can run a program or
   rewrite content is refused (`E062`). The list of settings, the CLI flag that accepts them
-  and the fixed set of git commands the renderer may run are in `engine.md` section 9.
+  and the fixed set of git commands the renderer may run are in `overview.md` section 8.
 
 ### 10.9 Keys and payloads
 
@@ -1947,7 +1973,9 @@ throwOnError: true, maxExpand: 200 }` into a tree that is stored as `mml` on the
 ### 10.12 Links
 
 Links follow section 1.4 in the validator and again in the viewer. The CLI flag that turns
-every external link into plain text is in `overview.md` section 7.
+every external link into plain text is in `overview.md` section 7; it is recorded as
+`rendered.externalLinks: false` (section 13), and the viewer then shows every external link
+as plain text.
 
 ## 11. Validation
 
@@ -2198,6 +2226,8 @@ interface Rendered {
   diffs?: Record<Id, RenderedDiff>;         // keyed by the id of the changes view
   missingFiles?: string[];                  // paths of `Entity.files` and `meta.consulted` that were not found
   redactions?: Array<{ rule: string; count: number }>;
+  code?: Record<string, string>;            // text of each code file, keyed by its `CodeFile.file`
+  externalLinks?: boolean;                  // false: external links are shown as plain text; default true
 }
 
 type RenderedSource =
@@ -2231,6 +2261,9 @@ type RenderedFileDiff = FileDiff & { untracked?: true; withheld?: true; skipped?
   `snapshot`.
 - `scope.shown` is smaller than `scope.changed` when `git.paths` or a size limit left files
   out. The viewer states both numbers.
+- `code` has one entry per distinct `CodeFile.file` that a view names. The text is the file
+  after the checks of section 6.11 and the redaction scan of section 10.5. The viewer runs
+  author code from these entries only (`engine.md` section 7.2).
 - The document that the viewer offers for download is exactly the embedded resolved
   document.
 
@@ -2262,6 +2295,10 @@ Fields written by the renderer, and nothing else:
 - Chart kind `area`, and `Axis.domain` for anything but the sampling range of `fn` series.
 - Expression functions other than those of section 9.3.
 - Decision options that change inputs. An option can only name a scenario with `to`.
+- In a custom view: form fields (`input`, `label`), the `class` attribute, links, images
+  and event types other than those of section 6.11.
+- In a simulation model: text measurement, images, gradients and pixel reads on `g`.
+- Presets on flows, algorithm views and chart views.
 - `git.mode` values `unstaged` and `uncommitted`, `git.untracked`, `git.commit`, a saved
   patch file (`ChangesView.patch`) and reading a source at a git revision (`Source.rev`).
 - `meta.root`, and whole-file hashes of files that were read.

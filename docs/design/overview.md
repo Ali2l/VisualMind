@@ -17,7 +17,7 @@ The agent never writes HTML, CSS or layout coordinates. The engine never decides
 true about the subject. Evidence (code excerpts, diffs) is read from disk by the CLI, so the
 agent cannot mistype it. The document the agent writes follows the authoring schema; the
 document inside the HTML is the resolved form, in which every fact written by the renderer
-sits under the top-level key `rendered` (`format.md` section 2).
+sits under the top-level key `rendered` (`format.md` section 13).
 
 ## 2. Directory layout
 
@@ -79,7 +79,8 @@ The payload is `SKILL.md`, `README.md`, `CHANGELOG.md`, `LICENSE`, `THIRD_PARTY_
 `package.json`, `agents`, `references`, `schemas`, `examples`, `scripts`, `engine`, `docs`
 and `tests`, without dot entries, `node_modules` and symbolic links. Install errors use the
 codes `E110` (missing or invalid `SKILL.md`), `E111` and `E112` (a foreign, overlapping or
-`.codex` target).
+`.codex` target). These three are installer codes. They are not document findings and are
+not part of the table in `format.md` section 11.2.
 
 ## 3. Technology decisions
 
@@ -103,7 +104,7 @@ codes `E110` (missing or invalid `SKILL.md`), `E111` and `E112` (a foreign, over
 The 17 Prism grammars are `markup`, `css`, `clike`, `javascript`, `typescript`, `python`,
 `bash`, `json`, `sql`, `go`, `rust`, `java`, `c`, `cpp`, `yaml`, `markdown` and `diff`. The
 tables from file extension to `lang` and from `lang` to grammar are in `format.md`
-section 3.
+section 3.3.
 
 Neighbouring skills are complements, not dependencies: Archify (static validated diagrams),
 Codex `visualize` (inline visuals inside the Codex app), `dataviz` (data charts). `SKILL.md`
@@ -242,7 +243,7 @@ line and the command exits 1.
 | command | purpose | exit codes |
 |---|---|---|
 | `new <slug> [--project P]` | creates a working directory `<tmp>/visual-explain/work/<slug>-XXXXXX` outside any repository and prints it and the spec path `<dir>/<slug>.vx.json` | 0; 1 on an invalid name (`E058`) |
-| `validate <spec> [--all] [--strict]` | normalises and validates in the `authoring` phase; reads no project file and runs no git. Errors are listed in full. Warnings that repeat per field are printed as one line per code with a count and the first three paths, unless `--all` | 0 no error; 1 an error, or a warning with `--strict` |
+| `validate <spec> [--all] [--strict]` | normalises and validates against the authoring schema (the phases `schema` and `semantic` of `format.md` section 11.1); reads no project file and runs no git. Errors are listed in full. Warnings that repeat per field are printed as one line per code with a count and the first three paths, unless `--all` | 0 no error; 1 an error, or a warning with `--strict` |
 | `fmt <spec> [--check]` | rewrites the spec with two-space indentation and the key order of the shape tables; `--check` writes nothing | 0; 1 invalid JSON, or the file would change with `--check` |
 | `i18n extract <spec> --to ar\|en` | prints the prose strings that lack the target language, numbered in document order | 0; 1 invalid document |
 | `i18n merge <spec> <file> --to ar\|en` | reads `{ "<number>": "<translation>" }` from `<file>`, writes each text as `{ ar, en }` and adds the language to `meta.langs` | 0; 1 a number that does not exist, or an invalid document |
@@ -270,7 +271,7 @@ Options of `render`:
 | `--allow-ignored LIST` | globs of git-ignored files that may be read; without a match such a file fails with `E056` |
 | `--trust-repo-config` | reads git data although the repository-local configuration contains risky keys; without it the render fails with `E062` |
 | `--no-external-links` | sets `rendered.externalLinks` to `false`; the page then shows external links as text |
-| `--from-resolved` | the input is a resolved document (from `extract`) or an HTML file. Nothing is read from disk or git; every excerpt is marked as an embedded snapshot that was not read again (`format.md` section 2); redaction, formula conversion, validation and inlining still run |
+| `--from-resolved` | the input is a resolved document (from `extract`) or an HTML file. Nothing is read from disk or git; every excerpt is marked as an embedded snapshot that was not read again (`format.md` section 13); redaction, formula conversion, validation and inlining still run |
 | `--out PATH` | writes to this file or directory instead of the library |
 | `--temp` | writes under `<tmp>/visual-explain/` instead of the library |
 | `--embed-font` | embeds the Vazirmatn Arabic subset |
@@ -285,16 +286,15 @@ A failure before step 14 writes nothing.
 1. Read the spec: a regular UTF-8 file of at most 5000000 bytes; parse it. Without
    `--from-resolved`, a document that carries `rendered` or another renderer-only field fails
    with `E057`. With `--from-resolved`, steps 4 to 6 are skipped.
-2. Normalise, then validate in the `authoring` phase (`resolved` with `--from-resolved`).
+2. Normalise, then validate against the authoring schema (the resolved schema with
+   `--from-resolved`): the phases `schema` and `semantic` of `format.md` section 11.1.
 3. Check `meta.project` and `meta.subject` (`E058`) and, when the document needs a root,
    the root (`E054`).
-4. Code files. Each file named by a tracer, a model or a custom view must satisfy the
-   code-file rule (`E100`: a regular `.js` file, not a link, under 200000 bytes, beside the
-   spec, and the spec folder is outside every root and every git work tree). Its text is
-   scanned as tokens and any hit fails with `E101`: the identifiers listed in
-   `scripts/lib/codescan.mjs`, a dynamic `import(`, a string literal that starts with a URL
-   scheme, a hexadecimal or base64 literal over 200 characters. The text is then embedded as
-   a string. The CLI never runs it.
+4. Code files. Each file named by a tracer, a model or a custom view must satisfy the file
+   rules of `format.md` section 6.11 (`E100`). Its text is scanned as tokens by
+   `scripts/lib/codescan.mjs`, and any hit of the code scan of that section fails with
+   `E101`. The text is then stored as a string under `rendered.code`, keyed by the path
+   written in the document (`format.md` section 13). The CLI never runs it.
 5. Sources. For each `path` source: the path stays inside the root after links are followed
    (`E052`, which also covers the deny-list); the file is regular, at most 2000000 bytes,
    UTF-8 text (`E055`); it is not git-ignored (`E056`). Only the referenced lines plus 3
@@ -307,22 +307,17 @@ A failure before step 14 writes nothing.
    listed with `withheld: true` and no content. `working` mode includes untracked files that
    git does not ignore. Outside a repository no git command runs and `rendered.repo` is
    absent.
-7. Redact the document, the excerpts and the diffs by the rules of `format.md` section 10.
-   The receipt gets rule kinds, counts and JSON paths, never the matched text.
-8. Convert each formula: `tex` of at most 2000 characters goes through Temml with
-   `{ trust: false, strict: true, throwOnError: true, maxExpand: 200 }`, and the result is
-   stored as the JSON tree `mml`. Allowed elements: `math`, `mrow`, `mi`, `mn`, `mo`,
-   `mtext`, `mspace`, `mfrac`, `msqrt`, `mroot`, `msup`, `msub`, `msubsup`, `munder`,
-   `mover`, `munderover`, `mtable`, `mtr`, `mtd`, `mstyle`, `mpadded`, `mphantom`,
-   `menclose`, `semantics`, `annotation`. Allowed attributes: `mathvariant`, `display`,
-   `displaystyle`, `scriptlevel`, `lspace`, `rspace`, `stretchy`, `fence`, `separator`,
-   `columnalign`, and `class` with `tml-` names only. A failure keeps `tex` and adds a
-   warning.
-9. Check links by `format.md` section 10 and collect the host of every external link.
-10. Write `rendered`: `created`, `generator`, `docId`, `sources`, `repo`, `externalLinks`
-    (`format.md` section 2). `docId` is the first 16 hexadecimal characters of the SHA-256
-    of the spec file's real path; with `--from-resolved` the existing value is kept.
-11. Validate in the `resolved` phase. With `--strict` a warning fails.
+7. Redact the document, the excerpts, the diffs and the code files by the rules of
+   `format.md` section 10.5. The receipt gets rule ids, counts and JSON paths, never the
+   matched text.
+8. Convert each formula with Temml into the JSON tree `mml`. The options, the allowed
+   elements and attributes and the failure rule (`W276`) are in `format.md` section 10.11.
+9. Check links by `format.md` section 1.4 and collect the host of every external link.
+10. Write `rendered` with the fields of `format.md` section 13. `docId` is the first 16
+    hexadecimal characters of the SHA-256 of the spec file's real path; with
+    `--from-resolved` the existing value is kept. `externalLinks` is written as `false`
+    with `--no-external-links` and is absent otherwise.
+11. Validate against the resolved schema. With `--strict` a warning fails.
 12. Inline: serialise and escape the JSON, compute the two script hashes, fill
     `engine/template.html`. Every placeholder is filled exactly once.
 13. Choose the target path (section 8).
@@ -339,7 +334,7 @@ Text form: one line per field. `--json` form:
   bytes, sha256, docId,
   saved: "library" | "temp" | "custom", note,
   warnings: [Finding],
-  redactions: [{ kind, count }], masked: [jsonPath],
+  redactions: [{ rule, count }], masked: [jsonPath],   // rule ids of format.md section 10.5
   embedded: { sources: [{ id, path, lines, bytes, origin }],   // lines such as "12-40"
               diffs:   [{ path, status, bytes, withheld }],
               codeFiles: number, formulas: number, font: boolean },
@@ -405,9 +400,9 @@ What `check` exercises, in instant motion mode at 1440x900 (and at 390x844 with
    reported when neither `VX.state()` nor the DOM changes, or a page error occurs.
 6. Every input: set its minimum, its maximum, every option and one invalid value; require
    no error and a valid state.
-7. Author code: every tracer runs with the defaults and with each preset inside its budget;
-   every simulation advances 60 steps through the player's `step()` with finite readouts;
-   every custom view renders.
+7. Author code: every tracer runs with its default inputs inside its limits; every
+   simulation starts with its default params and with each preset, and advances 60 steps
+   through the player's `step()` with finite readouts; every custom view renders.
 8. A warning when the default inputs give more than 300 positions.
 9. With `--shots DIR`: one PNG per view and language.
 
@@ -487,8 +482,10 @@ append the formula stylesheet or generate `schemas/vx.schema.json`.
 - Library root: `--out`, else `VISUAL_EXPLAIN_HOME`, else `config.home`, else
   `~/VisualExplain`.
 - Path: `<root>/<project>/<YYYY-MM-DD>-<subject>.html`. `<project>` is `meta.project`,
-  default `general`. `<subject>` is `meta.subject`. Both must match
-  `^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,79}$` (`E058`).
+  default `general`. `<subject>` is `meta.subject`; its default is the file name of the
+  input without its ending (`.vx.json`, `.json` or `.html`) and, for an HTML input, without
+  a leading `YYYY-MM-DD-`. Both must match `^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,79}$`
+  (`E058`), also when they come from a default.
 - An existing file is replaced only when it carries the generator meta element and the same
   `vx-doc-id`. Otherwise the new file gets the suffix `-2`, `-3` and so on. Nothing else is
   ever overwritten.
@@ -509,14 +506,19 @@ append the formula stylesheet or generate `schemas/vx.schema.json`.
   with `--end-of-options <revisions> -- <paths>`. The environment holds only `PATH`,
   `SystemRoot`, `LC_ALL=C`, `GIT_LITERAL_PATHSPECS=1`, `GIT_TERMINAL_PROMPT=0`,
   `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=<null device>`, `GIT_ALLOW_PROTOCOL=` and
-  `GIT_NO_LAZY_FETCH=1`. Each call has a 20 s limit and a 16 MiB output limit. The root must
-  be the top level of the repository (`E054`). A revision must match
-  `^[A-Za-z0-9][A-Za-z0-9._/@^~-]{0,199}$` without `..`, and a path must be literal and
-  repository-relative (`E064`). The CLI never changes the index, the working tree or the
-  configuration.
-- Diff modes: `working` (unstaged changes of tracked files plus untracked files that git
-  does not ignore), `staged`, `range` (`base` to `head`; without `head`, to the working
-  tree), `commit` (one commit against its first parent; default `HEAD`).
+  `GIT_NO_LAZY_FETCH=1`. Each call has a 20 s limit and a 16 MiB output limit. The checks
+  on the root, on revisions and on paths are in `format.md` section 10.8 (`E054`, `E064`).
+  The CLI never changes the index, the working tree or the configuration.
+- Risky repository configuration (`E062`). Before any other git command, the CLI reads
+  `config --local --list` and `config --worktree --list` and refuses the repository when a
+  key, compared without regard to case, is one of: a key that starts with `include`
+  (`include.*` and `includeIf.*`), `filter.`, `alias.`, `gpg.`, `pager.` or `credential.`;
+  `core.fsmonitor`, `core.sshCommand`, `core.pager`, `core.editor`, `core.hooksPath`,
+  `core.worktree`, `core.attributesFile`, `core.gitProxy`, `core.askPass`; `diff.external`,
+  `diff.<name>.textconv`, `diff.<name>.command`; `extensions.worktreeConfig`,
+  `log.showSignature`, `interactive.diffFilter`, `sequence.editor`. `--trust-repo-config`
+  accepts such a repository; the fixed invocation above stays the same.
+- The diff modes are defined in `format.md` section 6.9.
 - Nothing is uploaded, published or added to git. No telemetry, no update check.
 - No analysis cache is kept. Every render reads the cited lines again and records the
   SHA-256 of each embedded excerpt and the commit, so `evidence` can report drift.
@@ -578,11 +580,11 @@ instructions alone are never the control.
 | no git-ignored files | `E056`, `--allow-ignored` |
 | no binary, oversized or non-text files | `E055` |
 | cited code matches the disk | `expect` (`E053`), `evidence` |
-| no secrets and no personal data in the output | redaction at render time; the receipt lists kinds and counts |
+| no secrets and no personal data in the output | redaction at render time; the receipt lists rule ids and counts |
 | renderer facts cannot be written by the author | `E057` |
 | risky repository configuration is not trusted | `E062`, `--trust-repo-config` |
 | revisions and paths cannot carry options | `E064` |
-| links leave the page only by the link policy | `format.md` section 10, `--no-external-links`, the hosts in the receipt |
+| links leave the page only by the link policy | `format.md` section 1.4, `--no-external-links`, the hosts in the receipt |
 | author code cannot reach the page or the network | the Worker, the Content-Security-Policy, `E100`, `E101` |
 | output names are safe | `E058` |
 
