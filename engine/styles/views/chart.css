@@ -1,0 +1,28 @@
+.vx-chart > header, .vx-chart-legend, .vx-chart-legend span, .vx-chart-explore {
+  display: flex;
+  gap: var(--space-8);
+  align-items: center;
+  flex-wrap: wrap;
+}
+.vx-chart-legend, .vx-chart-explore { margin-block: var(--space-12); gap: var(--space-16); }
+.vx-chart-legend { justify-content: center; }
+.vx-chart-axes { background: var(--surface); border-radius: var(--radius-card); padding: var(--space-8); }
+.vx-chart-axes > span { display: block; padding-inline: var(--space-8); font-weight: var(--weight-semibold); }
+.vx-chart-axes > span:last-child { text-align: center; }
+.vx-chart-area { overflow: auto; max-block-size: 60vh; }
+.vx-chart-svg { display: block; font: var(--size-13) var(--font-ui); font-variant-numeric: tabular-nums; }
+.vx-chart-svg text { fill: var(--text); }
+.vx-chart-grid path { stroke: var(--border); fill: none; }
+.vx-chart-note { stroke: var(--yellow-soft); stroke-width: 8; paint-order: stroke; font-weight: var(--weight-semibold); }
+.vx-chart-cross { stroke: var(--focus); stroke-dasharray: 4 3; fill: none; pointer-events: none; }
+.vx-chart-ring { stroke: var(--focus); stroke-width: 2; fill: none; pointer-events: none; }
+.vx-chart-scale {
+  inline-size: 8rem;
+  block-size: var(--space-12);
+  background: linear-gradient(to right, var(--blue-soft), var(--blue-solid));
+}
+.vx-chart-tip { flex: 1 1 12rem; font-variant-numeric: tabular-nums; }
+.vx-chart summary { cursor: pointer; padding-block: var(--space-8); }
+.vx-chart table { border-collapse: collapse; inline-size: 100%; font-variant-numeric: tabular-nums; }
+.vx-chart td, .vx-chart th { border: var(--vx-line); padding: var(--space-8); text-align: start; }
+.vx-chart th { background: var(--surface-2); }
