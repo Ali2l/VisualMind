@@ -1,0 +1,161 @@
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import {
+  chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync,
+  realpathSync, rmSync, statSync, symlinkSync, writeFileSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, isAbsolute, join, relative } from 'node:path';
+import { test } from 'node:test';
+import { promisify } from 'node:util';
+import { checkInstall, install, payloadFiles, uninstall } from '../../scripts/lib/install-lib.mjs';
+import { createTarGz } from '../../scripts/lib/tar.mjs';
+
+const nested = 'references/' + 'nested'.repeat(12) + '/details/example.txt';
+const script = 'scripts/run.mjs';
+const expected = ['SKILL.md', 'package.json', nested, script];
+
+function put(root, rel, text) {
+  const path = join(root, rel);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, text);
+}
+
+function fixture(t) {
+  const homedir = realpathSync(mkdtempSync(join(tmpdir(), 'vx-install-')));
+  t.after(() => rmSync(homedir, { recursive: true, force: true }));
+  const sourceRoot = join(homedir, 'source');
+  const agentsRoot = join(homedir, '.agents/skills');
+  const claudeRoot = join(homedir, '.claude/skills');
+  put(sourceRoot, 'SKILL.md', '---\nname: visual-explain\n---\nExample\n');
+  put(sourceRoot, 'package.json', '{"version":"2.1.0"}');
+  put(sourceRoot, script, '#!/usr/bin/env node\n');
+  chmodSync(join(sourceRoot, script), 0o751);
+  put(sourceRoot, nested, 'example\n');
+  put(sourceRoot, 'scripts/.private/token', 'ignored');
+  put(sourceRoot, 'scripts/node_modules/pkg/index.js', 'ignored');
+  put(sourceRoot, 'tests/.out/result', 'ignored');
+  return { homedir, sourceRoot, agentsRoot, claudeRoot, now: new Date('2026-01-02T00:00:00Z') };
+}
+
+function paths(root) {
+  return readdirSync(root, { recursive: true, withFileTypes: true })
+    .filter(item => !item.isDirectory())
+    .map(item => relative(root, join(item.parentPath ?? item.path, item.name)).replaceAll('\\', '/')).sort();
+}
+
+test('fresh install preserves modes, records hashes and creates a relative Claude link', async t => {
+  const options = fixture(t);
+  symlinkSync('run.mjs', join(options.sourceRoot, 'scripts/link'));
+  const result = await install(options);
+  const { canonical, claudeEntry } = result;
+  assert.equal(result.replaced, false);
+  assert.equal(result.fileCount, expected.length);
+  assert.match(result.warnings.join('\n'), /scripts\/link/);
+  assert.deepEqual(paths(canonical), ['.vx-install.json', ...expected]);
+  assert.equal(statSync(join(canonical, script)).mode & 0o777, 0o751);
+  assert.equal(isAbsolute(readlinkSync(claudeEntry)), false);
+  assert.equal(realpathSync(claudeEntry), canonical);
+  const raw = readFileSync(join(canonical, '.vx-install.json'), 'utf8');
+  assert.ok(!raw.includes(options.homedir));
+  const marker = JSON.parse(raw);
+  assert.equal(marker.name, 'visual-explain');
+  assert.equal(marker.version, '2.1.0');
+  assert.equal(marker.installedAt, options.now.toISOString());
+  assert.deepEqual(Object.keys(marker.files), expected);
+  for (const rel of expected) {
+    const data = readFileSync(join(options.sourceRoot, rel));
+    assert.deepEqual(readFileSync(join(canonical, rel)), data);
+    assert.equal(marker.files[rel], createHash('sha256').update(data).digest('hex'));
+  }
+});
+
+test('reinstall replaces the complete payload and leaves no staging directories', async t => {
+  const options = fixture(t);
+  await install(options);
+  rmSync(join(options.sourceRoot, nested));
+  put(options.sourceRoot, script, 'changed\n');
+  const { canonical, claudeEntry, replaced } = await install(options);
+  assert.equal(replaced, true);
+  assert.deepEqual(paths(canonical), ['.vx-install.json', 'SKILL.md', 'package.json', script]);
+  assert.equal(readFileSync(join(claudeEntry, script), 'utf8'), 'changed\n');
+  assert.deepEqual(readdirSync(options.agentsRoot), ['visual-explain']);
+});
+
+test('either foreign directory blocks all writes before replacement', async t => {
+  const options = fixture(t);
+  const canonical = join(options.agentsRoot, 'visual-explain');
+  const claude = join(options.claudeRoot, 'visual-explain');
+  put(canonical, 'mine', 'unchanged');
+  await assert.rejects(install(options), { code: 'E111' });
+  assert.deepEqual(paths(canonical), ['mine']);
+  assert.equal(readFileSync(join(canonical, 'mine'), 'utf8'), 'unchanged');
+  assert.equal(existsSync(options.claudeRoot), false);
+  rmSync(options.agentsRoot, { recursive: true });
+  put(claude, 'mine', 'unchanged');
+  await assert.rejects(install(options), { code: 'E112' });
+  assert.equal(existsSync(options.agentsRoot), false);
+  assert.deepEqual(paths(claude), ['mine']);
+  assert.equal(readFileSync(join(claude, 'mine'), 'utf8'), 'unchanged');
+});
+
+test('checkInstall identifies an edited installed file without probing hosts', async t => {
+  const options = { ...fixture(t), probeHosts: false };
+  const { canonical } = await install(options);
+  assert.equal((await checkInstall(options)).ok, true);
+  put(canonical, script, 'edited');
+  const check = await checkInstall(options);
+  assert.equal(check.ok, false);
+  assert.match(check.problems.join('\n'), /run\.mjs/);
+});
+
+test('uninstall removes both entries and keeps unrelated directories', async t => {
+  const options = fixture(t);
+  const { canonical, claudeEntry } = await install(options);
+  for (const root of [options.agentsRoot, options.claudeRoot]) put(root, 'other/file', 'keep');
+  assert.deepEqual(uninstall(options).removed.sort(), [canonical, claudeEntry].sort());
+  for (const root of [options.agentsRoot, options.claudeRoot]) {
+    assert.deepEqual(readdirSync(root), ['other']);
+    assert.equal(readFileSync(join(root, 'other/file'), 'utf8'), 'keep');
+  }
+});
+
+test('dry runs leave both absent and installed targets untouched', async t => {
+  const options = fixture(t);
+  const dry = { ...options, dryRun: true };
+  const planned = await install(dry);
+  assert.equal(planned.dryRun, true);
+  assert.equal(planned.fileCount, expected.length);
+  assert.deepEqual(readdirSync(options.homedir), ['source']);
+  const { canonical, claudeEntry } = await install(options);
+  const marker = readFileSync(join(canonical, '.vx-install.json'));
+  put(options.sourceRoot, script, 'changed');
+  await install(dry);
+  uninstall(dry);
+  assert.deepEqual(readFileSync(join(canonical, '.vx-install.json')), marker);
+  assert.equal(readFileSync(join(claudeEntry, script), 'utf8'), '#!/usr/bin/env node\n');
+});
+
+test('deterministic ustar backup extracts the complete payload with executable bits', async t => {
+  const { sourceRoot, homedir } = fixture(t);
+  const { files } = payloadFiles(sourceRoot);
+  const options = { rootName: 'visual-explain', mtime: 123456789 };
+  const archive = createTarGz(files, options);
+  assert.deepEqual(createTarGz([...files].reverse(), options), archive);
+  put(homedir, 'backup.tar.gz', archive);
+  try {
+    await promisify(execFile)('tar', ['-xzf', 'backup.tar.gz'], { cwd: homedir });
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    t.diagnostic('tar unavailable. Skipped extraction comparison.');
+    return;
+  }
+  const extracted = join(homedir, 'visual-explain');
+  assert.deepEqual(paths(extracted), expected);
+  for (const rel of expected) {
+    const path = join(extracted, rel);
+    assert.deepEqual(readFileSync(path), readFileSync(join(sourceRoot, rel)));
+    assert.equal(!!(statSync(path).mode & 0o111), rel === script);
+  }
+});
