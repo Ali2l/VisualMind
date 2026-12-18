@@ -3,7 +3,9 @@ import { test } from 'node:test';
 import { redactDiff, redactJson, redactText, scanInvisible } from '../../scripts/lib/redact.mjs';
 
 const identity = { homedir: '/fake/home', username: 'fake-user', hostname: 'fake-host' };
+const code = { ...identity, path: 'src/db.py' };
 const fake = 'NotReal'.repeat(6);
+const short = ['a', 'bc'].join('');
 const marker = '«redacted»';
 
 test('fake credentials, payment numbers and key blocks are removed without disclosing matches', () => {
@@ -19,10 +21,8 @@ test('fake credentials, payment numbers and key blocks are removed without discl
     ['AI', 'za', fake], ['ya', '29.', fake], ['GO', 'CSPX-', fake],
     ['S', 'G.', fake, '.', fake], ['h', 'f_', fake], ['dop_', 'v1_', fake],
     ['ts', 'key-', fake], ['AGE-SECRET-', 'KEY-1', fake.toUpperCase()],
-    ['ey', 'J', fake, '.', fake, '.', fake], ['Account', 'Key=', fake, '=='],
-    ['si', 'g=', fake], ['X-Amz-', 'Signature=', fake], ['-u ', 'demo:', fake],
-    ['pass', 'word = "', fake, '"'],
-    ['api_', 'key: "', fake, '"'], ['41', '11'.repeat(7)], ['GB', '82', 'WEST', '123456', '98765432']
+    ['ey', 'J', fake, '.', fake, '.', fake], ['-u ', 'demo:', fake],
+    ['41', '11'.repeat(7)], ['GB', '82', 'WEST', '123456', '98765432']
   ];
   for (const [index, pieces] of samples.entries()) {
     const token = pieces.join('');
@@ -32,30 +32,83 @@ test('fake credentials, payment numbers and key blocks are removed without discl
   }
 });
 
-test('assignments recognize embedded names, auth parts and single-token plain values', () => {
+test('masking keeps keys, separators, spacing and quotes', () => {
+  const cases = [
+    ['dbPassword = "', '"'], ['DB_PASSWORD='], ['password: '], ['Authorization: '],
+    ['Server=db;Password=', ';Database=app'], ['password = "', '"'], ['api_key: "', '"'],
+    ['AccountKey=', '', fake + '=='], ['sig='], ['X-Amz-Signature='],
+    ['Authorization\t:\t"', '"  '], ['"client_secret": \'', "'"],
+    ['-H "Authorization: ', '"', 'Bearer ' + fake], ['Proxy-Authorization: ', '', 'Bearer ' + fake]
+  ];
+  for (const [prefix, suffix = '', secret = fake] of cases) {
+    const result = redactText(prefix + secret + suffix, identity);
+    assert.equal(result.text, prefix + marker + suffix);
+    assert.equal(JSON.stringify(result).includes(fake), false);
+  }
+});
+
+test('strict mode masks short values except literals and references', () => {
+  const values = [short, ['hun', 'ter'].join(''), short + '123', 'x'];
+  const prefixes = ['password = ', 'PASSWORD=', 'token: ', 'api_key='];
+  const unchanged = ['password: ${DB_PASSWORD}', 'debug = true', 'password = false', 'pwd=none',
+    'secret=$(lookup)', 'token={{value}}', 'token=off', 'password='].join('\n');
+  const text = prefixes.map((key, i) => key + values[i]).join('\n') + '\n' + unchanged;
+  const expected = prefixes.map(key => key + marker).join('\n') + '\n' + unchanged;
+  for (const options of [identity, { ...identity, path: 'config/app.ini' }, { ...code, strict: true }]) {
+    const result = redactText(text, options);
+    assert.deepEqual(result, { text: expected, hits: [{ kind: 'assignment', count: 4 }] });
+  }
+});
+
+test('code assignments recognize embedded names, auth parts and single-token plain values', () => {
   const names = ['dbPassword', 'DB_PASSWORD', 'client_secret', 'apiToken', 'X-Api-Key',
     'awsSecretAccessKey', 'basicAuth', 'auTh', 'auth_token', 'serviceCredential', 'accessKey', 'private_key'];
   for (const name of names) {
-    assert.equal(redactText(name + ' = "fake"', identity).text, marker, name);
+    assert.equal(redactText(name + ' = "' + short + '"', code).text, name + ' = "' + marker + '"', name);
   }
   const digit = ['fake', '0000'].join('');
   const long = 'fake'.repeat(5);
   const masked = ['DB_PASSWORD=' + digit, 'client_secret: ' + long, 'auth=' + digit];
-  assert.equal(redactText(masked.join('\n'), identity).text, masked.map(() => marker).join('\n'));
-  const text = ['password: string', 'token = getToken()', 'const password = userInput;',
+  assert.equal(redactText(masked.join('\n'), code).text,
+    ['DB_PASSWORD=' + marker, 'client_secret: ' + marker, 'auth=' + marker].join('\n'));
+  const text = ['connect(host=h, password=pwd)', 'password: string', 'token = getToken()', 'const password = userInput;',
     'author = "Jane"', 'authorize = "fake"', 'password=undefined', 'pwd=' + digit.slice(1),
     'token=' + long.slice(1), 'token=' + digit + ' words', 'password=' + digit + ';'].join('\n');
-  assert.deepEqual(redactText(text, identity), { text, hits: [] });
+  assert.deepEqual(redactText(text, code), { text, hits: [] });
+  assert.deepEqual(redactText(text, { ...identity, strict: false }), { text, hits: [] });
+  assert.equal(redactText('password = "' + short + '"', code).text, 'password = "' + marker + '"');
 });
 
-test('URL redaction keeps the scheme and host, and leaves short SSH usernames alone', () => {
+test('joined pairs and exact AWS keys bypass code heuristics', () => {
+  const input = [
+    'dsn = "Server=db;Password=' + short + ';Database=app"',
+    'https://example.test/login?user=a&password=' + short,
+    '?apiToken=' + short + '&user=x', 'client_secret=' + short + ';user=x',
+    'aws_secret_access_key = ' + 'fake'.repeat(10), 'aws_session_token=' + short
+  ].join('\n');
+  for (const options of [identity, code]) {
+    const result = redactText(input, options);
+    assert.equal(result.text, input.replaceAll(short, marker).replace('fake'.repeat(10), marker));
+    assert.equal(JSON.stringify(result).includes(short), false);
+    assert.equal(JSON.stringify(result).includes('fake'), false);
+  }
+  const text = 'password=' + short + ';\n;password=' + short + '\nuser=a&password = ' + short;
+  assert.deepEqual(redactText(text, code), { text, hits: [] });
+});
+
+test('URL redaction keeps scheme and host, exempts git and masks query e-mail addresses', () => {
   const prefix = 'custom+sql://';
   const suffix = '@db.example.test/path';
-  for (const info of ['test:' + fake, 'token:' + fake, 'Cookie:' + fake, ':' + fake, 'fake'.repeat(4)]) {
-    assert.equal(redactText(prefix + info + suffix, identity).text, prefix + marker + suffix);
+  for (const info of ['test:' + fake, 'token:' + fake, 'Cookie:' + fake, ':' + fake, 'fake'.repeat(4), short.repeat(2)]) {
+    const result = redactText(prefix + info + suffix, identity);
+    assert.deepEqual(result, { text: prefix + marker + suffix, hits: [{ kind: 'url-credentials', count: 1 }] });
+    assert.equal(JSON.stringify(result).includes(info), false);
   }
-  const text = 'ssh://git@github.com/x/y';
+  const text = 'ssh://git@github.com/x/y git+ssh://git@host/x git@github.com:org/repo.git';
   assert.deepEqual(redactText(text, identity), { text, hits: [] });
+  const query = 'https://example.test/a?to=';
+  const result = redactText(query + 'jane.roe' + '@example.test', identity);
+  assert.deepEqual(result, { text: query + marker, hits: [{ kind: 'email', count: 1 }] });
 });
 
 test('basis controls structural masking, with sanitized paths for keys and leaves', () => {
@@ -69,7 +122,7 @@ test('basis controls structural masking, with sanitized paths for keys and leave
   assert.equal(example.value.events[0].api_key, marker);
   assert.equal(JSON.stringify([derived, example]).includes(token), false);
   const text = 'ordinary prose and code: const token = parse(input); demo@example.org';
-  assert.deepEqual(redactText(text, identity), { text, hits: [] });
+  assert.deepEqual(redactText(text, code), { text, hits: [] });
   const log = redactText('/fake/home/log fake-user fake-host demo' + '@invalid.test', identity);
   assert.equal(log.text, '~/log «user» «host» ' + marker);
 });
@@ -87,6 +140,16 @@ test('headers and all diff line types are scanned, denied files have no hunks', 
   assert.deepEqual(result.value[0].hunks[0].lines.map(line => line.s), Array(3).fill(marker));
   assert.equal(result.value[1].withheld, true);
   assert.equal('hunks' in result.value[1], false);
+});
+
+test('diff mode follows each file path while reporting paths in the original array', () => {
+  const line = { t: '+', s: 'password = ' + short };
+  const files = ['src/db.py', 'config/app.ini'].map(path => ({ path, status: 'modified', hunks: [{ lines: [line] }] }));
+  const result = redactDiff(files, identity);
+  assert.deepEqual(result.value[0].hunks[0].lines[0], line);
+  assert.equal(result.value[1].hunks[0].lines[0].s, 'password = ' + marker);
+  assert.deepEqual(result.masked, ['$[1].hunks[0].lines[0].s']);
+  assert.deepEqual(result.hits, [{ kind: 'assignment', count: 1 }]);
 });
 
 test('invisible characters report UTF-16 offsets and lines except a leading BOM', () => {

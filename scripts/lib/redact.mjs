@@ -1,4 +1,5 @@
 import os from 'node:os';
+import { extname } from 'node:path';
 import { isDenied } from './paths.mjs';
 
 const replacement = '«redacted»';
@@ -8,13 +9,20 @@ const beginKey = /-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY(?: BLOCK)?-----/;
 const endKey = /-----END (?:[A-Z0-9 ]+ )?PRIVATE KEY(?: BLOCK)?-----/;
 
 const assignmentWord = /pass|pwd|secret|token|(?:api|access|private)[_-]?key|credential/i;
-const plainType = /^(?:true|false|null|none|undefined|string|number|boolean|str|int)$/i;
-// Check the name before consuming the value, which can itself contain assignments.
-const assignment = new RegExp(
-  '(?<![\\w-])(?=[\\w-]*(?:' + assignmentWord.source + '|auth))' +
-  /([\w-]+)["']?[ \t]*(?:=|:(?!\/\/))[ \t]*/.source +
-  /(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|\x60[^\x60]*\x60|([^\s(){}<>;,]{8,})[ \t]*$)/.source,
-  'gim');
+const codeExtensions = new Set([
+  'js', 'mjs', 'cjs', 'jsx', 'ts', 'tsx', 'py', 'go', 'java', 'kt', 'kts', 'swift', 'dart', 'rb',
+  'php', 'c', 'h', 'cc', 'cpp', 'hpp', 'cs', 'rs', 'scala', 'lua', 'pl', 'r', 'm', 'mm', 'sql', 'vue', 'svelte'
+]);
+const plainType = /^(?:string|number|boolean|str|int|any|object|bytes)$/i;
+const literalOrReference = /^(?:(?:true|false|null|none|undefined|yes|no|on|off)$|\$[({]|\{\{)/i;
+const awsKey = /^aws_(?:secret_access_key|session_token)$/i;
+const assignment = /(?<![\w-])([\w-]+)(["']?[ \t]*(?:=|:(?!\/\/))[ \t]*)/g;
+const quotedValue = /^(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|`(?:\\.|[^`\\])*`)/;
+const afterPair = /(?<=(?:^|[\s;&?"'`])[\w-]+=[^\s;&"'`]+[;&])/y;
+
+function strictMode(path, strict) {
+  return strict ?? !codeExtensions.has(extname(path ?? '').slice(1).toLowerCase());
+}
 
 // Check only the edges of "auth" so its own spelling is case-insensitive.
 function hasAuthPart(name) {
@@ -28,16 +36,65 @@ function hasAuthPart(name) {
   return false;
 }
 
-function maskAssignment(value, name, plain) {
-  if (!assignmentWord.test(name) && !hasAuthPart(name)) return false;
-  return plain === undefined || (!plainType.test(plain) && (/\d/.test(plain) || plain.length >= 20));
+// Require an adjacent pair, including when the sensitive pair comes last.
+function pairedValue(text, index, tail) {
+  if (index && !/[\s;&?"'`]/.test(text[index - 1])) return;
+  const value = tail.match(/^[^\s;&"'`]+/)?.[0];
+  if (!value) return;
+  if (/^[;&][\w-]+=[^\s;&"'`]/.test(tail.slice(value.length))) return value;
+  // Anchor the backwards check here instead of searching the entire file for each pair.
+  afterPair.lastIndex = index;
+  if (afterPair.test(text)) return value;
 }
 
-// Only semicolon-delimited connection strings bypass the plain-value checks.
-function connectionPassword(value, offset, text) {
-  if (/^;[ \t]*[\w -]+=/.test(text.slice(offset + value.length))) return true;
-  while (offset && /[ \t]/.test(text[offset - 1])) offset--;
-  return text[offset - 1] === ';';
+function plainValue(tail, strict, always) {
+  if (strict || always) {
+    const value = tail.match(/^[^\s;&,"'`]+/)?.[0];
+    if (value && (always || !literalOrReference.test(value))) return value;
+    return;
+  }
+  const value = tail.match(/^([^\s(){}<>;,"'`]{8,})[ \t]*(?=[\r\n]|$)/)?.[1];
+  if (value && !plainType.test(value) && (/\d/.test(value) || value.length >= 20)) return value;
+}
+
+function headerValue(tail, opening) {
+  const line = tail.match(/^[^\r\n]*/)[0];
+  // A command can quote the entire header, including its name.
+  if (/["'`]/.test(opening)) {
+    const quoted = (opening + line).match(quotedValue)?.[0];
+    if (quoted) return quoted.slice(1, -1).trimEnd();
+  }
+  return line.trimEnd();
+}
+
+function maskAssignments(text, strict, hit) {
+  let result = '';
+  let end = 0;
+  // Only consume a value once we decide to mask it. A string literal can
+  // itself contain assignments, for example a DSN or a URL.
+  for (const { 0: prefix, 1: name, 2: separator, index } of text.matchAll(assignment)) {
+    if (index < end) continue;
+    const header = /\b(?:Authorization|Cookie|Set-Cookie|X-Api-Key)$/i.test(name) && separator.includes(':');
+    if (!header && !assignmentWord.test(name) && !hasAuthPart(name)) continue;
+    const start = index + prefix.length;
+    const tail = text.slice(start);
+    const quoted = tail.match(quotedValue)?.[0];
+    let kind = header ? 'header' : 'assignment';
+    let value = quoted;
+    if (!value && header) {
+      value = headerValue(tail, text[index - 1]);
+    } else if (!value) {
+      if (separator === '=') value = pairedValue(text, index, tail);
+      if (value) kind = 'connection-password';
+      else value = plainValue(tail, strict, awsKey.test(name));
+    }
+    if (!value || (quoted && quoted.length === 2)) continue;
+    const inset = quoted ? 1 : 0;
+    hit(kind);
+    result += text.slice(end, start + inset) + replacement;
+    end = start + value.length - inset;
+  }
+  return result + text.slice(end);
 }
 
 function luhn(number) {
@@ -53,15 +110,14 @@ function luhn(number) {
 
 // Match containers before individual token shapes, so nested tokens cannot
 // break the delimiters of a larger credential.
-const rules = [
+const containers = [
   ['private-key', new RegExp(beginKey.source + '[\\s\\S]*?(?:' + endKey.source + '|$)', 'g')],
-  ['url-credentials', /(?<=\b[a-z][a-z0-9+.-]*:\/\/)(?:[^\s/:@]*:[^\s/@]+|[^\s/:@?#]{16,})(?=@)/gi],
-  ['header', /(?<=\b(?:Authorization|Cookie|Set-Cookie|X-Api-Key)[ \t]*:)(?!\/\/)[^\r\n]+/gi, null, ' ' + replacement],
-  ['assignment', assignment, maskAssignment],
-  ['connection-password', /\b(?:password|pwd|aws_secret_access_key)=[^;\s"']+/gi, connectionPassword],
+  ['url-credentials', /(?<=\b[a-z][a-z0-9+.-]*:\/\/)[^\s/@?#]+(?=@)/gi, value => value !== 'git']
+];
+const rules = [
   ['basic-auth', /(?<!\S)-u[ \t]+(?:"[^"\r\n]+:[^"\r\n]+"|'[^'\r\n]+:[^'\r\n]+'|[^\s:]+:\S+)/g],
-  ['account-key', /\bAccountKey=[^;\s"']+/gi],
-  ['signature', /\b(?:sig|X-Amz-Signature)=[^&\s#"'<>]+/gi],
+  ['account-key', /(?<=\bAccountKey=)[^;&\s"'`]+/gi],
+  ['signature', /(?<=\b(?:sig|X-Amz-Signature)=)[^;&\s#"'`<>]+/gi],
   ['slack-webhook', /(?:https?:\/\/)?hooks\.slack\.com\/services\/[a-z0-9_/-]+/gi],
   ['aws', /(?:AKIA|ASIA|AIDA|AROA|AIPA|ANPA|ANVA|ASCA)[A-Z0-9]{16,}/g],
   ['github', /(?:github_pat_|gh[opusr]_)[A-Za-z0-9_]+/g],
@@ -87,15 +143,17 @@ function literal(value) {
   return value.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&');
 }
 
-function scanner({ basis = 'code-derived', homedir = os.homedir(), env = process.env,
-  username = env.USER || env.USERNAME, hostname = os.hostname() }) {
+function scanner(options) {
+  const { basis = 'code-derived', homedir = os.homedir(), env = process.env,
+    username = env.USER || env.USERNAME, hostname = os.hostname() } = options;
+  const strict = strictMode(options.path, options.strict);
   const counts = new Map();
   const masked = new Set();
   const synthetic = illustrative.has(basis);
   const patterns = [...rules];
   if (!synthetic) {
-    patterns.push(['email', /(?<!:\/\/[^\s/@]{0,15})[\w.+%-]{1,64}@[\w.-]+\.[a-z]{2,}/gi,
-      value => !/@example\.(?:com|org|net)$/i.test(value)]);
+    patterns.push(['email', /[\w.+%-]{1,64}@[\w.-]+\.[a-z]{2,}/gi,
+      value => !value.startsWith('git@') && !/@example\.(?:com|org|net)$/i.test(value)]);
   }
   if (homedir) patterns.push(['home', new RegExp(literal(homedir), 'g'), null, '~']);
   for (const [kind, value] of [['user', username], ['host', hostname]]) {
@@ -106,8 +164,8 @@ function scanner({ basis = 'code-derived', homedir = os.homedir(), env = process
   function hit(kind) {
     counts.set(kind, (counts.get(kind) ?? 0) + 1);
   }
-  function clean(text) {
-    for (const [kind, regex, test, marker = replacement] of patterns) {
+  function applyRules(text, rules) {
+    for (const [kind, regex, test, marker = replacement] of rules) {
       text = text.replace(regex, (value, ...args) => {
         if (test && !test(value, ...args)) return value;
         hit(kind);
@@ -116,7 +174,12 @@ function scanner({ basis = 'code-derived', homedir = os.homedir(), env = process
     }
     return text;
   }
-  function walk(value, path, key = '') {
+  function clean(text, mode = strict) {
+    text = applyRules(text, containers);
+    text = maskAssignments(text, mode, hit);
+    return applyRules(text, patterns);
+  }
+  function walk(value, path, mode = strict, key = '') {
     const sensitiveKey = sensitive.test(key);
     if (sensitiveKey && !synthetic) {
       hit('sensitive-key');
@@ -129,20 +192,20 @@ function scanner({ basis = 'code-derived', homedir = os.homedir(), env = process
       return replacement;
     }
     if (typeof value === 'string') {
-      const text = clean(value);
+      const text = clean(value, mode);
       if (text === value) return value;
       masked.add(path);
       return sensitiveKey && text.includes(replacement) ? replacement : text;
     }
-    if (Array.isArray(value)) return value.map((item, index) => walk(item, path + '[' + index + ']'));
+    if (Array.isArray(value)) return value.map((item, index) => walk(item, path + '[' + index + ']', mode));
     if (value === null || typeof value !== 'object') return value;
     const entries = [];
     for (const [name, child] of Object.entries(value)) {
-      const safe = clean(name);
+      const safe = clean(name, mode);
       const segment = /^[a-zA-Z_$][\w$]*$/.test(safe) ? '.' + safe : '[' + JSON.stringify(safe) + ']';
       const childPath = path + segment;
       if (safe !== name) masked.add(childPath);
-      entries.push([safe, walk(child, childPath, name)]);
+      entries.push([safe, walk(child, childPath, mode, name)]);
     }
     return Object.fromEntries(entries);
   }
@@ -190,7 +253,8 @@ export function redactDiff(fileDiffs, options = {}) {
     }));
     return file;
   });
-  return { value: scan.walk(files, '$'), hits: scan.hits(), masked: [...scan.masked] };
+  const value = files.map((file, i) => scan.walk(file, '$[' + i + ']', strictMode(file.path, options.strict)));
+  return { value, hits: scan.hits(), masked: [...scan.masked] };
 }
 
 /** UTF-16 offsets and one-based lines, with a leading Unicode BOM allowed. */
