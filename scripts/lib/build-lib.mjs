@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -59,7 +60,7 @@ export function isDistFresh(rootDir) {
   try {
     const manifest = JSON.parse(readFileSync(join(dist, 'manifest.json'), 'utf8'));
     if (manifest?.version !== version(rootDir) || manifest.inputsHash !== computeInputsHash(rootDir)) return false;
-    const outputs = ['vx.js', 'vx.css', 'vendor.js', 'sandbox.js'];
+    const outputs = ['vx.js', 'vx.css', 'vendor.js', 'schemas.node.mjs', 'sandbox.js'];
     return outputs.every(name => {
       const { sha256, bytes } = fingerprint(readFileSync(join(dist, name)));
       const expected = manifest.files?.[name];
@@ -73,6 +74,8 @@ export function isDistFresh(rootDir) {
 
 function generateRegistry(rootDir) {
   const imports = [];
+  const nodeImports = [];
+  const nodeRows = ['export const SCHEMAS = Object.create(null);'];
   const rows = [
     'export const VIEWS = Object.create(null);',
     'export const SCHEMAS = Object.create(null);',
@@ -88,11 +91,15 @@ function generateRegistry(rootDir) {
   for (const type of types.sort()) {
     const dir = `views/${type}`;
     const files = filesWithSuffix(join(base, dir), '.js');
-    if (!files.includes('view.js') || !files.includes('schema.js')) continue;
+    if (!files.includes('schema.js')) continue;
+    const key = JSON.stringify(type);
+    const local = 'schema' + nodeImports.length;
+    nodeImports.push(`import { schema as ${local} } from ${JSON.stringify('../src/' + dir + '/schema.js')};`);
+    nodeRows.push(`SCHEMAS[${key}] = ${local};`);
+    if (!files.includes('view.js')) continue;
     const view = binding('view', `${dir}/view.js`);
     const schema = binding('schema', `${dir}/schema.js`);
     const strings = files.includes('strings.js') ? binding('strings', `${dir}/strings.js`) : 'null';
-    const key = JSON.stringify(type);
     rows.push(`VIEWS[${key}] = { view: ${view}, schema: ${schema}, strings: ${strings} };`);
     rows.push(`SCHEMAS[${key}] = ${schema};`);
   }
@@ -100,7 +107,20 @@ function generateRegistry(rootDir) {
     const tracer = binding('tracer', `tracers/${name}`);
     rows.push(`TRACERS[${JSON.stringify(name.slice(0, -3))}] = ${tracer};`);
   }
-  return [...imports, ...rows].join('\n');
+  return {
+    page: [...imports, ...rows].join('\n'),
+    schemas: [...nodeImports, ...nodeRows].join('\n') + '\n'
+  };
+}
+
+// A fresh module graph picks up changes to both the static registry and
+// the individual schemas on every build, including consecutive builds.
+function writeSchema(rootDir) {
+  if (!existsSync(join(rootDir, 'engine/src/shared/shapes.js'))) return;
+  const json = execFileSync(process.execPath, ['scripts/lib/schema-gen.mjs'], { cwd: rootDir, shell: false });
+  const dir = join(rootDir, 'schemas');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'vx.schema.json'), json);
 }
 
 function temmlStyles(css) {
@@ -146,13 +166,15 @@ export function build(rootDir) {
     const details = problems.map(({ file, reason }) => `${file}: ${reason}`);
     throw new Error(`Vendor verification failed:\n${details.join('\n')}`);
   }
-  const virtual = { [registry]: generateRegistry(rootDir) };
+  const generated = generateRegistry(rootDir);
+  const virtual = { [registry]: generated.page };
   const script = entry => bundle({ entry, rootDir, virtual }).code;
   const outputs = {
     'vx.js': script('engine/src/main.js'),
     'sandbox.js': bundle({ entry: sandbox, rootDir: existsSync(join(rootDir, sandbox)) ? rootDir : runtimeRoot }).code,
     'vx.css': styles(rootDir),
-    'vendor.js': vendorCode(rootDir)
+    'vendor.js': vendorCode(rootDir),
+    'schemas.node.mjs': generated.schemas
   };
 
   const dist = join(rootDir, 'engine/dist');
@@ -163,5 +185,6 @@ export function build(rootDir) {
     manifest.files[name] = fingerprint(data);
     writeFileSync(join(dist, name), data);
   }
+  writeSchema(rootDir);
   writeFileSync(join(dist, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
 }

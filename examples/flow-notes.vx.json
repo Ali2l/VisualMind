@@ -1,0 +1,155 @@
+{
+  "vx": 1,
+  "meta": {
+    "title": { "ar": "حجز مقاعد", "en": "Reserving seats" },
+    "lang": "ar",
+    "modes": ["overview", "interactive", "teach"],
+    "basis": "illustrative",
+    "summary": {
+      "ar": "تفحص الخدمة عدد المقاعد قبل تسجيل الحجز.",
+      "en": "The service checks the seat count before saving a reservation."
+    }
+  },
+  "entities": {
+    "client": {
+      "name": { "ar": "المتصفح", "en": "Browser" }, "kind": "client",
+      "dependsOn": ["api"]
+    },
+    "api": {
+      "name": { "ar": "خدمة الحجز", "en": "Booking service" }, "kind": "service",
+      "dependsOn": ["db"], "refs": ["reserve", "http"]
+    },
+    "db": {
+      "name": { "ar": "سجل الحجوزات", "en": "Booking ledger" }, "kind": "store",
+      "refs": "reserve:2"
+    }
+  },
+  "sources": {
+    "reserve": {
+      "code": "if seats < 1 then return 400\nif save(seats) fails then return 503\nreturn 201",
+      "lang": "pseudo"
+    },
+    "http": {
+      "cite": {
+        "title": "HTTP Semantics", "year": 2022,
+        "url": "https://www.rfc-editor.org/rfc/rfc9110", "section": "15"
+      }
+    }
+  },
+  "flows": {
+    "booking": {
+      "title": { "ar": "مسار الحجز", "en": "Booking path" },
+      "inputs": [
+        { "id": "seats", "label": { "ar": "عدد المقاعد", "en": "Seats" }, "type": "number", "min": 0, "max": 8, "value": 2 },
+        { "id": "offline", "label": { "ar": "السجل متوقف", "en": "Ledger offline" }, "type": "toggle", "value": false }
+      ],
+      "select": [
+        { "when": "seats < 1", "use": "empty" },
+        { "when": "offline", "use": "down" },
+        { "use": "ok" }
+      ],
+      "watch": [
+        { "id": "requested", "label": { "ar": "المطلوب", "en": "Requested" }, "at": "api", "init": "{{seats}}" },
+        { "id": "saved", "label": { "ar": "المحجوز", "en": "Reserved" }, "at": "db", "init": 0 }
+      ],
+      "scenarios": [
+        {
+          "id": "ok", "title": { "ar": "حجز ناجح", "en": "Booked" }, "outcome": "success",
+          "given": { "seats": 2, "offline": false },
+          "steps": [
+            {
+              "id": "send", "from": "client", "to": "api",
+              "label": { "ar": "طلب حجز", "en": "Request seats" },
+              "text": { "ar": "يحدد المتصفح عدد المقاعد.", "en": "The browser supplies the seat count." },
+              "data": { "seats": "{{seats}}" }
+            },
+            {
+              "id": "check", "at": "api",
+              "label": { "ar": "فحص العدد", "en": "Check the count" },
+              "text": { "ar": "الحد الأدنى مقعد واحد.", "en": "At least one seat is required." },
+              "refs": "reserve:1"
+            },
+            {
+              "id": "save", "from": "api", "to": "db", "kind": "store",
+              "label": { "ar": "حفظ الحجز", "en": "Save reservation" },
+              "text": { "ar": "يسجل النظام الحجز.", "en": "The ledger records the booking." },
+              "set": { "saved": "{{requested}}" }, "refs": "reserve:2"
+            },
+            {
+              "id": "confirm", "from": "api", "to": "client", "kind": "response",
+              "label": { "ar": "تأكيد الحجز", "en": "Confirm booking" },
+              "text": { "ar": "يعرض المتصفح التأكيد.", "en": "The browser shows the confirmation." },
+              "data": { "status": 201, "seats": "{{saved}}" }, "refs": "reserve:3"
+            }
+          ]
+        },
+        {
+          "id": "empty", "title": { "ar": "طلب فارغ", "en": "Empty request" }, "outcome": "failure",
+          "given": { "seats": 0 }, "extends": "ok", "upto": "check",
+          "steps": [
+            {
+              "id": "reject", "from": "api", "to": "client", "outcome": "error",
+              "label": { "ar": "رفض الطلب", "en": "Reject request" },
+              "text": { "ar": "لم يحدد المستخدم أي مقعد.", "en": "No seats were selected." },
+              "data": { "status": 400 }
+            }
+          ]
+        },
+        {
+          "id": "down", "title": { "ar": "تعطل السجل", "en": "Ledger offline" }, "outcome": "failure",
+          "given": { "offline": true }, "extends": "ok", "upto": "check",
+          "failure": { "state": "confirmed", "affected": ["db"] },
+          "steps": [
+            {
+              "id": "timeout", "at": "db", "outcome": "error",
+              "label": { "ar": "تعذر الحفظ", "en": "Save failed" },
+              "text": { "ar": "السجل غير متاح.", "en": "The ledger is unavailable." },
+              "out": { "status": 503 }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "views": [
+    {
+      "id": "start", "type": "notes", "title": { "ar": "كيف نحجز؟", "en": "How booking works" },
+      "intro": { "ar": "ابدأ بطلب مقعدين.", "en": "Start with a request for two seats." },
+      "blocks": [
+        {
+          "ar": "تستقبل [الخدمة](#entity:api) الطلب ثم تكتب في [السجل](#term:ledger).",
+          "en": "The [service](#entity:api) receives the request and writes to the [ledger](#term:ledger)."
+        },
+        { "t": "code", "ref": "reserve:1-3" }
+      ]
+    },
+    {
+      "id": "errors", "type": "notes", "title": { "ar": "حالات الفشل", "en": "Failure cases" },
+      "level": 2,
+      "blocks": [
+        {
+          "ar": "قارن [طلبًا فارغًا](#scenario:booking/empty) مع [تعطل السجل](#step:booking/down/timeout).",
+          "en": "Compare an [empty request](#scenario:booking/empty) with an [offline ledger](#step:booking/down/timeout)."
+        }
+      ]
+    }
+  ],
+  "tour": {
+    "stops": [
+      {
+        "view": "start", "title": { "ar": "فحص العدد", "en": "Check the count" },
+        "text": { "ar": "متى يُحفظ الحجز؟", "en": "When is the reservation saved?" }
+      },
+      {
+        "view": "errors", "title": { "ar": "تتبع السبب", "en": "Trace the cause" },
+        "text": { "ar": "أي طلب يصل إلى السجل؟", "en": "Which request reaches the ledger?" }
+      }
+    ]
+  },
+  "glossary": [
+    {
+      "term": "ledger",
+      "def": { "ar": "سجل الحجوزات المحفوظة.", "en": "A record of saved reservations." }
+    }
+  ]
+}
