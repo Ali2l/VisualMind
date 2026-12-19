@@ -1806,13 +1806,13 @@ a.vx-link, button.vx-link {
 }
 
 .vg-stage .vg-name bdi[lang][dir="rtl"] { font-size: max(var(--size-15), var(--vg-ar-min, 0px)); }
-:is(.vg-node, .vg-tab) :is(.vg-name, .vg-sub) .vx-bilingual {
+:is(.vg-node, .vg-tab, .vg-plate) :is(.vg-name, .vg-sub, .vg-edge-label) .vx-bilingual {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
 }
-:is(.vg-node, .vg-tab) :is(.vg-name, .vg-sub) bdi[lang] { display: block; }
-/* Keep Arabic words together unless a single word exceeds the card limit. */
-:is(.vg-node, .vg-tab) :is(.vg-name, .vg-sub) bdi[dir="rtl"] { overflow-wrap: break-word; }
+:is(.vg-node, .vg-tab, .vg-plate) :is(.vg-name, .vg-sub, .vg-edge-label) bdi[lang] { display: block; }
+/* Keep Arabic words together unless a single word exceeds the available line. */
+:is(.vg-node, .vg-tab, .vg-plate) :is(.vg-name, .vg-sub, .vg-edge-label) bdi[dir="rtl"] { overflow-wrap: break-word; }
 
 .vg-object > .vg-node, .vg-object[data-expanded="false"] > .vg-tab, .vg-edge > .vg-plate {
   inline-size: 100%;
@@ -1930,15 +1930,17 @@ a.vx-link, button.vx-link {
 .vg-stage [data-outcome="warn"] { color: var(--orange-ink); }
 
 .vg-stage .vg-plate {
-  max-inline-size: 200px;
-  inline-size: max-content;
   font-size: var(--vg-small);
   gap: var(--space-4);
 }
 
-.vg-edge > .vg-plate { inline-size: 100%; }
+/* Wrap the complete plate during measurement. The positioned plate uses
+   the measured box, including the rounding allowance from readSizes(). */
+.vg-sizing > .vg-plate { inline-size: max-content; max-inline-size: 200px; }
 .vg-plate[data-blank="true"]:not(:focus-visible) { border-color: transparent; background: transparent; }
-.vg-edge-copy { min-inline-size: 0; }
+.vg-edge-copy { flex: auto; min-inline-size: 0; flex-wrap: wrap; }
+.vg-edge-label { flex: auto; max-inline-size: 100%; }
+.vg-edge-copy .vx-badge { min-inline-size: 0; max-inline-size: 100%; overflow-wrap: anywhere; }
 .vg-cardinality, .vg-unknown { background: var(--surface); color: var(--text-2); pointer-events: none; }
 
 .vg-stage [data-dim="true"] { opacity: 0.4; }
