@@ -6,6 +6,9 @@ Arabic and English. The agent reads the relevant material and writes a
 styles and supporting excerpts in one offline HTML file. Small explanations
 can stay in chat.
 
+See [Technology decisions](docs/decisions.md) for the reasoning behind the
+document format, viewer, security controls and installation layout.
+
 ## Install
 
 Use Node.js 20 or newer. Run these commands from the unpacked skill directory

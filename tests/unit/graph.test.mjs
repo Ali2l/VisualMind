@@ -205,6 +205,20 @@ test('a wider measured label expands its card and containing group', () => {
   assert.equal(wide.bounds.width, wide.boxes.get('apps').width);
 });
 
+test('the render to html edge reserves the entire measured label and wrapped status badges', () => {
+  const model = visibleModel({ nodes: [{ id: 'render' }, { id: 'html' }],
+    edges: [{ from: 'render', to: 'html', label: { ar: 'يحفظ', en: 'Save' }, status: 'verified' }] });
+  const key = 'render>html';
+  for (const size of [{ width: 64, height: 32 }, { width: 201, height: 96 }]) {
+    const { boxes, paths, bounds } = layout(model, { nodes: new Map(), edgeLabels: new Map([[key, size]]) }, dagre);
+    const plate = paths.get(key).label;
+    assert.deepEqual([plate.width, plate.height], [size.width, size.height]);
+    assert.ok([...boxes.values()].every(box => separate(plate, box)));
+    assert.ok(plate.x >= bounds.x && plate.x + plate.width <= bounds.x + bounds.width);
+    assert.ok(plate.y >= bounds.y && plate.y + plate.height <= bounds.y + bounds.height);
+  }
+});
+
 for (const [n, count, nested] of [[10, 10, false], [40, 47, true], [300, 500, false]]) {
   test(`deterministic layout of ${n} nodes and ${count} edges without overlap`, t => {
     const { model, sizes } = sample(n, count, nested);

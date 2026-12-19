@@ -1,6 +1,8 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { bundle } from '../../scripts/lib/bundle.mjs';
+import { render } from '../../scripts/lib/render.mjs';
 
 async function load({ repoRoot, fixture, outDir, newPage }, lang, theme, width, height, detail = false) {
   const { code } = bundle({ rootDir: repoRoot, entry: 'tests/fixtures/graph-entry.js' });
@@ -112,6 +114,42 @@ function scenario(lang, theme, width, height) {
 export const tests = ['ar', 'en'].flatMap(lang => ['light', 'dark'].flatMap(theme => [
   scenario(lang, theme, 1440, 900), scenario(lang, theme, 390, 844)
 ]));
+
+tests.push({
+  name: 'graph verified edge labels and checked badges fit in both skill demo views',
+  async run({ repoRoot, newPage, assert }) {
+    const dir = mkdtempSync(join(tmpdir(), 'vx-graph-labels-'));
+    try {
+      const { html } = await render(join(repoRoot, 'examples/demos/7-skill-architecture.vx.json'),
+        { root: repoRoot, out: join(dir, 'skill.html') });
+      for (const [width, height] of [[1440, 900], [390, 844]]) {
+        const page = await newPage({ width, height, mobile: width === 390, reducedMotion: true });
+        await page.goto(html, { waitFor: 'Boolean(globalThis.VX)' });
+        for (const view of ['overview', 'buildPath']) for (const lang of ['ar', 'en']) {
+          const result = await page.evaluate(async (view, lang) => {
+            await VX.ready;
+            VX.configure({ motion: 'instant' });
+            VX.go(view);
+            VX.lang(lang);
+            await VX.settled();
+            const edge = document.querySelector('.vg-world:not([inert]) [data-vx-edge="render>html"]');
+            const label = edge.querySelector('.vg-edge-label bdi[lang]:not([aria-hidden])');
+            const boxes = [edge, ...edge.querySelectorAll('.vg-edge-copy, .vg-edge-label, .vx-bilingual, bdi[lang], .vx-badge')];
+            return { text: label.textContent, checked: !!edge.querySelector('[data-vx-status="checked"]'),
+              overflow: boxes.filter(el => !el.clientWidth || el.scrollWidth > el.clientWidth ||
+                el.scrollHeight > el.clientHeight + 1).map(el => el.className || el.lang),
+              clipped: VX.selfCheck().filter(f => f.type === 'clipped') };
+          }, view, lang);
+          assert.deepEqual(result, { text: lang === 'ar' ? 'يحفظ' : 'Save', checked: true,
+            overflow: [], clipped: [] }, [width, view, lang].join(' '));
+        }
+        assert.deepEqual(page.errors, []);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
 
 tests.push({
   name: 'graph first view keeps the first card reachable when the collapsed drawing cannot fit',

@@ -17,7 +17,7 @@ const name = 'visual-explain';
 const markerName = '.vx-install.json';
 const payload = [
   'SKILL.md', 'README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'package.json',
-  'agents', 'references', 'schemas', 'examples', 'scripts', 'engine'
+  'agents', 'references', 'schemas', 'examples', 'scripts', 'engine', 'docs'
 ];
 
 function entry(path) {
@@ -35,6 +35,7 @@ function scanPayload(sourceRoot) {
       links.push(rel);
     } else if (stat.isDirectory()) {
       for (const child of readdirSync(abs).sort()) {
+        if (rel === 'docs' && child !== 'decisions.md') continue;
         if (!child.startsWith('.') && child !== 'node_modules') visit(rel + '/' + child);
       }
     } else if (stat.isFile()) {
@@ -194,7 +195,7 @@ export async function install(options) {
   if (version !== null && (typeof version !== 'string' || /[/\\]/.test(version))) {
     throw new VxError('E110', 'Invalid package version.');
   }
-  const hasEngine = inventory.files.some(file => file.rel === 'engine/src/main.js');
+  const hasEngine = inventory.files.some(file => file.rel === 'engine/styles/tokens.css');
   // The builder opens fixed paths. If any of them could be links, run it
   // only on the filtered staging tree, never through a link in the source.
   const isolated = hasEngine && (inventory.links.some(rel =>

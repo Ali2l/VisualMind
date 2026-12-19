@@ -30,10 +30,14 @@ function fingerprint(data) {
   return { sha256: createHash('sha256').update(data).digest('hex'), bytes: data.length };
 }
 
+// The architecture demo reads these five files as evidence from the installation.
+const demoSources = new Set(['engine/src/main.js', 'engine/src/core/store.js', 'engine/src/ui/stage.js',
+  sandbox, 'engine/src/sandbox/harden.js']);
+
 // The Node registry imports schemas, their models and the built-in tracers.
-// Page-only modules and styles have already been bundled into dist.
 export function runtimeFile(path) {
   if (!path.startsWith('engine/')) return true;
+  if (demoSources.has(path)) return true;
   if (/^engine\/(dist|vendor)\//.test(path) || path === 'engine/template.html') return true;
   if (path === 'engine/src/version.js' || path.startsWith('engine/src/tracers/')) return true;
   if (path.startsWith('engine/src/shared/')) return !/\/(index|jsondiff|tour|unidiff)\.js$/.test(path);
@@ -70,7 +74,7 @@ export function isDistFresh(rootDir) {
   const dist = join(rootDir, 'engine/dist');
   try {
     const manifest = JSON.parse(readFileSync(join(dist, 'manifest.json'), 'utf8'));
-    const runtime = !existsSync(join(rootDir, 'engine/src/main.js'));
+    const runtime = !existsSync(join(rootDir, 'engine/styles/tokens.css'));
     const expectedHash = runtime ? manifest?.runtimeHash : manifest?.inputsHash;
     if (manifest?.version !== version(rootDir) || expectedHash !== computeInputsHash(rootDir, runtime)) return false;
     const outputs = ['vx.js', 'vx.css', 'vendor.js', 'schemas.node.mjs', 'sandbox.js'];

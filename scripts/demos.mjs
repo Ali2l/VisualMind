@@ -3,9 +3,9 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { makeFixtureRepo } from '../tests/fixtures/make-fixture-repo.mjs';
 import { runCheck } from './lib/check.mjs';
 import { loadConfig } from './lib/config.mjs';
+import { makeFixtureRepo } from './lib/fixture-repo.mjs';
 import { render } from './lib/render.mjs';
 
 const skill = fileURLToPath(new URL('../', import.meta.url));
