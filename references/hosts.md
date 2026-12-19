@@ -40,8 +40,8 @@ Use the filesystem path for these commands. Give the reader the receipt's local
 `file://` URL. Treat it as private because it can contain the username.
 
 - With permission, `check` uses headless Chrome or Chromium and `open` asks the OS
-  to open the default browser. The commands are independent. Use them separately
-  after rendering. The combined render flags report unavailable in this build.
+  to open the default browser. You can also use `render --check --open` to run
+  both after writing the page. Use `check --mobile` for desktop and phone.
 - The Codex sandbox cannot launch a browser. With `CODEX_SANDBOX` set, `check` and
   `shot` exit 2 with `status` of `skipped` and `reason` of `sandboxed`.
   `open` prints the URL and exits 2. Leave the environment intact.

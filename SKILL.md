@@ -96,14 +96,20 @@ node "<SKILL_DIR>/scripts/vx.mjs" doctor
    | Need | Browser view |
    |---|---|
    | Parts, relationships and boundaries | `graph` |
-   | Ordered messages or an algorithm trace | `sequence` |
+   | Ordered calls, replies and branches | `sequence` |
    | Overlap or a chronology | `timeline` |
    | Payloads, field lineage or state snapshots | `data` |
-   | Mental model, criteria table, diff, hypotheses or quiz | `notes` |
+   | Mental model, hypotheses, checklist or quiz | `notes` |
+   | Step through code, variables and data structures | `algorithm` |
+   | Run a time-based model with editable parameters and readouts | `simulation` |
+   | Plot measurements, functions or a heatmap | `chart` |
+   | Build a bounded interaction the other views cannot express | `custom` |
+   | Compare two to four alternatives against shared criteria | `compare` |
+   | Review a diff, changed behavior, risks and verification steps | `changes` |
 
-   Share one flow across views. Use these five types for browser pages. The CLI accepts
-   additional types that the viewer cannot display. See [custom-code.md](references/custom-code.md)
-   only if built-in views cannot express the idea. Never copy or adapt analysed code
+   Share one flow across related views. Prefer a built-in algorithm or supplied frames
+   when possible. Read [custom-code.md](references/custom-code.md) before writing a
+   tracer, model or custom view. Never copy or adapt analysed code
    into an executable file. Disclose any author code in your reply.
 
 3. Create a private work folder. Write to the returned `spec` path outside the project.
@@ -138,9 +144,10 @@ node "<SKILL_DIR>/scripts/vx.mjs" doctor
    node "<SKILL_DIR>/scripts/vx.mjs" render "<spec>" --temp --json
    ```
 
-7. Check the returned `html` path. Fix document issues and render again. Open the
-   page where the host permits. Exit 2 means the browser step was skipped or unavailable.
-   Tell the user when browser checks did not run.
+7. Use `render --check` for a desktop check and `--open` to open the saved page where
+   permitted. For both desktop and phone, run the following check on the returned
+   `html` path. Fix issues and render again. Exit 2 means a browser step could not
+   run. Tell the user when browser checks were skipped.
 
    ```sh
    node "<SKILL_DIR>/scripts/vx.mjs" check "<html>" --mobile --json

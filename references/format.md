@@ -259,7 +259,7 @@ Use `[i]` for vectors and tokens, `[i].field` for tables and `[r][c]` for matric
 ## 6. Views
 
 Use [views.md](views.md) for complete documents, blocks, layouts and defaults.
-Only the first five types work in browser pages in this build.
+The offline viewer supports all eleven types.
 
 | Type | When to use | Key fields |
 |---|---|---|
@@ -268,10 +268,12 @@ Only the first five types work in browser pages in this build.
 | `sequence` | Message order | `flow`, optional `participants`, `frames`, `reveal` |
 | `timeline` | Overlap or chronology | `spans` and optional `lanes`, or `events` |
 | `data` | Field transformations | `stages` or `flow`, optional `channel` with flow, `lineage` |
-| `changes` | CLI diff capture | `git` or `files`, `behavior`, `impacts` |
-| `algorithm` | CLI tracer input | `tracer.file`, `inputs`, `values` |
-| `simulation` | CLI model input | `model.file`, `params`, `dt`, `world` |
-| `custom` | CLI element tree input | `code.file`, `inputs`, `data`, `height` |
+| `algorithm` | Discrete execution trace | `algo`, `tracer.file` or `structures` with `frames` |
+| `simulation` | Time-based model | `model.file`, `params`, `dt`, `world`, `readouts` |
+| `chart` | Trends, functions and heatmaps | `kind`, `series` or `matrix`, `x`, `y`, `params` |
+| `custom` | Bounded interactive element tree | `code.file`, `inputs`, `data`, `height` |
+| `compare` | Side-by-side alternatives | `panes`, `criteria`, `verdict` |
+| `changes` | Review a patch or changed behavior | `git`, `files` or `before` and `after`, `behavior`, `impacts` |
 
 Order views by `level` from 1 (big picture) through 2 (components), 3 (flow),
 4 (internals) and 5 (advanced). `parent` names a view and defaults the child

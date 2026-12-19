@@ -44,8 +44,8 @@ function create(host) {
   const cursor = figure ? { inputs: defaultsOf(def.params) } : host.cursor(def.id);
   const limit = Math.max(1, ...(def.plots ?? []).map(p => p.window));
   let root, canvas, top, controls, assumptions, panel, refresh, errors, play, step, reset, clock;
-  let frame, session, observer, unsubscribe, off, keys, sent, sentParams, fault;
-  let speed = 1, acc = 0, last, raf, slow = false, pending = false, revision = 0;
+  let frame, session, opening, observer, unsubscribe, off, keys, sent, sentParams, fault;
+  let speed = host.speed ?? 1, acc = 0, last, raf, slow = false, pending = false, revision = 0;
   let history = [];
 
   function buttons() {
@@ -106,10 +106,7 @@ function create(host) {
       if (session && !fault) return request(session.step());
     },
     reset() {
-      pause();
-      slow = false;
-      if (fault) return open(false);
-      if (session) return request(session.restart());
+      if (session || fault) return open(false);
     }
   };
 
@@ -125,7 +122,10 @@ function create(host) {
     reset = action('reset', continuous.reset);
     const select = h('select', {
       'aria-label': t('play.speed'), dataset: { vxAction: 'speed' }, value: speed,
-      onchange: event => { speed = Number(event.target.value); }
+      onchange: event => {
+        speed = Number(event.target.value);
+        host.actions.setSpeed?.(speed);
+      }
     }, ...speeds.map(value => h('option', { value }, value + '×')));
     clock = h('bdi', { dir: 'ltr' });
     controls.replaceChildren(play, step, reset, select, clock);
@@ -178,6 +178,8 @@ function create(host) {
 
   async function open(resume) {
     const run = ++revision;
+    opening?.abort();
+    opening = new AbortController();
     if (session) sandbox.close(session);
     session = null;
     fault = null;
@@ -190,7 +192,7 @@ function create(host) {
     try {
       const handle = await sandbox.openModel(def.model.file, {
         view: sent, params: sentParams, readouts: (def.readouts ?? []).map(r => r.id),
-        dt: def.dt, onFrame: next => accept(next, run)
+        dt: def.dt, signal: opening.signal, onFrame: next => accept(next, run)
       });
       if (run !== revision) return sandbox.close(handle);
       session = handle;
@@ -243,7 +245,7 @@ function create(host) {
     },
     // The current shell's transport accepts only cursors with beats.
     player: () => figure || host.actions.setAlgorithmValues ? null : continuous,
-    continuous,
+    continuous: () => figure ? null : continuous,
     inputs: () => ({ list: def.params ?? [], presets: def.presets, apply: 'live' }),
     panels: () => [{ id: 'readouts', tab: 'step', order: 10, title: t('simulation.readouts'),
       render(el) { const update = readouts(el, host); if (frame) update(frame, history, slow); } }],
@@ -252,6 +254,7 @@ function create(host) {
     selfCheck: () => host.checkDom(root),
     unmount() {
       revision++;
+      opening?.abort();
       pause();
       unsubscribe?.();
       observer();
@@ -259,6 +262,7 @@ function create(host) {
       keys?.();
       if (session) sandbox.close(session);
       session = null;
+      fault = null;
     }
   };
 }

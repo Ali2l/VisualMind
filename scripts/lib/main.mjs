@@ -65,7 +65,8 @@ const commands = new Map([
       });
       const lines = Object.entries(data).map(([key, value]) =>
         key + ' ' + (typeof value === 'string' ? displayPath(value) : JSON.stringify(value)));
-      return { data, lines, exit: data.check.status === 'skipped' || options.open ? 2 : 0 };
+      const skipped = data.check.status === 'skipped' || (options.open && !data.opened);
+      return { data, lines, exit: data.check.status === 'failed' ? 1 : skipped ? 2 : 0 };
     }
   }],
   ['check', {

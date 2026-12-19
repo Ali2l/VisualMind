@@ -21,8 +21,8 @@ export function createSandboxPolicy() {
   }
 }
 
-function finding(message, path) {
-  return { source: 'worker', message: visibleText(message), path };
+function finding(message, path, code = 'ready WorkerError') {
+  return { source: 'worker', message: visibleText(message), path, code };
 }
 
 function shape(value, keys) {
@@ -71,7 +71,7 @@ function viewEnv(env) {
 }
 
 /**
- * @typedef {{source:'worker',message:string,path?:string}} Finding
+ * @typedef {{source:'worker',message:string,path?:string,code:string}} Finding
  * @typedef {{id:string,surface:'tracer'|'model'|'view',code?:string,checkFrame?:(frame:object)=>boolean}} File
  * @typedef {{width:number,height:number,lang:'ar'|'en',dark:boolean}} Environment
  * @typedef {{time:number,readouts:Record<string,number>,list:unknown[][]}} Frame
@@ -146,6 +146,7 @@ export function createSandbox({ files, policy, onError = () => {} }) {
     const request = pending;
     pending = undefined;
     clearTimeout(request.timer);
+    document.removeEventListener('visibilitychange', request.visibility);
     return request;
   }
 
@@ -161,18 +162,25 @@ export function createSandbox({ files, policy, onError = () => {} }) {
     }
   }
 
-  function startupFailure(message, line) {
+  function startupFailure(message, line, reason = 'WorkerError') {
     const file = [...registry.values()].find(f => !failed.has(f.id) && line >= f.first && line <= f.last);
-    const error = finding(message, file?.id);
+    const error = finding(message, file?.id, msg.ready + ' ' + reason);
     if (file) failed.set(file.id, error);
     else for (const id of registry.keys()) failed.set(id, error);
     terminate(error);
     report(error);
   }
 
-  function failure(session, message, timeout = false) {
+  function failure(session, message, name = 'WorkerError') {
     const file = session.file;
-    const error = finding(message, file.id);
+    if (!sessions.has(session.id)) {
+      // A closed request may still be running. End it without penalising
+      // the file or any replacement session that uses it.
+      return terminate(finding('Closed Worker session.', file.id));
+    }
+    const timeout = name === 'TimeoutError';
+    const reason = timeout ? name + ' (' + caps.WORKER_REQUEST_MS + ' ms)' : name;
+    const error = finding(message, file.id, pending.kind + ' ' + reason);
     if (timeout) {
       const count = (overruns.get(file.id) ?? 0) + 1;
       overruns.set(file.id, count);
@@ -184,23 +192,37 @@ export function createSandbox({ files, policy, onError = () => {} }) {
     return error;
   }
 
-  function timeout() {
-    if (!pending) return;
-    if (pending.session) failure(pending.session, 'Worker request exceeded its time budget.', true);
-    else startupFailure('Worker startup exceeded its time budget.');
+  function timeout(request) {
+    if (pending !== request || document.hidden) return;
+    if (pending.session) failure(pending.session, 'Worker request exceeded its time budget.', 'TimeoutError');
+    else startupFailure('Worker startup exceeded its time budget.', undefined,
+      'TimeoutError (' + caps.WORKER_START_MS + ' ms)');
   }
 
   // Only one request is posted at a time. A queued request has no running timer.
-  function wait(session, expected, send) {
+  function wait(session, kind, expected, send) {
     const n = ++sequence;
     const budget = session ? caps.WORKER_REQUEST_MS : caps.WORKER_START_MS;
     return new Promise((resolve, reject) => {
-      const deadline = performance.now() + budget;
-      pending = { session, expected, n, resolve, reject, deadline, timer: setTimeout(timeout, budget) };
+      let remaining = budget;
+      const request = { session, kind, expected, n, resolve, reject, deadline: Infinity, visibility };
+      function visibility() {
+        if (document.hidden && request.deadline !== Infinity) {
+          clearTimeout(request.timer);
+          remaining = Math.max(0, request.deadline - performance.now());
+          request.deadline = Infinity;
+        } else if (!document.hidden && request.deadline === Infinity) {
+          request.deadline = performance.now() + remaining;
+          request.timer = setTimeout(() => timeout(request), remaining);
+        }
+      }
+      pending = request;
+      document.addEventListener('visibilitychange', visibility);
+      visibility();
       try {
         send(n);
       } catch {
-        if (session) failure(session, 'Could not send the Worker request.');
+        if (session) failure(session, 'Could not send the Worker request.', 'MessageError');
         else {
           disabled = finding('The author-code Worker could not start.');
           terminate(disabled);
@@ -233,8 +255,8 @@ export function createSandbox({ files, policy, onError = () => {} }) {
   function receive(data, included) {
     if (!pending || !plain(data)) return;
     const { session, n, expected, deadline } = pending;
-    if (performance.now() > deadline) return timeout();
     if (!session) {
+      if (!document.hidden && performance.now() > deadline) return timeout(pending);
       if (data.t === msg.ready) ready(data, included);
       else if (data.t === msg.error && data.s === undefined && data.n === undefined && validError(data)) {
         startupFailure(data.message, data.line);
@@ -257,16 +279,17 @@ export function createSandbox({ files, policy, onError = () => {} }) {
       return;
     }
     if (data.n !== n) return;
+    if (!document.hidden && performance.now() > deadline) return timeout(pending);
     if (data.t === msg.error) {
       const valid = data.file === session.file.id && validError(data);
-      return failure(session, valid ? data.message : 'Invalid Worker error.');
+      return valid ? failure(session, data.message) : failure(session, 'Invalid Worker error.', 'ProtocolError');
     }
     if (data.t !== expected) return;
     let value;
     try {
       value = checkReply(session, data);
     } catch (error) {
-      return failure(session, error.message);
+      return failure(session, error.message, 'ProtocolError');
     }
     const request = take();
     request.resolve({ value, selection: request.selection });
@@ -307,7 +330,7 @@ export function createSandbox({ files, policy, onError = () => {} }) {
       disabled = report(finding('Could not create the author-code Worker URL.'));
       throw disabled;
     }
-    await wait(null, msg.ready, () => {
+    await wait(null, msg.ready, msg.ready, () => {
       const current = new Worker(trustedURL);
       worker = current;
       current.onmessage = event => {
@@ -326,7 +349,7 @@ export function createSandbox({ files, policy, onError = () => {} }) {
       };
       current.onmessageerror = () => {
         if (worker !== current || !pending) return;
-        if (pending.session) failure(pending.session, 'Unreadable Worker reply.');
+        if (pending.session) failure(pending.session, 'Unreadable Worker reply.', 'MessageError');
         else startupFailure('Unreadable Worker registration.');
       };
     });
@@ -340,7 +363,7 @@ export function createSandbox({ files, policy, onError = () => {} }) {
 
   async function request(session, type, payload, expected) {
     requireSession(session);
-    const { value, selection } = await wait(session, expected, n => {
+    const { value, selection } = await wait(session, type, expected, n => {
       worker.postMessage({ t: type, s: session.id, n, ...payload });
     });
     requireSession(session);
@@ -444,15 +467,20 @@ export function createSandbox({ files, policy, onError = () => {} }) {
    * pixels without a world. Paused updates redraw with zero simulation steps.
    * @param {string} fileId
    * @param {{view:Environment,params?:object,readouts?:string[],dt?:number,
-   *   onFrame?:(frame:Frame)=>void,onSlow?:()=>void}} opts
+   *   onFrame?:(frame:Frame)=>void,onSlow?:()=>void,signal?:AbortSignal}} opts
    * @returns {Promise<ModelSession>}
    */
-  async function openModel(fileId, { view, params = {}, readouts = [], dt = caps.DEFAULT_DT, onFrame, onSlow }) {
+  async function openModel(fileId, { view, params = {}, readouts = [], dt = caps.DEFAULT_DT, onFrame, onSlow, signal }) {
+    signal?.throwIfAborted();
     if (!Number.isFinite(dt) || dt < caps.MIN_DT || dt > caps.MAX_DT) throw report(finding('Invalid model dt.', fileId));
     const session = open(fileId, 'model', {
       params: snapshot(params, fileId), view: environment(view), readouts: new Set(readouts), notify: onFrame
     });
-    const handle = await begin(session);
+    // Allow an unmount or restart to cancel even the first sim.init.
+    const cancel = () => close(session);
+    signal?.addEventListener('abort', cancel);
+    const handle = await begin(session).finally(() => signal?.removeEventListener('abort', cancel));
+    requireSession(session);
     let current = true;
     let animation = null;
     let last;
@@ -549,6 +577,9 @@ export function createSandbox({ files, policy, onError = () => {} }) {
     session.pause?.();
     session.cleanup?.();
     sessions.delete(handle.id);
+    if (!sessions.size && pending?.expected === msg.ready) {
+      return terminate(finding('Closed Worker session.', session.file.id));
+    }
     worker?.postMessage({ t: msg.close, s: handle.id });
   }
 

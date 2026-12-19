@@ -9,7 +9,8 @@ can stay in chat.
 ## Install
 
 Use Node.js 20 or newer. Run these commands from the unpacked skill directory
-or a checkout. The installer builds the engine if needed. There is no npm
+or a checkout. The installer rebuilds stale bundles in a checkout. A release
+includes the prebuilt viewer and the modules used by the CLI. There is no npm
 dependency installation, API key or external rendering service.
 
 ```sh
@@ -69,14 +70,14 @@ without running or editing it. See [host behavior](references/hosts.md).
 | Request flags | Result |
 |---|---|
 | `--overview`, `--deep` | Main parts only, or all five levels through internals and trade-offs |
-| `--architecture` | Components, dependencies, boundaries and stores |
-| `--flow` | One journey with alternative paths |
-| `--interactive`, `--what-if` | Editable inputs and scenarios that react to them |
-| `--debug` | Expected and failing paths, impact and ranked hypotheses |
-| `--changes` | Scoped before and after with verification steps |
-| `--compare` | Alternatives evaluated against shared criteria |
-| `--algorithm` | Worked trace with inputs and changing variables |
-| `--data` | Field transformations and lineage |
+| `--architecture` | A `graph` of components, dependencies, boundaries and stores |
+| `--flow` | Follow calls and replies in a `sequence`, with an optional `timeline` for timing |
+| `--interactive`, `--what-if` | Edit inputs to change a path, explore a `chart`, run a `simulation` or interact with a `custom` view |
+| `--debug` | Expected and failing paths with impact and ranked hypotheses in `notes` |
+| `--changes` | A `changes` review with before and after, file diffs, risks and verification steps |
+| `--compare` | A `compare` view with two to four panes and shared criteria |
+| `--algorithm` | An `algorithm` trace with code, changing variables and data structures |
+| `--data` | A `data` view of field transformations and lineage |
 | `--teach` | Guided stops, predictions and knowledge checks |
 | `--quick` | Compact explanation in one language if useful |
 | `--arabic`, `--english` | One language only |
@@ -99,6 +100,11 @@ node scripts/vx.mjs render examples/sequence.vx.json --temp --json
 node scripts/vx.mjs check "<html>" --mobile
 node scripts/vx.mjs open "<html>"
 ```
+
+To check the desktop layout and open the page in one command, run
+`node scripts/vx.mjs render examples/sequence.vx.json --temp --check --open --json`.
+Read `check.status`, `opened` and `notes` in the receipt. A failed check exits 1
+and leaves the page on disk. Use the separate `check --mobile` for both sizes.
 
 For a new explanation, `node scripts/vx.mjs new booking --json` creates a
 private work directory and prints a spec path. Follow the [format guide](references/format.md)
@@ -144,14 +150,13 @@ See [third-party notices](THIRD_PARTY_NOTICES.md) and the [vendor manifest](engi
 
 ## Known limitations
 
-- Browser pages support `graph`, `sequence`, `timeline`, `data` and `notes`.
-  `chart` and `compare` are unavailable. Use tables, shared flows and snapshots.
-  The CLI accepts `changes` and three author-code types that the viewer rejects
-  at startup. See [custom code](references/custom-code.md) for the Worker examples.
-  The changes example exercises CLI diff handling only.
-- Run `check` and `open` separately. The combined render options return 2 in
-  this build. The Codex sandbox skips browser launch. A skipped check leaves
-  layout and interaction unverified. A restricted preview may disable scripts.
+- All eleven [views](references/views.md) run in the viewer. Author tracers,
+  simulations and custom views require a browser with dedicated Workers, Blob
+  URLs and Trusted Types. Restricted previews may disable scripts. See the
+  [author code guide](references/custom-code.md) for file rules and budgets.
+- Browser checks require a local Chromium-based browser. The Codex sandbox skips
+  browser launch. Exit 2 means a requested check or open could not run.
+  A skipped check leaves layout and interaction unverified.
 - Excerpts and diffs have size limits. Redaction can hide additional text,
   and cannot guarantee removal of every sensitive value. Use synthetic data.
 
@@ -177,4 +182,4 @@ node visual-explain/scripts/install.mjs
 node visual-explain/scripts/install.mjs --check
 ```
 
-For engine changes see [extending the skill](docs/extending.md).
+For engine changes, see `docs/extending.md` in the source checkout.

@@ -7,7 +7,7 @@ import {
 import os from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { isDeepStrictEqual, promisify } from 'node:util';
-import { build, isDistFresh } from './build-lib.mjs';
+import { build, isDistFresh, runtimeFile } from './build-lib.mjs';
 import { VxError } from './errors.mjs';
 import { resolveRev } from './git.mjs';
 import { writeAtomic } from './output.mjs';
@@ -16,8 +16,8 @@ import { containsPath } from './paths.mjs';
 const name = 'visual-explain';
 const markerName = '.vx-install.json';
 const payload = [
-  'SKILL.md', 'README.md', 'CHANGELOG.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'package.json',
-  'agents', 'references', 'schemas', 'examples', 'scripts', 'engine', 'docs', 'tests'
+  'SKILL.md', 'README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'package.json',
+  'agents', 'references', 'schemas', 'examples', 'scripts', 'engine'
 ];
 
 function entry(path) {
@@ -53,7 +53,7 @@ function linkWarnings(links) {
 /** @returns {{files: {rel: string, abs: string, mode: number, size: number}[], warnings: string[]}} */
 export function payloadFiles(sourceRoot) {
   const { files, links } = scanPayload(sourceRoot);
-  return { files, warnings: linkWarnings(links) };
+  return { files: files.filter(file => runtimeFile(file.rel)), warnings: linkWarnings(links) };
 }
 
 function validSkill(root) {
@@ -194,13 +194,12 @@ export async function install(options) {
   if (version !== null && (typeof version !== 'string' || /[/\\]/.test(version))) {
     throw new VxError('E110', 'Invalid package version.');
   }
-  const hasEngine = entry(join(sourceRoot, 'engine'))?.isDirectory() &&
-    entry(join(sourceRoot, 'engine/src'))?.isDirectory();
+  const hasEngine = inventory.files.some(file => file.rel === 'engine/src/main.js');
   // The builder opens fixed paths. If any of them could be links, run it
   // only on the filtered staging tree, never through a link in the source.
   const isolated = hasEngine && (inventory.links.some(rel =>
     rel.startsWith('engine/') || rel === 'package.json') || underCodex(resolve(sourceRoot), paths.homedir));
-  let files = inventory.files;
+  let files = inventory.files.filter(file => runtimeFile(file.rel));
   if (hasEngine && !isolated && !isDistFresh(sourceRoot)) {
     if (dryRun) warnings.push('Engine needs rebuilding. Totals describe the current source files.');
     else {
@@ -220,8 +219,12 @@ export async function install(options) {
   if (dryRun) return { ...result(), dryRun: true };
 
   function makeMarker(root) {
-    if (isolated && !inPlace && !isDistFresh(root)) {
-      build(root);
+    if (isolated && !inPlace) {
+      if (!isDistFresh(root)) build(root);
+      // Only this private staging copy ever received the build inputs.
+      for (const { rel } of inventory.files) {
+        if (!runtimeFile(rel)) unlinkSync(join(root, rel));
+      }
       files = payloadFiles(root).files;
     }
     const hashes = files.map(({ rel }) => [rel, sha256(join(root, rel))]);
@@ -257,7 +260,7 @@ export async function install(options) {
     setupClaude(marker);
     writeAtomic(join(canonical, markerName), marker);
   } else {
-    const marker = replaceCopy(canonical, files, makeMarker, 'E111', warnings);
+    const marker = replaceCopy(canonical, isolated ? inventory.files : files, makeMarker, 'E111', warnings);
     setupClaude(marker);
   }
   return result();
