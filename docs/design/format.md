@@ -2110,6 +2110,7 @@ as plain text.
 | W217 | semantic | an `ar` text has, outside a code span, an identifier with brackets, a file path, a command-line flag or a number with a unit |
 | W220 | semantic | a graph has more than 25 nodes and no groups, or more than 60 nodes |
 | W221 | semantic | a level-1 graph has more than 9 nodes, or a level-2 graph more than 15 nodes and no groups |
+| W222 | semantic | the estimated initial graph needs panning at half scale on a 1440 by 900 px viewport. Consider starting groups collapsed |
 | W230 | semantic | a step with `at`, with a `decision`, or with outcome `error`, `wait` or `retry` has no `text`; or fewer than half the steps of a scenario have `text` |
 | W231 | semantic | a flow has rules and a scenario that no rule uses |
 | W232 | semantic | a flow starts on a scenario with outcome `failure` and `meta.modes` does not include `debug` |

@@ -1556,10 +1556,15 @@ Worker, its messages, budgets and validation) is `engine.md` section 7. It canno
 | `offstage` | after Fit, content lies outside the stage |
 | `tiny` | a text has a computed font size under 11 px (13 px when it contains Arabic-script characters), or its font size multiplied by the view's first-view scale (section 3.1.5) is under 10 px (11 px for Arabic-script text) |
 | `empty` | the view has zero size or no content |
-| `edge-through-node` | an edge path crosses the box of a node that is not one of its ends |
+| `edge-through-node` | an edge crosses a card or group title other than its endpoints and a clear route exists within the routing budget |
 | `label-collision` | two edge label plates overlap |
-| `fit-scale` | in a graph view, the fit scale with every group expanded is below 0.5 on a 1440 by 900 px viewport |
 | `direction` | an element that shows document text has a computed `direction` different from the one section 5.5.1 assigns to its string; or a code, JSON, log, diff or formula element computes `rtl` |
+
+Graph routing tries local adjustments followed by up to four detours around the first
+remaining obstruction. If none clears the drawing, the self-check omits that crossing.
+Card overlap, clipping and text readability are checked independently. A graph that needs
+panning at a readable size follows section 3.1.5. Authors get an estimate of this risk
+through warning W222 (`format.md` section 11).
 
 The CLI `check` command runs the self-check on every view, in the first-view state and with
 every group expanded (`overview.md` section 7.5).

@@ -5,7 +5,8 @@ import { expandedPaths, detached } from '../../shared/normalize.js';
 import { isId, stepId } from '../../shared/ids.js';
 import { defaultStatus } from '../../shared/evidence.js';
 import { parseRef } from '../../shared/refs.js';
-import { topology, resolveEndpoint, keyedEdges, visibleModel, connection } from './model.js';
+import { pickText } from '../../shared/text.js';
+import { topology, resolveEndpoint, keyedEdges, visibleModel, connection, flowRanks } from './model.js';
 
 const variants = new Map([
   ['architecture', ['layered', 'TB', 'flow', 'process']],
@@ -167,6 +168,55 @@ export function endpoint(view, id, ctx, collapsed) {
   return resolveEndpoint(topology(view), id, collapsed);
 }
 
+// Authoring has no DOM measurements. Estimate the space needed at half scale
+// on the 1440 × 900 reference viewport, allowing 32 px of padding per side.
+function mayNeedPan(model) {
+  const visible = [...model.nodes, ...model.groups.filter(g => g.collapsed)];
+  if (!visible.length) return false;
+  const width = 2 * (1440 - 64), height = 2 * (900 - 64);
+  const { mode, dir, spacing } = model.layout;
+  // At the readable font floor roughly 15 characters fit per 180 px line.
+  const length = label => Math.max(pickText(label, 'ar').s.length, pickText(label, 'en').s.length);
+  const cards = visible.map(card => {
+    const n = length(card.name ?? card.label);
+    return { id: card.id, w: Math.min(240, Math.max(120, 60 + 12 * n)), h: Math.max(44, 12 + 32 * Math.ceil(n / 15)) };
+  });
+  if (mode === 'manual' || mode === 'grid' || mode === 'radial') {
+    const w = Math.max(...cards.map(c => c.w)), h = Math.max(...cards.map(c => c.h));
+    const step = spacing === 'roomy' ? 96 : spacing === 'compact' ? 40 : 64;
+    // Ring r holds 6r cards around the central card.
+    let ring = 0;
+    while (1 + 3 * ring * (ring + 1) < cards.length) ring++;
+    const span = key => {
+      if (mode === 'radial') return 2 * ring;
+      const coords = visible.map(n => n[key]).filter(Number.isFinite);
+      if (!coords.length) return 0;
+      return Math.max(...coords) - Math.min(...coords);
+    };
+    return span('x') * (mode === 'manual' ? 1 : w + step) + w > width ||
+      span('y') * (mode === 'manual' ? 1 : h + step) + h > height;
+  }
+  // Reserve the largest card and outgoing edge plate along each rank.
+  const ranks = flowRanks(model, cards.map(c => c.id));
+  const bands = new Map();
+  const horizontal = dir === 'LR';
+  for (const { id, w, h } of cards) {
+    const rank = ranks.get(id) ?? 0;
+    if (!bands.has(rank)) bands.set(rank, { depth: 0, cross: 0, plate: 0 });
+    const band = bands.get(rank);
+    band.depth = Math.max(band.depth, horizontal ? w : h);
+    band.cross += (horizontal ? h : w) + 40;
+    if (band.cross - 40 > (horizontal ? height : width)) return true;
+  }
+  for (const edge of model.edges) {
+    const band = bands.get(ranks.get(edge.from) ?? 0), n = length(edge.label);
+    if (band && n) band.plate = Math.max(band.plate, horizontal ? Math.min(180, 12 * n) : 32 * Math.ceil(n / 15));
+  }
+  let depth = 0;
+  for (const band of bands.values()) depth += band.depth + band.plate + 64;
+  return depth - 64 > (horizontal ? width : height);
+}
+
 function validate(view, ctx) {
   const { report } = ctx;
   const nodes = list(view.nodes), groups = list(view.groups), edges = list(view.edges);
@@ -253,6 +303,7 @@ function validate(view, ctx) {
   if ((view.level === 1 && nodes.length > 9) || (view.level === 2 && nodes.length > 15 && !groups.length)) {
     report('W221', 'nodes', nodes.length);
   }
+  if (view.type === 'graph' && mayNeedPan(model)) report('W222', 'nodes', nodes.length);
   const flow = ctx.flow(view.flow);
   // The shared target index also includes nodes and groups. A via which
   // matches one of those must still name an explicit edge on a bound graph.

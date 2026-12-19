@@ -123,6 +123,26 @@ export function visibleModel(view, options = {}) {
     nodes, groups, edges, index, representative, matches, collapsed, byKey, pairs };
 }
 
+/** @param {object} model @param {string[]} leaves @returns {Map} */
+export function flowRanks(model, leaves) {
+  const incoming = new Map(leaves.map(id => [id, 0])), out = new Map(), rank = new Map();
+  for (const { from, to } of model.edges) {
+    if (from === to || !incoming.has(from) || !incoming.has(to)) continue;
+    if (!out.has(from)) out.set(from, []);
+    out.get(from).push(to);
+    incoming.set(to, incoming.get(to) + 1);
+  }
+  const queue = leaves.filter(id => !incoming.get(id));
+  for (const id of queue) {
+    for (const to of out.get(id) ?? []) {
+      rank.set(to, Math.max(rank.get(to) ?? 0, (rank.get(id) ?? 0) + 1));
+      incoming.set(to, incoming.get(to) - 1);
+      if (!incoming.get(to)) queue.push(to);
+    }
+  }
+  return rank;
+}
+
 /** @param {object} model @param {object} step @returns {object} */
 export function connection(model, step) {
   const resolve = key => resolveEndpoint(model.index, key, model.collapsed).id;

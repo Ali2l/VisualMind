@@ -861,8 +861,9 @@ dagre calls `structuredClone`, which sets the browser floor of `overview.md` sec
 The first view of a graph and the semantic zoom tiers are defined in `viewer.md` sections
 3.1.5 and 3.1.6. When the fit scale of the first view is below 0.5, every top-level group
 starts collapsed and the scale is the larger of the new fit and 0.5 (`viewer.md` section
-3.1.5). The findings of `selfCheck`, with `fit-scale` and `tiny` among them, and
-the states in which they are measured are defined in `viewer.md` section 4. The CLI command
+3.1.5). Validation estimates the risk of panning and issues W222 to the author.
+The viewer checks measured readability with `tiny`. The findings and the states in which
+they are measured are defined in `viewer.md` section 4. The CLI command
 `check` runs `selfCheck` in the initial state and with every group expanded
 (`overview.md` section 7.5).
 
