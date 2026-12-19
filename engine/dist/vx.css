@@ -1152,7 +1152,7 @@ a.vx-link, button.vx-link {
   flex: 1;
   min-block-size: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(18rem, 32%);
+  grid-template-columns: minmax(0, 1fr) fit-content(50%);
   grid-template-rows: minmax(0, 1fr);
   gap: var(--space-16);
 }
@@ -1256,6 +1256,12 @@ a.vx-link, button.vx-link {
 }
 .vx-algo-panel section + section { margin-block-start: var(--space-16); }
 .vx-algo-panel .vx-scroll { max-block-size: 36vh; position: relative; }
+.vx-algo-panel .vx-code pre { inline-size: auto; min-inline-size: 0; }
+.vx-algo-panel .vx-code-line > bdi:not(.vx-gutter) {
+  min-inline-size: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .vx-algo-values, .vx-algo-strip { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); }
 .vx-algo-values > span {
   padding: var(--space-4) var(--space-8);
