@@ -917,6 +917,8 @@ they are measured are defined in `viewer.md` section 4. The CLI command
 
 - Author code that produces flow steps; flows are declarative.
 - Author code on the page or in a frame.
+- A memory quota for the Worker. Section 7.5 limits request time and output size.
+  The browser decides whether a large allocation succeeds.
 - A second in-house layered layout; the only fallback is the grid packed by group.
 - Layout mode `tree`; `layered` draws trees.
 - PNG export of stages built from HTML; canvas views export PNG and the CLI command `shot`

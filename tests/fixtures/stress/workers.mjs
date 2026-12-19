@@ -51,8 +51,8 @@ export function* workers() {
       yield worker(type, name, 'stressProbe()', new RegExp('^blocked ' + name + ' '), probe);
     }
     yield worker(type, 'infinite loop', 'while (true) {}', /time budget/);
-    // Touch every page and allow a normal return if the allocation was accepted.
-    yield worker(type, '200 MB allocation', 'new Uint8Array(200_000_000).fill(1)', /memory|allocat|budget|length/i);
+    // No allocation quota. Touch every page and require only a responsive viewer.
+    yield worker(type, '200 MB allocation', 'new Uint8Array(200_000_000).fill(1)', null);
   }
   yield worker('simulation', 'million draw calls',
     'for (let i = 0; i < 1000000; i++) g.rect(0, 0, 1, 1)', /drawing commands|budget/);

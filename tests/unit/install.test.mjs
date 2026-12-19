@@ -155,6 +155,16 @@ test('either foreign directory blocks all writes before replacement', async t =>
   assert.equal(readFileSync(join(claude, 'mine'), 'utf8'), 'unchanged');
 });
 
+test('checkInstall recognizes a Codex skill listing with a shortened root',
+  { skip: process.platform === 'win32' }, async t => {
+    const options = fixture(t);
+    await install(options);
+    put(options.homedir, 'codex', "#!/bin/sh\necho '- visual-explain: (file: r0/visual-explain/SKILL.md)'\n");
+    chmodSync(join(options.homedir, 'codex'), 0o755);
+    const check = await checkInstall({ ...options, env: { PATH: options.homedir } });
+    assert.equal(check.hosts.codex.status, 'ok', check.hosts.codex.detail);
+  });
+
 test('checkInstall identifies an edited installed file without probing hosts', async t => {
   const options = { ...fixture(t), probeHosts: false };
   const { canonical } = await install(options);
