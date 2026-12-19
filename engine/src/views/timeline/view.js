@@ -41,10 +41,11 @@ function create(host) {
     } });
     const axis = h('button', {
       type: 'button', class: 'vx-time-axis', dataset: { vxKey: 'axis', vxAction: 'seek' },
-      'aria-label': ctx.t('timeline.axis'),
+      'aria-label': ctx.t('timeline.axis'), disabled: model.beats.length < 2,
       onclick(event) {
         const x = (event.clientX - axis.getBoundingClientRect().left) / stage.touch.scale;
-        player.seek(event.detail ? nearestMoment(layout.positions, x) : cursor.pos);
+        // Keyboard activation has no pointer coordinate. Visit the next moment.
+        player.seek(event.detail ? nearestMoment(layout.positions, x) : (cursor.pos + 1) % player.count);
       }
     }, ...layout.ticks.map(tick => h('bdi', { dir: 'ltr', style: { insetInlineStart: tick.left + 'px' } }, tick.label)));
     const heading = h('div', { class: 'vx-time-heading', dir: 'ltr' },

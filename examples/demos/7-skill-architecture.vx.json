@@ -36,58 +36,58 @@
   "sources": {
     "skill": {
       "path": "SKILL.md",
-      "lines": [13, 147],
+      "lines": [13, 155],
       "expect": "Write a `.vx.json` document"
     },
     "author": {
       "path": "scripts/lib/author.mjs",
       "lines": [72, 164],
-      "expect": "normalize(raw, schemas)"
+      "expect": "export function inspect("
     },
     "pipeline": {
       "path": "scripts/lib/render.mjs",
-      "lines": [181, 488],
-      "expect": "const doc = protect("
+      "lines": [183, 489],
+      "expect": "export async function render("
     },
     "page": {
       "path": "scripts/lib/page.mjs",
       "lines": [22, 50],
-      "expect": "buildCsp({ scriptHashes })"
+      "expect": "export function assemblePage("
     },
     "policy": {
       "path": "scripts/lib/inline.mjs",
       "lines": [45, 53],
-      "expect": "connect-src"
+      "expect": "export function buildCsp("
     },
     "boot": {
       "path": "engine/src/main.js",
-      "lines": [35, 65],
-      "expect": "mountShell(root, store, runtime)"
+      "lines": [26, 66],
+      "expect": "async function boot("
     },
     "state": {
       "path": "engine/src/core/store.js",
       "lines": [7, 35],
-      "expect": "queueMicrotask(flush)"
+      "expect": "export function createStore("
     },
     "stage": {
       "path": "engine/src/ui/stage.js",
-      "lines": [43, 69],
-      "expect": "views[viewDef.type].view.create(host)"
+      "lines": [46, 78],
+      "expect": "export function createStage("
     },
     "sandbox": {
       "path": "engine/src/sandbox/main.js",
-      "lines": [9, 62],
-      "expect": "harden()"
+      "lines": [9, 64],
+      "expect": "function start("
     },
     "checks": {
       "path": "scripts/lib/check.mjs",
-      "lines": [501, 587],
-      "expect": "process.env.CODEX_SANDBOX"
+      "lines": [572, 678],
+      "expect": "async function checkViews("
     },
     "hardening": {
       "path": "engine/src/sandbox/harden.js",
-      "lines": [2, 14],
-      "expect": "Object.defineProperty(globalThis, name"
+      "lines": [2, 15],
+      "expect": "export function harden("
     }
   },
   "entities": {
@@ -110,7 +110,7 @@
         "en": "Normalizes defaults and checks structure and relationships."
       },
       "status": "verified",
-      "refs": ["author:162-164", "author:72-75"],
+      "refs": ["author:162-164", "author:72-74"],
       "files": ["scripts/lib/author.mjs"]
     },
     "render": {
@@ -118,7 +118,7 @@
       "kind": "process",
       "summary": { "ar": "يقرأ الملف من جديد ويفحصه قبل جلب المراجع.", "en": "Reloads and checks the file before resolving references." },
       "status": "verified",
-      "refs": "pipeline:430-448",
+      "refs": "pipeline:432-450",
       "drill": "assembly",
       "files": ["scripts/lib/render.mjs"]
     },
@@ -135,7 +135,7 @@
       "kind": "client",
       "summary": { "ar": "يفحص المحتوى المضمّن عند الفتح.", "en": "Checks the embedded document at boot." },
       "status": "verified",
-      "refs": "boot:37-52",
+      "refs": "boot:26-52",
       "files": ["engine/src/main.js"]
     },
     "check": {
@@ -146,7 +146,7 @@
         "en": "Separate command to exercise the page in a headless browser."
       },
       "status": "verified",
-      "refs": ["skill:141-147", "checks:501-529", "checks:532-539"],
+      "refs": ["skill:147-155", "checks:572-603", "checks:605-618"],
       "files": ["SKILL.md", "scripts/lib/check.mjs"]
     },
     "store": {
@@ -179,7 +179,7 @@
         "en": "Checks author code registration and dispatches requests by type."
       },
       "status": "verified",
-      "refs": ["sandbox:9-36", "sandbox:40-62", "hardening:2-14"],
+      "refs": ["sandbox:9-38", "sandbox:40-62", "hardening:2-15"],
       "details": [
         {
           "ar": "قبل تسجيل البرامج، دالة `harden()` تعطّل واجهات مثل `fetch` و`setTimeout` في الـ `Worker`. ينفّذ الـ `Worker` طلبات محددة مثل حساب خطوة في محاكاة.",
@@ -220,7 +220,7 @@
                 "en": "`validate` loads the spec and passes it to `inspect`. Reading project files comes later."
               },
               "status": "verified",
-              "refs": ["author:162-164", "skill:123-128"]
+              "refs": ["author:162-164", "skill:129-135"]
             },
             {
               "id": "shape",
@@ -231,7 +231,7 @@
                 "en": "Normalization supplies defaults before validation."
               },
               "status": "verified",
-              "refs": "author:72-75"
+              "refs": "author:72-74"
             },
             {
               "id": "read",
@@ -243,7 +243,7 @@
                 "en": "Render reloads the file. Use the skill directory as `--root` for this page."
               },
               "status": "verified",
-              "refs": ["skill:131-139", "pipeline:430-448"]
+              "refs": ["skill:137-145", "pipeline:432-450"]
             },
             {
               "id": "evidence",
@@ -254,7 +254,7 @@
                 "en": "Read requested file excerpts and resolve any requested Git diffs. This page needs excerpts only."
               },
               "status": "verified",
-              "refs": ["pipeline:218-235", "pipeline:455-458"]
+              "refs": ["pipeline:220-236", "pipeline:457-459"]
             },
             {
               "id": "protect",
@@ -265,7 +265,7 @@
                 "en": "If masking would alter a protected value, rendering stops to preserve behavior."
               },
               "status": "verified",
-              "refs": ["pipeline:458", "pipeline:181-191"]
+              "refs": ["pipeline:460", "pipeline:183-194"]
             },
             {
               "id": "math",
@@ -276,7 +276,7 @@
                 "en": "Convert TeX to a MathML tree. Conversion failure raises `W276`."
               },
               "status": "verified",
-              "refs": ["pipeline:381-390", "pipeline:472"]
+              "refs": ["pipeline:383-392", "pipeline:474"]
             },
             {
               "id": "resolved",
@@ -284,13 +284,13 @@
               "label": { "ar": "فحص النسخة المجهّزة", "en": "Validate the resolved copy" },
               "text": { "ar": "تدخل البيانات المضمّنة في فحص ثاني قبل بناء الصفحة.", "en": "Recheck the embedded data before assembly." },
               "status": "verified",
-              "refs": "pipeline:475-482"
+              "refs": "pipeline:477-484"
             },
             {
               "id": "policy",
               "at": "render",
               "status": "verified",
-              "refs": ["page:24-30", "page:44-48", "policy:45-53"],
+              "refs": ["page:22-30", "page:44-48", "policy:45-53"],
               "label": { "ar": "تحديد سياسة الصفحة", "en": "Set page policy" },
               "text": {
                 "ar": "نحسب بصمات السكربتات المضمّنة. سياسة `CSP` تستخدمها لتحديد السكربتات المسموح تشغيلها.",
@@ -308,7 +308,7 @@
               },
               "kind": "store",
               "status": "verified",
-              "refs": ["page:25-30", "page:44-50", "pipeline:483-487"]
+              "refs": ["page:25-30", "page:44-50", "pipeline:485-489"]
             },
             {
               "id": "open",
@@ -320,7 +320,7 @@
                 "en": "The viewer validates the embedded copy and reports blocking findings."
               },
               "status": "verified",
-              "refs": "boot:37-52"
+              "refs": "boot:26-52"
             },
             {
               "id": "mount",
@@ -343,7 +343,7 @@
                 "en": "Read the check status. With `CODEX_SANDBOX` present the result is `skipped`."
               },
               "status": "verified",
-              "refs": ["skill:141-147", "checks:578-585"]
+              "refs": ["skill:147-155", "checks:663-669"]
             },
             {
               "id": "exercise",
@@ -353,7 +353,7 @@
                 "ar": "إذا توفّر المتصفح وسمحت البيئة، يفتح `check` الملف ويفحص العروض في اللغتين. يجرّب المسارات ويتحقق من التغطية.",
                 "en": "When the environment permits and a browser is available, `check` opens the file and inspects the views in both languages. It exercises flows and checks coverage."
               },
-              "refs": ["checks:501-529", "checks:532-558", "checks:578-587"],
+              "refs": ["checks:572-603", "checks:605-640", "checks:663-678"],
               "status": "verified"
             }
           ]
@@ -378,41 +378,41 @@
           "to": "validate",
           "label": { "ar": "يفحص الوصف", "en": "Validate spec" },
           "status": "verified",
-          "refs": ["skill:123-128", "author:162-164"]
+          "refs": ["skill:129-135", "author:162-164"]
         },
         {
           "from": "agent",
           "to": "render",
           "label": { "ar": "يرسل الوصف", "en": "Submit spec" },
           "status": "verified",
-          "refs": ["skill:131-139", "pipeline:430-435"]
+          "refs": ["skill:137-145", "pipeline:432-437"]
         },
         {
           "from": "render",
           "to": "html",
           "label": { "ar": "يحفظ", "en": "Save" },
           "status": "verified",
-          "refs": "pipeline:483-487"
+          "refs": "pipeline:485-489"
         },
         {
           "from": "html",
           "to": "browser",
           "label": { "ar": "يُقرأ عند الفتح", "en": "Read at boot" },
           "status": "verified",
-          "refs": "boot:37-44"
+          "refs": "boot:38-44"
         },
         {
           "from": "check",
           "to": "browser",
           "label": { "ar": "يفحص الصفحة", "en": "Exercise page" },
           "status": "verified",
-          "refs": "checks:532-558"
+          "refs": "checks:605-640"
         },
         {
           "from": "agent",
           "to": "check",
           "label": { "ar": "يطلب الفحص", "en": "Request check" },
-          "refs": "skill:141-147",
+          "refs": "skill:147-155",
           "status": "verified"
         }
       ]
@@ -440,14 +440,14 @@
           "to": "views",
           "label": { "ar": "حالة العرض", "en": "View state" },
           "status": "verified",
-          "refs": "stage:43-56"
+          "refs": "stage:53-67"
         },
         {
           "from": "browser",
           "to": "worker",
           "label": { "ar": "عند الحاجة", "en": "On demand" },
           "status": "verified",
-          "refs": ["boot:61-64", "sandbox:15-33", "sandbox:50-62", "hardening:2-14"],
+          "refs": ["boot:61-64", "sandbox:15-33", "sandbox:50-62", "hardening:2-15"],
           "kind": "dependency"
         }
       ],
@@ -476,34 +476,34 @@
           "to": "validate",
           "label": { "ar": "يفحص الوصف", "en": "Validate spec" },
           "status": "verified",
-          "refs": ["skill:123-128", "author:162-164"]
+          "refs": ["skill:129-135", "author:162-164"]
         },
         {
           "from": "agent",
           "to": "render",
           "label": { "ar": "يرسل الوصف", "en": "Submit spec" },
           "status": "verified",
-          "refs": ["skill:131-139", "pipeline:430-435"]
+          "refs": ["skill:137-145", "pipeline:432-437"]
         },
         {
           "from": "render",
           "to": "html",
           "label": { "ar": "يحفظ", "en": "Save" },
           "status": "verified",
-          "refs": "pipeline:483-487"
+          "refs": "pipeline:485-489"
         },
         {
           "from": "html",
           "to": "browser",
           "label": { "ar": "يُقرأ عند الفتح", "en": "Read at boot" },
           "status": "verified",
-          "refs": "boot:37-44"
+          "refs": "boot:38-44"
         },
         {
           "from": "agent",
           "to": "check",
           "label": { "ar": "يطلب الفحص", "en": "Request check" },
-          "refs": "skill:141-147",
+          "refs": "skill:147-155",
           "status": "verified"
         }
       ]
@@ -530,7 +530,7 @@
           "ar": "جرّب تراجع [الخطوة اللي تقرأ المصادر](#step:build/walk/evidence). يقدر وصف سليم ينجح في `validate` ثم يتوقف `render` إذا احتاج مراجع ملفات وما تحدد `--root`.",
           "en": "Inspect the [source resolution step](#step:build/walk/evidence). A valid spec can pass `validate` and still fail to render if it needs disk sources and `--root` is missing."
         },
-        { "t": "code", "ref": "pipeline:441-446" },
+        { "t": "code", "ref": "pipeline:443-448" },
         {
           "ar": "هذا كسر توضيحي داخل الصفحة عشان تقدر تفحص نتيجة التحويل.",
           "en": "This illustrative fraction lets you inspect an actual formula conversion."
@@ -540,7 +540,7 @@
           "tex": "\\frac{1}{2}",
           "text": { "ar": "تظهر المعادلة من بلوك `formula`.", "en": "This equation comes from a formula block." }
         },
-        { "t": "code", "ref": "pipeline:384-390" },
+        { "t": "code", "ref": "pipeline:383-392" },
         {
           "ar": "بعدها يدمج [القالب](#src:page:44-50) البيانات والأنماط وسكربتات المحرّك. سياسة `CSP` تقيّد السكربتات بالبصمات وتمنع اتصالات الصفحة عبر `connect-src`.",
           "en": "The [template](#src:page:44-50) embeds the document, styles and scripts. CSP restricts scripts by hash and disables page connections via `connect-src`."
@@ -558,7 +558,7 @@
           "ar": "يمر `check` على العروض بكل لغة وفي الوضع الفاتح والداكن. بعدها يجرّب توسيع المجموعات ويراجع تغطية المسارات.",
           "en": "Check inspects layouts in each language and both themes, tries to expand graph groups and checks flow coverage."
         },
-        { "t": "code", "ref": "checks:504-529" },
+        { "t": "code", "ref": "checks:572-603" },
         {
           "t": "table",
           "head": [
@@ -569,22 +569,22 @@
             [
               { "ar": "`validate`", "en": "`validate`" },
               {
-                "ar": "راجع [البنية والروابط](#src:author:72-75) قبل أي قراءة للمراجع.",
-                "en": "Review [structure and references](#src:author:72-75) before loading excerpts."
+                "ar": "راجع [البنية والروابط](#src:author:72-74) قبل أي قراءة للمراجع.",
+                "en": "Review [structure and references](#src:author:72-74) before loading excerpts."
               }
             ],
             [
               { "ar": "`render`", "en": "`render`" },
               {
-                "ar": "راجع [التحذيرات وعدد المقتطفات](#src:pipeline:475-487) وتأكد إن الإخفاء ما غطّى الدليل.",
-                "en": "Inspect [warnings and embedded content](#src:pipeline:475-487) and make sure the evidence is still legible."
+                "ar": "راجع [التحذيرات وعدد المقتطفات](#src:pipeline:477-489) وتأكد إن الإخفاء ما غطّى الدليل.",
+                "en": "Inspect [warnings and embedded content](#src:pipeline:477-489) and make sure the evidence is still legible."
               }
             ],
             [
               { "ar": "`check`", "en": "`check`" },
               {
-                "ar": "افتح [شرط التخطي](#src:checks:578-585) قبل ما تعتمد على النتيجة.",
-                "en": "Inspect the [skip condition](#src:checks:578-585) before relying on the result."
+                "ar": "افتح [شرط التخطي](#src:checks:663-669) قبل ما تعتمد على النتيجة.",
+                "en": "Inspect the [skip condition](#src:checks:663-669) before relying on the result."
               }
             ]
           ]
@@ -601,8 +601,8 @@
           ],
           "answer": 1,
           "why": {
-            "ar": "راجع [فرع التخطي](#src:checks:578-585). نجاح التجميع وحده ما يثبت التفاعل.",
-            "en": "See the [skip branch](#src:checks:578-585). Assembly alone cannot establish interaction behavior."
+            "ar": "راجع [فرع التخطي](#src:checks:663-669). نجاح التجميع وحده ما يثبت التفاعل.",
+            "en": "See the [skip branch](#src:checks:663-669). Assembly alone cannot establish interaction behavior."
           }
         }
       ]

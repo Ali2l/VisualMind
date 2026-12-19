@@ -125,6 +125,23 @@ async function simulation(page, assert) {
       root.querySelector('[data-vx-time]').textContent, !!root.querySelector('[data-vx-status=illustrative]')];
   });
   assert.deepEqual(result, [true, true, true, '0.008 s', '0.000 s', true]);
+  const playback = await page.evaluate(async () => {
+    VX.play();
+    let timer, settled, running;
+    try {
+      settled = await Promise.race([
+        VX.settled().then(() => true),
+        new Promise(resolve => { timer = setTimeout(() => resolve(false), 2000); })
+      ]);
+      running = VX.state().playing;
+    } finally {
+      clearTimeout(timer);
+      VX.pause();
+    }
+    await VX.settled();
+    return [settled, running, VX.state().playing];
+  });
+  assert.deepEqual(playback, [true, true, false]);
 }
 
 function scenario(lang, width, height) {

@@ -68,7 +68,7 @@ test('sequence preserves lane order, local work, parallel bands, frame visibilit
   assert.equal(travelMs([{ dur: 2 }, { dur: 8, async: true }]), 1800);
 });
 
-test('seeking either parallel sequence row moves the flow to their shared beat', () => {
+test('parallel sequence rows and payload cards seek the shared beat from another position', () => {
   const store = createStore(initialState(doc));
   const cursor = cursorHandle(store, 'orders');
   const host = { actions: createActions(store, () => {}), tx: value => pickText(value, 'ar') };
@@ -80,6 +80,14 @@ test('seeking either parallel sequence row moves the flow to their shared beat',
     player.seek(row.beat);
     assert.equal(cursor.pos, 1);
     assert.deepEqual(sequencePosition(model, cursor.pos).current, [1, 2]);
+  }
+  host.actions.go(payloads.id);
+  const data = dataModel(payloads, cursor.resolution);
+  for (const card of data.stages) {
+    player.seek(card.beat - 1);
+    assert.equal(cursor.pos, card.beat - 1);
+    player.seek(card.beat);
+    assert.ok(dataPosition(data, cursor.pos).active.includes(card));
   }
 });
 

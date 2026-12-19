@@ -5,7 +5,7 @@ import { SCHEMAS } from '../../scripts/lib/schemas.mjs';
 import { normalize } from '../../engine/src/shared/normalize.js';
 import { validate } from '../../engine/src/shared/validate.js';
 import { initialState, transitions as a } from '../../engine/src/core/actions.js';
-import { snapshot } from '../../engine/src/core/api.js';
+import { publicApi, snapshot } from '../../engine/src/core/api.js';
 import { cursorAt, playerFor } from '../../engine/src/core/cursors.js';
 import { decodeHash, encodeHash } from '../../engine/src/core/hash.js';
 import { beatDuration } from '../../engine/src/core/playback.js';
@@ -25,6 +25,47 @@ function booking(change) {
 const doc = booking();
 const start = () => initialState(doc);
 const seats = value => ({ id: 'seats', raw: value });
+
+test('settled waits for the running model reply between frames without stopping playback', async t => {
+  const raf = globalThis.requestAnimationFrame;
+  t.after(() => {
+    if (raf) globalThis.requestAnimationFrame = raf;
+    else delete globalThis.requestAnimationFrame;
+  });
+  let running = false, pending = false, frames = 0, replies = 0, tail = Promise.resolve();
+  const player = {
+    get running() { return running; },
+    play() { running = true; },
+    pause() { running = false; }
+  };
+  globalThis.requestAnimationFrame = callback => {
+    if (++frames > 8) throw new Error('Waited for an idle animation frame');
+    setImmediate(() => {
+      if (running) {
+        pending = true;
+        tail = new Promise(resolve => setImmediate(() => {
+          pending = false;
+          replies++;
+          resolve();
+        }));
+      }
+      callback();
+    });
+  };
+  const state = start();
+  const api = publicApi({ get: () => state }, {
+    actions: {}, stage: { invoke: () => player }, motion: { settled: () => Promise.resolve() },
+    sandbox: { state: () => ({ pending }), settled: () => tail }
+  });
+  await api.ready;
+  api.play();
+  await api.settled();
+  assert.equal(api.state().playing, true);
+  assert.ok(replies > 0 && !pending);
+  api.player().pause();
+  await api.settled();
+  assert.equal(api.state().playing, false);
+});
 
 test('checklists change detached state and retain ticks in memory when file storage is denied', t => {
   const storage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');

@@ -3,6 +3,33 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runCheck } from '../../scripts/lib/check.mjs';
 import { render } from '../../scripts/lib/render.mjs';
+import { makeFixtureRepo } from '../fixtures/make-fixture-repo.mjs';
+
+function demo(name, inspect) {
+  return {
+    name: 'check rendered demo ' + name,
+    async run({ repoRoot, newPage, assert }) {
+      const dir = mkdtempSync(join(tmpdir(), 'vx-check-demo-'));
+      try {
+        const root = name === '6-changes'
+          ? (await makeFixtureRepo(join(dir, 'repo'), { withUncommitted: false })).root : undefined;
+        const { html } = await render(join(repoRoot, 'examples/demos', name + '.vx.json'), {
+          out: join(dir, 'demo.html'), root
+        });
+        const report = await runCheck(html);
+        assert.equal(report.status, 'passed', JSON.stringify(report));
+        if (!inspect) return;
+        const page = await newPage({ reducedMotion: true });
+        await page.goto(html, { waitFor: 'Boolean(globalThis.VX)' });
+        await page.evaluate(async () => { await VX.ready; VX.configure({ motion: 'instant' }); });
+        await inspect(page, assert);
+        assert.deepEqual(page.errors, []);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  };
+}
 
 function failure(name, type) {
   return {
@@ -17,6 +44,88 @@ function failure(name, type) {
 }
 
 export const tests = [
+  demo('3-request-lifecycle', async (page, assert) => {
+    const result = await page.evaluate(async () => {
+      const fit = () => !!document.querySelector('[data-vx-action="fit"]');
+      VX.go('waiting');
+      VX.seek(0);
+      await VX.settled();
+      const timelineFit = fit();
+      document.querySelector('.vx-time-axis').click();
+      const moment = VX.state().position;
+      VX.go('payload');
+      await VX.settled();
+      const cards = [...document.querySelectorAll('.vx-stage-title[data-vx-action="seek"]')];
+      const reached = cards.every(card => {
+        VX.seek(-1);
+        card.click();
+        return VX.state().position === Number(card.dataset.vxBeat);
+      });
+      return { timelineFit, moment, dataFit: fit(), hasCards: cards.length > 0, reached };
+    });
+    assert.deepEqual(result, { timelineFit: false, moment: 1, dataFit: false, hasCards: true, reached: true });
+  }),
+  demo('4-ai-concept', async (page, assert) => {
+    const result = await page.evaluate(async () => {
+      const tiny = () => VX.selfCheck().some(item => item.type === 'tiny');
+      VX.lang('ar');
+      VX.go('encode');
+      await VX.settled();
+      const explicit = !document.querySelector('[data-vx-action="fit"]') &&
+        !!document.querySelector('input[data-vx-action="seek"]:enabled');
+      VX.go('normalize');
+      await VX.settled();
+      const formula = document.querySelector('.vx-stage math');
+      const fraction = formula.querySelector('mfrac mi');
+      fraction.style.fontSize = '8px';
+      const fractionFlagged = tiny();
+      formula.querySelector('mi').style.fontSize = '8px';
+      const baseFlagged = tiny();
+      VX.go('sample');
+      await VX.settled();
+      const labels = [...document.querySelectorAll('.vx-custom-tree small')]
+        .filter(el => /\p{Script=Arabic}/u.test(el.textContent));
+      return { explicit, fractionFlagged, baseFlagged, readable: labels.length > 0 &&
+        labels.every(el => parseFloat(getComputedStyle(el).fontSize) >= 13), sampleFlagged: tiny() };
+    });
+    assert.deepEqual(result, { explicit: true, fractionFlagged: false, baseFlagged: true,
+      readable: true, sampleFlagged: false });
+  }),
+  demo('5-physics'),
+  demo('6-changes', async (page, assert) => {
+    const result = await page.evaluate(async () => {
+      Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+      VX.lang('en');
+      VX.go('clock');
+      await VX.settled();
+      const buttons = [...document.querySelectorAll('.vx-stage [data-vx-action="copy-path"]')];
+      const manual = buttons.map(button => {
+        button.click();
+        return [document.getSelection().toString(), button.textContent];
+      });
+      let path;
+      Object.defineProperty(navigator, 'clipboard', { value: { async writeText(text) { path = text; } } });
+      buttons[0].click();
+      await Promise.resolve();
+      return { manual, copied: [path, buttons[0].textContent] };
+    });
+    assert.deepEqual(result, { manual: [['src/worker.js', 'Press Ctrl+C'], ['test/orders.test.js', 'Press Ctrl+C']],
+      copied: ['src/worker.js', 'Copied'] });
+  }),
+  {
+    name: 'check bounds a stalled simulation step and names the affected view',
+    async run({ fixture, outDir, assert }) {
+      const path = join(outDir, 'stalled-step.html');
+      const html = readFileSync(fixture('check/healthy.html'), 'utf8')
+        .replace('"type": "graph"', '"type": "simulation"')
+        .replace('</body>', '<script>VX.player = () => ({ step: () => new Promise(() => {}) });</script></body>');
+      writeFileSync(path, html);
+      const report = await runCheck(path, { timeout: 30 });
+      assert.equal(report.status, 'failed', JSON.stringify(report));
+      assert.ok(report.findings.some(f => f.type === 'timeout' && f.view === 'orders' &&
+        f.note.includes('Simulation step 1')), JSON.stringify(report));
+    }
+  },
   {
     name: 'request lifecycle checks, sequence scrolling and graph playback across views',
     async run({ fixture, assert, newPage }) {

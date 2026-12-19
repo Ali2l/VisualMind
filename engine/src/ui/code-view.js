@@ -109,14 +109,16 @@ function header(data, ctx) {
   const el = h('header', { class: 'vx-toolbar', dir: ctx.dir });
   if (path) {
     const copy = h('button', {
-      type: 'button', dataset: { vxAction: 'copy-path' },
+      type: 'button', dataset: { vxAction: 'copy-path' }, 'aria-live': 'polite',
       async onclick() {
+        // Selection also works when the browser leaves a permission prompt pending.
+        copy.ownerDocument.getSelection()?.selectAllChildren(label);
+        copy.textContent = ctx.t('code.copyManually');
         try {
           await copy.ownerDocument.defaultView.navigator.clipboard.writeText(path);
           copy.textContent = ctx.t('code.copied');
         } catch {
-          const selection = copy.ownerDocument.getSelection();
-          selection?.selectAllChildren(label);
+          // Keep the selected path and the manual copy instruction.
         }
       }
     }, ctx.t('code.copy'));

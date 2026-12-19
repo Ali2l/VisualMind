@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { demoError, demoReport } from '../../scripts/demos.mjs';
+import { render } from '../../scripts/lib/render.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const example = name => join(root, 'examples', name + '.vx.json');
@@ -114,4 +116,31 @@ test('every showcase document validates without errors', t => {
     const { findings } = cli(0, 'validate', join(dir, name), '--all');
     assert.deepEqual(findings.filter(f => f.code.startsWith('E')), [], name);
   }
+});
+
+test('the skill demo cites current files and identifies a changed source on render', async t => {
+  const { cli, put, dir } = fixture(t);
+  const spec = example('demos/7-skill-architecture');
+  const doc = read(spec);
+  const { html } = cli(0, 'render', spec, '--root', root, '--temp');
+  const { sources } = cli(0, 'evidence', html, '--root', root);
+  assert.deepEqual(sources.map(s => s.id).sort(), Object.keys(doc.sources).sort());
+  assert.ok(sources.every(s => s.drift === false));
+  doc.sources.checks.expect = 'missing checker definition';
+  const stale = put('stale.vx.json', doc);
+  await assert.rejects(render(stale, { root, out: join(dir, 'stale.html') }), error => {
+    assert.match(demoError(stale, error), /^E053 scripts\/lib\/check\.mjs \(source checks:\d+-\d+\)/);
+    return true;
+  });
+});
+
+test('demo failures preserve distinct findings and return a failing exit code', () => {
+  const receipt = { html: 'sample.html', warnings: [] };
+  const first = { type: 'dead-control', view: 'waiting', ids: ['seek'], note: 'No effect.' };
+  const second = { ...first, ids: ['fit'] };
+  const report = demoReport(receipt, { status: 'failed', reason: first.type, findings: [first, second, first] });
+  assert.equal(report.exit, 1);
+  assert.match(report.lines[0], /sample.html warnings=0 check=failed/);
+  assert.deepEqual(report.lines.slice(1).map(line => JSON.parse(line)), [first, second]);
+  assert.equal(demoReport(receipt, { status: 'passed', findings: [] }).exit, 0);
 });

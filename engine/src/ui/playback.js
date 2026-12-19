@@ -77,6 +77,7 @@ function scrubber(ui) {
     sync(player, state, rebuild) {
       slider.min = String(player.minPos);
       slider.max = String(player.count - 1);
+      slider.disabled = player.count - 1 <= player.minPos;
       if (!frame) slider.value = String(player.pos);
       slider.setAttribute('aria-label', ui.ctx.t('play.steps'));
       slider.setAttribute('aria-valuetext', player.pos + 1 + ' / ' + player.count);
@@ -136,10 +137,12 @@ export function createTransport(bar, ui) {
     }
     open.hidden = !ui.phone;
     open.setAttribute('aria-expanded', String(ui.options));
+    const single = player.count - 1 <= player.minPos;
     prev.disabled = player.pos === player.minPos;
     const end = player.pos === player.count - 1;
     next.disabled = end || Boolean(state.pending);
-    play.disabled = Boolean(state.pending);
+    play.disabled = single || Boolean(state.pending);
+    restart.disabled = speed.disabled = single;
     const kind = state.playing ? 'pause' : end ? 'replay' : 'play';
     play.title = t('play.' + kind);
     play.setAttribute('aria-label', play.title);

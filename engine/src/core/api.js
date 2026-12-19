@@ -40,7 +40,12 @@ function frame() {
 
 /** @param {object} store @param {object} runtime */
 export function publicApi(store, { actions, stage, motion, sandbox, errors, describe, prefs }) {
-  const state = () => snapshot(store.get(), prefs?.checks.all);
+  const continuous = () => stage.invoke('continuous');
+  const state = () => {
+    const current = snapshot(store.get(), prefs?.checks.all);
+    if (continuous()?.running) current.playing = true;
+    return current;
+  };
   const call = fn => (...args) => {
     fn(...args);
     return state();
@@ -50,6 +55,9 @@ export function publicApi(store, { actions, stage, motion, sandbox, errors, desc
       await motion.settled();
       await frame();
       await frame();
+      // A playing model can post a tick on every frame. Wait for the
+      // current round-trip here, between frames, while the queue can drain.
+      if (continuous()?.running) await sandbox.settled();
     } while (sandbox.state().pending || motion.pending);
   }
   async function selfCheckAll() {
@@ -70,10 +78,12 @@ export function publicApi(store, { actions, stage, motion, sandbox, errors, desc
   return {
     version: VERSION, ready: settled(), state, settled, errors,
     player() {
-      const player = stage.invoke('continuous');
+      const player = continuous();
       if (!player) return null;
       return {
         kind: player.kind,
+        get running() { return player.running; },
+        pause: player.pause,
         reset: player.reset,
         async step() {
           const result = await player.step();
@@ -82,8 +92,9 @@ export function publicApi(store, { actions, stage, motion, sandbox, errors, desc
       };
     },
     go: call(actions.go), level: call(actions.level), select: call(sel => actions.select({ sel, origin: 'reader' })),
-    seek: call(actions.seek), next: call(actions.next), prev: call(actions.prev), play: call(actions.play),
-    pause: call(actions.pause), restart: call(actions.restart),
+    seek: call(actions.seek), next: call(actions.next), prev: call(actions.prev),
+    play: call(() => (continuous()?.play ?? actions.play)()),
+    pause: call(() => (continuous()?.pause ?? actions.pause)()), restart: call(actions.restart),
     scenario: call(scenario => actions.pickScenario({ scenario })),
     input: call((id, raw) => actions.input({ id, raw, immediate: true })),
     lang: call(actions.setLang), theme: call(actions.setTheme),
