@@ -97,6 +97,9 @@ async function show({ view, lang, theme, scenario, pos, layout, expanded }) {
   if (lang !== undefined) vx.lang(lang);
   if (theme !== undefined) vx.theme(theme);
   await vx.settled();
+  // Navigation may mount a new player. Pause it before the measurement pass.
+  const player = typeof vx.player === 'function' ? vx.player() : vx.player;
+  if (player?.running) player.pause();
   if (scenario !== undefined) vx.scenario(scenario);
   if (pos !== undefined) vx.seek(pos);
   await vx.settled();
@@ -141,8 +144,23 @@ async function expandGroups(view) {
 
 async function exercise(view) {
   const vx = window.VX;
-  vx.go(view);
-  await vx.settled();
+  const playerOf = () => typeof vx.player === 'function' ? vx.player() : vx.player;
+  class StepTimeout extends Error {}
+  async function bounded(operation, name) {
+    let timer;
+    try {
+      return await Promise.race([operation, new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new StepTimeout(name + ' exceeded 5 seconds.')), 5000);
+      })]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  function settle() {
+    const player = playerOf();
+    if (player?.running) player.pause?.();
+    return bounded(vx.settled(), 'Settling the view');
+  }
   const source = document.getElementById('vx-doc')?.textContent;
   const doc = source ? JSON.parse(source) : {};
   const definition = doc.views?.find(item => item.id === view) ?? {};
@@ -208,14 +226,14 @@ async function exercise(view) {
     const scenarios = flow?.scenarios ?? [{ id: cursor.scenario }];
     const current = () => [vx.state().flow, ...vx.state().panes ?? []].find(item => item?.key === cursor.key);
     setInputs(inputs);
-    await vx.settled();
+    await settle();
     if (vx.state().count > 300) issue('long-flow', 'Default inputs produce more than 300 positions.', [cursor.id]);
     playback();
     if (cursor.pick === 'fixed') {
       const selected = scenarios.find(scenario => scenario.id === cursor.scenario);
       if (selected?.given) {
         setInputs(inputs, selected.given);
-        await vx.settled();
+        await settle();
         playback();
       }
       if (scenarios.length === 1) tested.add(cursor.id);
@@ -225,7 +243,7 @@ async function exercise(view) {
     for (const scenario of scenarios) {
       setInputs(inputs, scenario.given);
       vx.scenario(scenario.id);
-      await vx.settled();
+      await settle();
       if (current().scenario !== scenario.id) issue('scenario', 'Could not select scenario.', [scenario.id]);
       playback();
     }
@@ -234,7 +252,7 @@ async function exercise(view) {
     vx.seek(middle);
     for (const scenario of scenarios) vx.scenario(scenario.id);
     vx.scenario(initial);
-    await vx.settled();
+    await settle();
     if (current().scenario !== initial) issue('scenario', 'Could not restore scenario.', [initial]);
     const start = snapshot();
     const n = vx.state().count - 1 - vx.state().position;
@@ -255,32 +273,33 @@ async function exercise(view) {
     for (const option of input.options ?? []) values.push(option.value);
     for (const value of values) {
       vx.input(input.id, value);
-      await vx.settled();
+      await settle();
       snapshot();
     }
     const before = snapshot();
     vx.input(input.id, null);
-    await vx.settled();
+    await settle();
     if (snapshot() !== before) issue('input', 'An invalid draft changed the state.', [input.id]);
     vx.input(input.id, input.value);
-    await vx.settled();
+    await settle();
   }
   async function simulation() {
     for (const preset of [null, ...definition.presets ?? []]) {
       setInputs(definition.params ?? [], preset?.values);
-      await vx.settled();
-      const player = typeof vx.player === 'function' ? vx.player() : vx.player;
-      if (player?.reset) await player.reset();
+      await settle();
+      const player = playerOf();
+      if (player?.reset) await bounded(player.reset(), 'Simulation reset');
       else vx.restart();
-      await vx.settled();
+      await settle();
       const step = player?.step?.bind(player) ?? vx.step?.bind(vx);
       if (!step) {
         issue('simulation', 'The continuous player does not expose step().');
         return;
       }
       for (let i = 0; i < 60; i++) {
-        const frame = await step();
-        await vx.settled();
+        // The promise resolves after the validated reply has been drawn.
+        const frame = await bounded(step(), 'Simulation step ' + (i + 1));
+        if (!frame) await settle();
         const state = vx.state();
         const values = frame?.readouts ?? player?.value?.readouts ?? player?.readouts ??
           state.readouts ?? state.simulation?.readouts ?? {};
@@ -290,7 +309,7 @@ async function exercise(view) {
             return;
           }
         }
-        snapshot();
+        snapshot(state);
       }
     }
   }
@@ -352,29 +371,44 @@ async function exercise(view) {
     for (const original of probes) {
       if (vx.state().view !== view) {
         vx.go(view);
-        await vx.settled();
+        await settle();
       }
       // Progressive sequence rows disappear when an earlier row is sought.
       // Expose the target from a different beat, including parallel rows.
-      const row = original.dataset.vxAction === 'seek' && original.closest('.vx-seq-row[data-vx-beat]');
-      const beat = row ? Number(row.dataset.vxBeat) : null;
+      const seek = original.dataset.vxAction === 'seek';
+      // A scenario change can put a step with the same id on another beat.
+      const current = live(original);
+      const anchor = seek && (current ?? original).closest('.vx-seq-row[data-vx-beat], [data-vx-stage][data-vx-beat]');
+      const beat = anchor ? Number(anchor.dataset.vxBeat) : null;
+      const row = anchor && anchor.matches('.vx-seq-row');
+      if (current ? !enabled(current) : !row) continue;
       if (row) {
         const { position, count } = vx.state();
         const start = beat < count - 1 ? beat + 1 : definition.reveal === 'all' ? beat - 1 : beat;
         if (position <= beat && position !== start) {
           vx.seek(start);
-          await vx.settled();
+          await settle();
         }
+      } else if (anchor && vx.state().position === beat) {
+        // Parallel payloads share a beat. Start each probe one beat earlier.
+        vx.seek(beat - 1);
+        await settle();
       }
       const el = live(original);
       if (!el || !enabled(el)) continue;
       const name = el.dataset.vxAction;
+      // Give Fit some displacement to undo even on a freshly mounted graph.
+      const graph = (name === 'fit' || name === 'graph-fit') &&
+        (el.closest('.vg-stage') ?? document.querySelector('.vx-stage .vg-stage'));
+      const transform = () => graph.querySelector('.vg-world:not([inert])')?.style.transform;
+      if (graph) graph.dispatchEvent(new WheelEvent('wheel', { deltaY: 37, cancelable: true }));
+      const displaced = graph && transform();
       const state = vx.state();
       const expectChange = !pauseOnly(el, state) && !(row && state.position === beat && !state.playing);
       const before = snapshot(state);
       const errors = vx.errors.length;
       if (!prepare(el)) continue;
-      const target = name === 'seek' && el.matches('input[type="range"]') ? el.valueAsNumber : beat;
+      const target = seek && el.matches('input[type="range"]') ? el.valueAsNumber : beat;
       let changed = false;
       let failed = false;
       const failure = () => { failed = true; };
@@ -388,8 +422,10 @@ async function exercise(view) {
           el.dispatchEvent(new Event('change', { bubbles: true }));
         } else if (el.click) el.click();
         else el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
-        await vx.settled();
-      } catch {
+        if (name === 'play' && definition.type === 'simulation' && !playerOf()?.running) failed = true;
+        await settle();
+      } catch (error) {
+        if (error instanceof StepTimeout) throw error;
         failed = true;
       } finally {
         observer.disconnect();
@@ -397,39 +433,52 @@ async function exercise(view) {
         window.removeEventListener('unhandledrejection', failure);
       }
       const after = vx.state();
+      const selected = name === 'copy-path' && document.getSelection()?.toString() === el.previousElementSibling?.textContent;
       if (failed || vx.errors.length !== errors || (target !== null && after.position !== target) ||
-          (expectChange && !changed && after.view === view && snapshot(after) === before)) {
+          (seek && el.matches('.vx-time-axis') && after.position === state.position) ||
+          (graph && transform() === displaced) ||
+          (expectChange && !changed && !selected && after.view === view && snapshot(after) === before)) {
         issue('dead-control', 'Action failed or had no effect.', [name]);
       }
       // A prediction pauses Next before a decision but never pauses Seek.
       // Restore the preference after probing it, before testing another view.
       if (name === 'predict' && after.predict?.on !== state.predict?.on) {
         live(original)?.click();
-        await vx.settled();
+        await settle();
       }
     }
   }
 
-  const initial = vx.state();
-  snapshot();
-  if (!initial.flow && !initial.panes?.length && initial.count > 300) {
-    issue('long-flow', 'Default inputs produce more than 300 positions.');
+  async function run() {
+    vx.go(view);
+    await settle();
+    const initial = vx.state();
+    snapshot();
+    if (!initial.flow && !initial.panes?.length && initial.count > 300) {
+      issue('long-flow', 'Default inputs produce more than 300 positions.');
+    }
+    const inputs = new Map();
+    for (const input of definition.params ?? definition.inputs ?? []) inputs.set(input.id, input);
+    if (definition.type === 'simulation') await simulation();
+    if (definition.type === 'algorithm' && definition.tracer) {
+      setInputs(definition.inputs ?? []);
+      await settle();
+      if (!(vx.state().count > 0)) issue('tracer', 'No frames from the default tracer inputs.');
+    }
+    for (const cursor of [initial.flow, ...initial.panes ?? []]) {
+      if (!cursor) continue;
+      await flowPass(cursor);
+      for (const input of doc.flows?.[cursor.id]?.inputs ?? []) inputs.set(input.id, input);
+    }
+    for (const input of inputs.values()) await inputPass(input);
+    await controls();
   }
-  const inputs = new Map();
-  for (const input of definition.params ?? definition.inputs ?? []) inputs.set(input.id, input);
-  if (definition.type === 'simulation') await simulation();
-  if (definition.type === 'algorithm' && definition.tracer) {
-    setInputs(definition.inputs ?? []);
-    await vx.settled();
-    if (!(vx.state().count > 0)) issue('tracer', 'No frames from the default tracer inputs.');
+  try {
+    await run();
+  } catch (error) {
+    if (!(error instanceof StepTimeout)) throw error;
+    issue('timeout', error.message);
   }
-  for (const cursor of [initial.flow, ...initial.panes ?? []]) {
-    if (!cursor) continue;
-    await flowPass(cursor);
-    for (const input of doc.flows?.[cursor.id]?.inputs ?? []) inputs.set(input.id, input);
-  }
-  for (const input of inputs.values()) await inputPass(input);
-  await controls();
   return JSON.stringify({ findings, tested: [...tested], errors: vx.errors.length });
 }
 
@@ -556,7 +605,7 @@ async function checkViews(page, report, shots, signal) {
 async function visit(browser, file, viewport, options, report, signal) {
   const page = await browser.newPage({
     ...viewport, guarded: true, reducedMotion: true, colorScheme: options.theme ?? 'light',
-    evaluationTimeoutMs: (options.timeout ?? 120) * 1000
+    evaluationTimeoutMs: Math.min(15, options.timeout ?? 120) * 1000
   });
   try {
     await page.goto(file);
@@ -589,6 +638,9 @@ async function visit(browser, file, viewport, options, report, signal) {
     } else {
       await checkViews(page, report, viewport.mobile ? null : options.shots, signal);
     }
+  } catch (error) {
+    if (!error.message.startsWith('Runtime.evaluate: timeout')) throw error;
+    finding(report, 'timeout', page.guards.view, 'View evaluation exceeded its time limit.');
   } finally {
     await page.close().catch(() => {
       if (!signal.aborted) finding(report, 'page-error', '', 'Browser disconnected while closing the page.');

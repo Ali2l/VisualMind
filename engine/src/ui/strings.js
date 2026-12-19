@@ -170,6 +170,7 @@ word('mark.transformed', 'محوَّل', 'Transformed');
 word('mark.rejected', 'مرفوض', 'Rejected');
 word('mark.masked', 'محجوب', 'Masked');
 word('code.copy', 'نسخ المسار', 'Copy path');
+word('code.copyManually', 'اضغط Ctrl+C', 'Press Ctrl+C');
 word('code.copied', 'تم النسخ', 'Copied');
 word('code.expand', 'عرض كل الأسطر', 'Show all lines');
 word('origin.disk.commit', 'مقروء من الملف عند commit {sha}', 'Read from disk at commit {sha}');

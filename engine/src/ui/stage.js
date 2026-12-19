@@ -16,7 +16,11 @@ function checkDom(el, view, panSurface) {
     const text = [...node.childNodes].filter(n => n.nodeType === Node.TEXT_NODE).map(n => n.data).join('').trim();
     if (!text) continue;
     const style = getComputedStyle(node);
-    if (parseFloat(style.fontSize) < (/\p{Script=Arabic}/u.test(text) ? 13 : 11)) issue('tiny');
+    // MathML shrinks scripts and fraction parts. The base, surrounding
+    // prose and TeX fallback still have to meet the normal minimum.
+    const script = node.namespaceURI === 'http://www.w3.org/1998/Math/MathML' &&
+      node.closest('mfrac, :is(msub, msup, msubsup, munder, mover, munderover, mroot) > :not(:first-child)');
+    if (!script && parseFloat(style.fontSize) < (/\p{Script=Arabic}/u.test(text) ? 13 : 11)) issue('tiny');
     if (node.matches('pre, code, math, [dir=ltr]') && style.direction !== 'ltr' ||
         node.dir === 'rtl' && style.direction !== 'rtl') issue('direction');
     if (style.textOverflow !== 'ellipsis' && style.webkitLineClamp === 'none' &&

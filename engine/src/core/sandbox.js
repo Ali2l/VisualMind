@@ -598,5 +598,6 @@ export function createSandbox({ files, policy, onError = () => {} }) {
     };
   }
 
-  return { trace, openModel, openView, close, dispose, state };
+  // A snapshot of the serial queue. A later animation tick has its own tail.
+  return { trace, openModel, openView, close, dispose, state, settled: () => tail };
 }

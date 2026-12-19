@@ -67,7 +67,8 @@ function create(host) {
     const action = resolution ? 'seek' : 'select';
     const button = h('button', {
       type: 'button', class: 'vx-stage-title', dir: 'ltr',
-      dataset: { vxKey: item.id, vxStage: item.id, vxNode: item.id, vxAction: action, vxStep: resolution ? item.id : undefined },
+      dataset: { vxKey: item.id, vxStage: item.id, vxNode: item.id, vxAction: action,
+        vxStep: resolution ? item.id : undefined, vxBeat: item.beat },
       'aria-label': ctx.tx(item.label).s
     }, h('bdi', { dir: 'ltr' }, item.index + 1),
     h('span', { dir: ctx.dir }, renderLabel(item.label, ctx)), evidence(item, ctx),

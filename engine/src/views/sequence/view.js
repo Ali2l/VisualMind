@@ -88,11 +88,11 @@ export function createStage(host, cursor) {
   const root = h('section', { class: 'vx-flow-view vx-' + def.type, dataset: { vxView: def.id },
     'aria-label': host.tx(def.title).s }, tools, scroll);
   const scope = {};
-  // Sequence lanes have a fixed readable width. Only a touch magnification
-  // has a zoom transform to reset, so offer Fit just while magnified.
+  // These boards use native scrolling. Leave the optional instance.fit
+  // unset for the shell and offer a local reset only after a pinch.
   let reset;
   const touch = touchScroll(scroll, host.actions, scale => {
-    if (def.type !== 'sequence' || host.mode === 'figure' || Boolean(reset) === (scale > 1)) return;
+    if (host.mode === 'figure' || Boolean(reset) === (scale > 1)) return;
     if (scale > 1) {
       reset = h('button', { type: 'button', dataset: { vxAction: 'fit' },
         'aria-label': host.t('tool.fit'), onclick() { host.actions.pause?.(); touch.fit(); } }, icon('fit'));
@@ -247,7 +247,6 @@ export function createStage(host, cursor) {
       reveal, selfCheck,
       focus(ids) { focus = ids ?? []; emphasis(); },
       focusOrder() { return Array.from(nodes.keys()); },
-      fit: def.type === 'sequence' ? undefined : touch.fit,
       unmount() {
         host.motion.cancel(scope);
         stopRoving?.();
