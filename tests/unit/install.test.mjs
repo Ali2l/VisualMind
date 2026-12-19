@@ -5,11 +5,13 @@ import {
   chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync,
   realpathSync, rmSync, statSync, symlinkSync, writeFileSync
 } from 'node:fs';
+import { isBuiltin } from 'node:module';
 import { tmpdir } from 'node:os';
-import { dirname, isAbsolute, join, relative } from 'node:path';
+import { dirname, isAbsolute, join, posix, relative } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { scan } from '../../scripts/lib/bundle.mjs';
 import { checkInstall, install, payloadFiles, uninstall } from '../../scripts/lib/install-lib.mjs';
 import { createTarGz } from '../../scripts/lib/tar.mjs';
 
@@ -72,12 +74,43 @@ test('fresh install preserves modes, records hashes and creates a relative Claud
   }
 });
 
-test('installed runtime passes doctor, validates and renders a bundled example from a temporary home', async t => {
+test('every script import and its dependencies ship in the installation', () => {
+  const root = fileURLToPath(new URL('../../', import.meta.url));
+  const installed = new Set(payloadFiles(root).files.map(file => file.rel));
+  const modules = new Set(paths(join(root, 'scripts')).map(path => 'scripts/' + path));
+  function imports(file, tokens) {
+    for (const [i, token] of tokens.entries()) {
+      for (const expression of token.substitutions ?? []) imports(file, expression);
+      const next = tokens[i + 1];
+      // "from" covers both imports and re-exports. Also check side effects
+      // and the CLI's dynamic import, ignoring strings and comments.
+      const dynamic = token.text === 'import' && next?.text === '(';
+      if (!dynamic && !((token.text === 'from' || token.text === 'import') && next?.string)) continue;
+      const specifier = dynamic ? tokens[i + 2] : next;
+      assert.ok(specifier?.string, file + ' needs a literal import target');
+      const target = specifier.text.slice(1, -1);
+      if (isBuiltin(target)) continue;
+      const path = posix.join(posix.dirname(file), target);
+      assert.ok(target.startsWith('.') && installed.has(path), file + ' imports missing ' + target);
+      modules.add(path);
+    }
+  }
+  for (const file of modules) {
+    assert.ok(installed.has(file), file);
+    if (/\.[cm]?js$/.test(file)) imports(file, scan(readFileSync(join(root, file), 'utf8'),
+      (offset, message) => assert.fail(file + ' at ' + offset + ' ' + message)));
+  }
+});
+
+test('installed runtime passes doctor, validates and renders an example and all seven demos', async t => {
   const { homedir } = fixture(t);
   const sourceRoot = fileURLToPath(new URL('../../', import.meta.url));
   const { canonical } = await install({ sourceRoot, homedir });
   const files = paths(canonical);
-  assert.ok(!files.some(path => /^(tests|docs|\.dev|engine\/(styles|src\/(ui|core|sandbox)))\//.test(path)));
+  assert.ok(!files.some(path => /^(tests|docs\/design|\.dev|engine\/styles)\//.test(path)));
+  const demo = JSON.parse(readFileSync(join(canonical, 'examples/demos/7-skill-architecture.vx.json'), 'utf8'));
+  const evidence = Object.values(demo.sources).map(s => s.path);
+  assert.ok(files.filter(path => /^engine\/src\/(ui|core|sandbox)\//.test(path)).every(path => evidence.includes(path)));
   // Doctor only checks executable discovery. Keep this independent of local browsers.
   const env = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, VX_CHROME: process.execPath,
     HOME: homedir, USERPROFILE: homedir, XDG_CONFIG_HOME: homedir, APPDATA: homedir,
@@ -94,6 +127,14 @@ test('installed runtime passes doctor, validates and renders a bundled example f
   const { html, embedded } = await vx('render', spec, '--temp', '--embed-font');
   assert.equal(embedded.codeFiles, 1);
   assert.match(readFileSync(html, 'utf8'), /id="vx-worker"/);
+  const out = join(homedir, 'demos');
+  await promisify(execFile)(process.execPath, [join(canonical, 'scripts/demos.mjs'), '--out', out], { cwd: homedir, env });
+  const pages = readdirSync(out).filter(name => name.endsWith('.html')).sort();
+  assert.equal(pages.length, 7);
+  for (const page of pages) assert.match(readFileSync(join(out, page), 'utf8'), /id="vx-doc"/, page);
+  const proof = await vx('evidence', join(out, '7-skill-architecture.html'), '--root', canonical);
+  assert.equal(proof.sources.length, evidence.length);
+  assert.ok(proof.sources.every(s => !s.drift));
 });
 
 test('reinstall replaces the complete payload and leaves no staging directories', async t => {
