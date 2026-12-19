@@ -71,6 +71,10 @@ export function resolveInside(root, relPath) {
   });
 }
 
+// Compare canonical spec and code paths with this installation's examples.
+// Resolve the parent so a replaced examples symlink cannot extend the exception.
+const examples = join(realpathSync(new URL('../../', import.meta.url)), 'examples');
+
 export function validateCodeFile(specDir, relFile, { roots = [] } = {}) {
   try {
     const dir = realpathSync(specDir);
@@ -78,7 +82,8 @@ export function validateCodeFile(specDir, relFile, { roots = [] } = {}) {
     const entry = lstatSync(join(dir, relFile));
     if (relFile.endsWith('.js') && file.endsWith('.js') && entry.isFile() && entry.size < 200000 &&
         !roots.some(root => containsPath(realpathSync(root), dir) || containsPath(realpathSync(root), file)) &&
-        !inWorkTree(dir) && !inWorkTree(dirname(file))) return file;
+        ((containsPath(examples, dir) && containsPath(examples, file)) ||
+         (!inWorkTree(dir) && !inWorkTree(dirname(file))))) return file;
   } catch {
     // Code-file violations all use E100, including a failed realpath.
   }

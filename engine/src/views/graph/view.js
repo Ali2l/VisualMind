@@ -126,7 +126,8 @@ function create(host) {
   let order = [], focused, selection = host.selection, spotlight = [], hovered, timer, tapped;
   let legendOpen = false, suppressStep = false, fitting = false, fitted = false, reported = false;
   let transform = { x: 0, y: 0, k: 1 }, adjustment = { x: 0, y: 0, k: 1 };
-  let firstScale = 1, syncing = false, manual = false, fittedArea;
+  let firstScale = 1, firstView = true, syncing = false, manual = false, fittedArea;
+  const hasSize = () => stage.clientWidth > 0 && stage.clientHeight > 0;
   const viewport = () => ({ width: stage.clientWidth, height: stage.clientHeight });
   const paused = () => actions.pause?.();
   const getCursor = () => key ? host.cursor(key) : null;
@@ -596,26 +597,39 @@ function create(host) {
     return stageArea(bounds, size, insets);
   }
 
-  function fitGraph(first = false) {
+  function fitGraph() {
+    // A hidden mount has neither usable text measurements nor a viewport.
+    // Wait for a measured stage before deciding which groups start collapsed.
+    if (!hasSize()) {
+      fitted = false;
+      fittedArea = undefined;
+      return;
+    }
     fitting = true;
     manual = false;
     const old = base;
-    let area;
+    let area, needsPan;
     sizes = natural;
     let next;
     for (;;) {
       base = geometry(collapsed);
       area = availableArea(base.bounds);
       next = fitBounds(base.bounds, area);
-      if (first && next.k < 0.5) {
+      needsPan = firstView && next.k < 0.5;
+      if (needsPan) {
         const prior = collapsed.size;
         for (const g of view.groups ?? []) if (!g.parent) collapsed.add(g.id);
         if (collapsed.size !== prior) {
           sizes = natural;
           continue;
         }
-      }
-      if (next.k < 0.5 && view.groups?.length) {
+        // §3.1.5 keeps an oversized first view readable. Centre the first
+        // node (or its collapsed group) and let the reader pan from there.
+        const id = view.nodes[0]?.id;
+        const group = initial.index.ancestors.get(id)?.find(key => collapsed.has(key));
+        const p = center(base.boxes.get(group ?? id) ?? base.bounds);
+        next = { k: 0.5, x: area.x + (area.width - p.x) / 2, y: area.y + (area.height - p.y) / 2 };
+      } else if (next.k < 0.5 && view.groups?.length) {
         const blocks = visibleModel(view, { collapsed, band: 'blocks' });
         const projected = project(blocks, base.boxes, sizes);
         area = availableArea(projected.bounds);
@@ -626,14 +640,22 @@ function create(host) {
       if (scale >= sizes.scale) break;
       readSizes(scale);
     }
-    if ((old !== base || !fitted && !first) && tierAt(next.k) === band) {
+    if ((old !== base || !fitted && fittedArea) && tierAt(next.k) === band) {
       render(world.contains(stage.ownerDocument.activeElement));
     }
     placeViewport(next);
-    if (first || fitted) firstScale = transform.k;
+    if (firstView || fitted) firstScale = transform.k;
     fittedArea = area;
-    fitted = true;
+    fitted = !needsPan;
     fitting = false;
+  }
+
+  function fit() {
+    paused();
+    firstView = false;
+    manual = false;
+    if (!fittedArea) resizeLabels();
+    else fitGraph();
   }
 
   function relayout(id, restore) {
@@ -660,6 +682,7 @@ function create(host) {
 
   function toggle(id) {
     paused();
+    firstView = false;
     focused = id;
     if (band === 'blocks') {
       fitted = false;
@@ -719,8 +742,7 @@ function create(host) {
     if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
     if (event.code === 'KeyF' && !event.shiftKey) {
       event.preventDefault();
-      paused();
-      fitGraph();
+      fit();
       return;
     }
     if (event.code === 'Escape') {
@@ -808,7 +830,7 @@ function create(host) {
     const id = targetId(event.target);
     if (id) rove(id, true);
     switch (action?.dataset.vxAction) {
-      case 'graph-fit': paused(); fitGraph(); return;
+      case 'graph-fit': fit(); return;
       case 'graph-zoomin':
       case 'graph-zoomout':
         manual = true;
@@ -874,7 +896,7 @@ function create(host) {
   }
 
   function selfCheck() {
-    const findings = [...host.checkDom(stage)];
+    const findings = [...host.checkDom(stage, fitted ? null : world)];
     const add = (type, ids, note) => findings.push({ type, view: view.id, ids, note });
     const nodes = [], plates = [];
     if (!stage.clientWidth || !stage.clientHeight || !controls.size) add('empty', [], 'Empty graph stage');
@@ -898,9 +920,12 @@ function create(host) {
       }
       plates.push([id, path.label]);
     }
-    const stageRect = stage.getBoundingClientRect(), area = availableArea(graph.bounds, stageRect);
+    // A new focus chip can change the preferred inset before ResizeObserver
+    // has applied it. Compare the transform with the area that produced it.
+    const stageRect = stage.getBoundingClientRect(), area = fittedArea;
     const outside = (x, y, width, height) => x < area.x - 1 || y < area.y - 1 ||
-      x + width > area.x + area.width + 1 || y + height > area.y + area.height + 1;
+      x + width > Math.min(stageRect.width, area.x + area.width) + 1 ||
+      y + height > Math.min(stageRect.height, area.y + area.height) + 1;
     if (fitted) {
       const { x, y, width, height } = graph.bounds;
       const left = transform.x + x * transform.k, top = transform.y + y * transform.k;
@@ -979,17 +1004,18 @@ function create(host) {
     );
     pan = createPanZoom(stage, { onChange: change });
     measure = createMeasure(resizeLabels);
-    readSizes();
-    base = geometry(collapsed);
-    render();
-    fitGraph(true);
+    resizeLabels();
     document.fonts.ready.then(() => {
       if (stage.isConnected) resizeLabels();
     });
     // The shell can finish laying out the caption and player after mount,
     // without a window resize. Preserve a reader's manual viewport.
     const observer = new ResizeObserver(() => {
-      if (manual || !stage.isConnected) return;
+      if (manual || !stage.isConnected || !hasSize()) return;
+      if (!fittedArea) {
+        resizeLabels();
+        return;
+      }
       const area = availableArea(graph.bounds);
       if (area.width !== fittedArea.width || area.height !== fittedArea.height ||
           area.x !== fittedArea.x || area.y !== fittedArea.y) fitGraph();
@@ -1032,7 +1058,7 @@ function create(host) {
     focus(ids) { spotlight = ids ?? []; draw(false); },
     focusOrder: () => [...order],
     player: () => beatPlayer(cursor, host),
-    fit() { paused(); fitGraph(); }
+    fit
   };
 }
 

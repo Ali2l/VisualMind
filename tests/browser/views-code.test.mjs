@@ -57,6 +57,28 @@ async function visit(page, assert, id, lang) {
 }
 
 async function algorithm(page, assert) {
+  const code = await page.evaluate(() => {
+    const panel = document.querySelector('.vx-algo-panel');
+    const scroll = panel.querySelector('.vx-code .vx-scroll');
+    const lines = [...scroll.querySelectorAll('.vx-code-line')];
+    const range = document.createRange();
+    const cut = lines.filter(row => {
+      range.selectNodeContents(row.lastElementChild);
+      const { left, right } = scroll.getBoundingClientRect();
+      return [...range.getClientRects()].some(box => box.left < left - 1 || box.right > right + 1);
+    });
+    return { cut: cut.map(row => row.dataset.vxLine), lines: lines.length,
+      fits: scroll.scrollWidth <= scroll.clientWidth + 1 && panel.scrollWidth <= panel.clientWidth + 1,
+      desktop: innerWidth === 1440, inspector: !!document.querySelector('.vx-inspector').offsetWidth,
+      share: panel.clientWidth / panel.parentElement.clientWidth };
+  });
+  assert.ok(code.lines > 0);
+  assert.deepEqual(code.cut, []);
+  assert.equal(code.fits, true);
+  if (code.desktop) {
+    assert.equal(code.inspector, true);
+    assert.ok(code.share > 0.32);
+  }
   const result = await page.evaluate(() => {
     const root = document.querySelector('[data-vx-view=search]');
     const snapshot = () => [VX.state().position, root.textContent,

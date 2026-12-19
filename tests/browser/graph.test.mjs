@@ -15,7 +15,7 @@ async function load({ repoRoot, fixture, outDir, newPage }, lang, theme, width, 
 <html lang="${lang}" dir="${lang === 'ar' ? 'rtl' : 'ltr'}" data-theme="${theme}">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>${styles}\nmain { block-size: 100dvh; }</style></head>
-<body><main></main>
+<body><main${detail ? ' hidden' : ''}></main>
 <script type="application/json" data-vx-document>${doc}</script>
 <script>${dagre}\n</script>
 <script>${code}\n</script></body></html>`);
@@ -87,6 +87,13 @@ function scenario(lang, theme, width, height) {
       assert.ok(checked >= 5);
       assert.deepEqual(small, []);
       assert.deepEqual(await check(), []);
+      // The step chip widens the toolbar before the next ResizeObserver delivery.
+      assert.deepEqual(await page.evaluate(() => {
+        globalThis.fixture.seek(0);
+        const findings = globalThis.fixture.check();
+        globalThis.fixture.seek(-1);
+        return findings;
+      }), []);
       await page.click('[data-vx-node="client"]');
       assert.deepEqual(await page.evaluate(() => globalThis.fixture.selected()), { type: 'entity', id: 'client' });
       await page.press('ArrowDown');
@@ -95,6 +102,7 @@ function scenario(lang, theme, width, height) {
       const [forward, backward] = await page.evaluate(marks);
       assert.deepEqual(backward, forward);
       assert.deepEqual(await page.evaluate(motion), [['send'], ['index', 'ping'], []]);
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       assert.deepEqual(await check(), []);
       assert.deepEqual(page.errors, []);
     }
@@ -104,6 +112,29 @@ function scenario(lang, theme, width, height) {
 export const tests = ['ar', 'en'].flatMap(lang => ['light', 'dark'].flatMap(theme => [
   scenario(lang, theme, 1440, 900), scenario(lang, theme, 390, 844)
 ]));
+
+tests.push({
+  name: 'graph first view keeps the first card reachable when the collapsed drawing cannot fit',
+  async run(context) {
+    const { assert } = context;
+    const page = await load(context, 'en', 'light', 390, 180);
+    const result = await page.evaluate(() => {
+      const stage = document.querySelector('.vg-stage');
+      const card = id => document.querySelector('[data-vx-node="' + id + '"]').getBoundingClientRect();
+      const scale = new DOMMatrix(getComputedStyle(document.querySelector('.vg-world')).transform).a;
+      const bottom = card('db').bottom;
+      const deltaY = bottom - stage.getBoundingClientRect().bottom + 32;
+      const before = globalThis.fixture.check();
+      stage.dispatchEvent(new WheelEvent('wheel', { deltaY }));
+      return { scale, deltaY, reached: card('db').bottom <= stage.getBoundingClientRect().bottom,
+        findings: [...before, ...globalThis.fixture.check()].filter(f => f.type === 'offstage') };
+    });
+    assert.equal(result.scale, 0.5);
+    assert.ok(result.deltaY > 32 && result.reached);
+    assert.deepEqual(result.findings, []);
+    assert.deepEqual(page.errors, []);
+  }
+});
 
 for (const [width, height] of [[1440, 900], [390, 844]]) {
   tests.push({
@@ -116,7 +147,9 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
         const main = document.querySelector('main');
         const frames = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         const transform = () => document.querySelector('.vg-world').style.transform;
-        // The inspector and caption can change the stage without a window resize.
+        // Mount with no size, then expose and resize the stage without a window resize.
+        main.hidden = false;
+        await frames();
         const desktop = innerWidth >= 700;
         if (desktop) main.style.inlineSize = '1050px';
         main.style.blockSize = desktop ? '500px' : 'calc(100dvh - 210px)';
