@@ -1,6 +1,6 @@
 import { h, icon, on } from '../core/dom.js';
 import { createI18n } from '../core/i18n.js';
-import { renderRich, dataText } from '../core/rich.js';
+import { renderRich, dataText, plainText } from '../core/rich.js';
 import { applyTheme } from '../core/theme.js';
 import { createKeys } from '../core/keys.js';
 import { createHistory } from '../core/hash.js';
@@ -109,12 +109,17 @@ export function mountShell(root, store, runtime) {
   const cards = h('div', { class: 'vx-rail' });
   const article = h('div', { class: 'vx-story' }, panel, cards);
   const stageEl = h('div', { class: 'vx-stage' });
-  const tools = h('div');
+  const toggle = button('legend', '', () => actions.legend());
+  const tools = h('div', { class: 'vx-tools' }, toggle);
   const title = h('div');
-  const step = button('step-details', '', () => actions.openDetails('step'), {}, icon('info'));
+  let menuBadge;
+  const step = button('step-details', '', () => {
+    if (ui.legendOpen) close();
+    actions.openDetails('step');
+  }, { 'aria-haspopup': 'dialog' });
   const bar = h('div', { class: 'vx-controls', dir: 'ltr', dataset: { vxPlayback: '' } });
   const figure = h('section', { class: 'vx-figure' },
-    h('div', { class: 'vx-figure-head' }, title, tools, step), stageEl, bar);
+    h('div', { class: 'vx-figure-head' }, title, tools), stageEl, bar);
   const work = h('section', { class: 'vx-work' }, article, figure);
   const details = h('aside', { class: 'vx-details', role: 'dialog', hidden: true });
   const live = h('div', { class: 'vx-live' });
@@ -245,7 +250,12 @@ export function mountShell(root, store, runtime) {
       header.querySelector('[data-vx-action="more"]').focus();
       return true;
     }
-    else if (ui.legendOpen) ui.legendOpen = false;
+    else if (ui.legendOpen) {
+      ui.legendOpen = false;
+      refresh();
+      toggle.focus({ preventScroll: true });
+      return true;
+    }
     else if (panel.querySelector('.vx-menu:not([hidden])')) {
       for (const menu of panel.querySelectorAll('.vx-menu')) {
         menu.hidden = true;
@@ -292,11 +302,18 @@ export function mountShell(root, store, runtime) {
     }
     if (language || name === 'traceReady') hero.replaceChildren(landing(state, ui));
     if (rebuild) {
-      title.replaceChildren(figureTitle(state, ui));
+      const heading = figureTitle(state, ui);
+      title.replaceChildren(heading.line);
+      menuBadge = heading.menuBadge;
+      toggle.title = ctx.t('story.tools');
+      toggle.setAttribute('aria-label', toggle.title);
+      toggle.replaceChildren(icon(ui.phone ? 'more' : 'legend'));
       panel.replaceChildren(storySetup(state, ui));
       if (cursor?.kind !== 'algorithm') whatif.bindReset(panel);
       step.title = ctx.t('story.step');
       step.setAttribute('aria-label', step.title);
+      step.replaceChildren(icon('info'));
+      if (ui.phone) step.append(step.title);
     }
     root.dataset.vxGuided = String(Boolean(state.tour));
     work.classList.toggle('vx-reading', Boolean(playerFor(state)));
@@ -310,7 +327,14 @@ export function mountShell(root, store, runtime) {
     }
     const player = playerForTransport();
     step.hidden = !player;
-    tools.replaceChildren(legend(state, ui));
+    const menu = legend(state, ui);
+    if (ui.phone && player) menu.prepend(step);
+    else if (!ui.phone && step.parentElement !== tools) tools.insertBefore(step, toggle);
+    if (menuBadge) menu.prepend(menuBadge);
+    toggle.hidden = !menu.childElementCount;
+    toggle.setAttribute('aria-expanded', String(ui.legendOpen));
+    tools.querySelector('.vx-menu')?.remove();
+    tools.append(menu);
     transport(state, player, rebuild);
     if (state.pending) {
       for (const pin of bar.querySelectorAll('.vx-marker')) pin.hidden = true;
@@ -322,7 +346,8 @@ export function mountShell(root, store, runtime) {
     }
     if (player && !state.paneKeys.length && cursor.pos !== (old && cursorAt(old)?.pos) && name !== 'advance') {
       const label = beatItems(cursor).map(item => ctx.tx(item.label ?? item.title ?? item.text).s).join(' · ');
-      announce((cursor.pos + 1) + ' / ' + player.count + ' ' + label, { playing: !!state.playing });
+      const announcement = cursor.untrusted ? plainText(label, true) : label;
+      announce((cursor.pos + 1) + ' / ' + player.count + ' ' + announcement, { playing: !!state.playing });
     }
     inspect(state, old, player);
     if (state.overlay !== old?.overlay) {
@@ -399,7 +424,15 @@ export function mountShell(root, store, runtime) {
     if (get().details.open && !details.contains(event.target)) closeDetails();
     if (ui.more && !header.contains(event.target)) actions.more();
     if (ui.options && !bar.contains(event.target)) actions.options();
+    if (ui.legendOpen && !tools.contains(event.target)) {
+      ui.legendOpen = false;
+      toggle.setAttribute('aria-expanded', 'false');
+      tools.querySelector('.vx-menu').hidden = true;
+    }
   }, true);
+  on(tools, 'click', event => {
+    if (ui.legendOpen && event.target.closest('[data-vx-action="graph-fit"]')) close();
+  });
   on(phone, 'change', refresh);
   on(globalThis, 'resize', () => stage.resize());
   booting = false;

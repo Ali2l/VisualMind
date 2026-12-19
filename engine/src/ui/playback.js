@@ -47,7 +47,8 @@ function scrubber(ui) {
     const player = ui.stage.player();
     const pos = slider.valueAsNumber;
     const label = player.marks[pos]?.label ?? '';
-    bubble.textContent = (pos + 1) + ' · ' + [...label].slice(0, 18).join('');
+    const sample = [...label].slice(0, 18).join('');
+    bubble.replaceChildren((pos + 1) + ' · ', cursorAt(ui.get())?.untrusted ? dataText(sample, ui.ctx) : sample);
   }
   on(slider, 'input', () => {
     if (!bubble.hidden) preview();

@@ -16,7 +16,7 @@ const names = [
   ['return', 'عودة', 'Return'], ['dependency', 'اعتماد', 'Dependency'], ['contains', 'يحتوي', 'Contains'],
   ['inherits', 'يرث', 'Inherits'], ['implements', 'يُطبّق', 'Implements'],
   ['relation', 'علاقة', 'Relation'], ['transition', 'انتقال', 'Transition'],
-  ['compute', 'معالجة', 'Compute'],
+  ['compute', 'معالجة', 'Compute'], ['fitAll', 'إظهار الكل', 'Fit all'],
   ['connection', 'من {from} إلى {to}', 'From {from} to {to}'],
   ['fallback', 'تعذّر ترتيب الطبقات. استُخدمت شبكة.', 'Layered layout failed. Using a grid.']
 ];

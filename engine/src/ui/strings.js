@@ -30,6 +30,7 @@ word('top.help', 'مساعدة', 'Help');
 word('top.export', 'تصدير', 'Export');
 word('story.chapters', 'الفصول', 'Chapters');
 word('story.figure', 'شكل {n}', 'Fig. {n}');
+word('story.tools', 'خيارات العرض ومفتاح الرموز', 'View options and legend');
 word('story.step', 'تفاصيل الخطوة', 'Step details');
 word('viewbar.all.code', 'كل شي هنا مؤكَّد من الكود', 'Everything here is verified in the code');
 word('viewbar.all', 'كل شي هنا: {basis}', 'Everything here: {basis}');

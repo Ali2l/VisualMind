@@ -328,13 +328,14 @@ function formats(block, ctx, options) {
 }
 
 /** @param {object} block A data panel or JSON block, optionally with a comparison base
- * @param {ComponentContext} ctx @param {{original?:boolean}} [side] @returns {HTMLElement}
+ * @param {ComponentContext} ctx @param {{original?:boolean,untrusted?:boolean}} [side] @returns {HTMLElement}
  */
-export function renderJson(block, ctx, { original = false } = {}) {
+export function renderJson(block, ctx, { original = false, untrusted = false } = {}) {
   const { value, format = 'json', before, marks } = block;
   const root = h('section', { class: 'vx-json', dir: 'ltr', dataset: { vxFormat: format } });
   const toolbar = h('div', { class: 'vx-toolbar', dir: ctx.dir });
-  if (block.title) toolbar.append(h('h3', null, renderLabel(block.title, ctx)));
+  if (block.title) toolbar.append(h('h3', null,
+    untrusted ? dataText(ctx.tx(block.title).s, ctx) : renderLabel(block.title, ctx)));
   const body = h('div', { class: 'vx-scroll', dir: 'ltr' });
   const expanded = new Map(), limits = new Map();
   const state = { changes: true, types: false, expanded, limits, toggle };

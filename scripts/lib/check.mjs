@@ -212,6 +212,13 @@ async function exercise(view) {
     for (let i = -1; i < count; i++) {
       vx.seek(i);
       if (vx.state().position !== i) issue('playback', 'Seek did not reach position ' + i);
+      // Inspect the camera chosen by the story before probing manual controls
+      // such as Fit all. Instant motion has already reached its destination.
+      if (definition.type === 'graph' && i >= 0) {
+        for (const finding of vx.selfCheck()) {
+          if (finding.type === 'tiny') issue('tiny', finding.note + ' at position ' + i, finding.ids);
+        }
+      }
       const state = snapshot();
       size += state.length;
       if (size > 32000000) throw new Error('Oversize playback');

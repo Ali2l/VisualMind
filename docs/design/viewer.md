@@ -59,7 +59,9 @@ At 700 px and wider, chapters with positions put the story at inline-start (41% 
 the content width), leave a gap of 4vw and give the remainder
 to the figure at inline-end. Margins and gaps narrow below 1100 px. The figure sticks
 below the header and fills the available height, with a small margin above and below.
-Its heading identifies the chapter and basis. View tools and transport stay with it.
+Its heading identifies the chapter and basis. The two controls open step details
+and the figure menu. The menu holds the legend, focus controls and graph navigation.
+Playback has its own row below the drawing.
 The story and figure exchange sides in Arabic. Diagram geometry stays fixed.
 
 Chapters without positions use the full content width. Notes flow with the page.
@@ -993,7 +995,8 @@ positions have a check mark. The active card has `aria-current="step"`, a filled
 and a ring. A failure adds a pin and an accessible failure label. Each card shows the
 title, authored narration, status and outcome, with a short data sample when available.
 An attempt shows its number. Endpoint buttons select entities, including those outside
-the view. Parallel steps share a numbered position and keep their own text, badges and
+the view. An icon marks an outside endpoint. Its tooltip and accessible name explain
+that it is outside this view. Parallel steps share a numbered position and keep their own text, badges and
 values in written order. A comparison groups the corresponding pane content together.
 
 Scrolling makes the last card whose top passed 35% of the unobstructed reading area
@@ -1047,7 +1050,9 @@ The mental model card follows the final step when the document has a summary.
 
 The header keeps the title, numbered chapters with accessible names and the … menu.
 The figure comes first and sticks just below the header, occupying about 45% of the
-viewport height. Scenario choices, inputs and step cards scroll under it. The reading
+viewport height. Its one-line heading has the title and a menu containing the
+basis badge, step details and view tools. Playback has a separate row within that
+height. Scenario choices, inputs and step cards scroll under it. The reading
 zone and scroll targets account for both sticky elements. Views without steps stay
 full width. A single tap selects an item and opens its details in a scrollable bottom
 sheet. Its close button and Escape dismiss it.
@@ -1136,35 +1141,33 @@ The default kind of an edge depends on the variant (`format.md` section 6.1).
 - `variant` only selects defaults (`format.md` section 6.1). It changes no behaviour.
 - Layout runs on measured sizes (`engine.md` section 10.3).
 
-#### 3.1.5 Navigation and first view
+#### 3.1.5 Navigation and story camera
 
-- Dragging the background pans. The wheel and a two-finger scroll pan. Ctrl or Cmd with the
-  wheel, and a pinch, zoom around the pointer. The scale range is 0.25 to 2.5.
-- Fit sets the scale that shows all content with 32 px of padding, never above 1.
-- A pan, a zoom or a fit that the reader makes pauses automatic playback. A pan or a zoom
-  that the engine makes does not (section 2.4.4).
-- The stage shows a faint dot grid that moves with the pan.
-- First view of a graph: compute the fit scale with the groups as the document states. When
-  it is 0.5 or more, use it. When it is below 0.5, every top-level group starts collapsed,
-  the fit is computed again, and the scale is the larger of the new fit and 0.5. The stage
-  centres on the first node when the content still does not fit.
-- A node with `drill` shows an "open" affordance; activating it, or double-clicking the node,
+- Dragging the background, a wheel or a two-finger scroll pans. Ctrl or Cmd with the
+  wheel, and a pinch, zoom around the pointer. Normal zoom ranges from 0.8 to 2.5.
+- Layered graphs and lanes prefer top-to-bottom flow in stages up to 800 px wide.
+  The drawing area excludes the title and playback rows.
+- Show the whole drawing when it fits at a readable scale. Otherwise frame the first
+  node at the opening and follow the active beat as the story progresses. Prefer
+  receiving nodes, senders and the active connection, then include nearby items
+  as space permits. Keep the receiving node in view when its sender is far away.
+- The figure menu's Fit all control and F show the entire drawing, even if that
+  requires a smaller scale. The next position or scenario restores automatic framing.
+- Manual camera changes pause playback. Automatic framing animates without pausing
+  playback and jumps directly to the destination with reduced or instant motion.
+- A node with `drill` shows an open control. Activating it or double-clicking the node
   opens the drill view.
 
-#### 3.1.6 Semantic zoom
+#### 3.1.6 Label and badge space
 
-What a node shows depends on the current scale `s`. Positions never change between tiers.
+Measure graph labels at a size that preserves at least 12 displayed pixels for Latin
+and 13 for Arabic script at the normal zoom floor. Keep the authored group state
+and card contents stable while the camera moves. Embedded figures and comparison
+panes use compact cards.
 
-| tier | scale | shown |
-|---|---|---|
-| full | `s` at least 0.85 | the whole card; every edge label |
-| compact | `s` from 0.5 to below 0.85 | icon, name and status glyph only; an edge label only on a hovered, selected or active edge |
-| blocks | `s` below 0.5 | each top-level group as one block with its label and member count; its members and inner edges hidden; edges between blocks merged with a count; a node outside every group as icon and name |
-
-- In the blocks tier, labels are scaled against the zoom so that they never render smaller
-  than 11 px, or 13 px for Arabic-script text.
-- Double-clicking a block zooms to fit that group.
-- A tier change is a 120 ms cross-fade, or immediate when motion is instant.
+Reserve a wrapping row inside the card or edge plate for counters, input states,
+outcomes and docked packets. Measure the rows across the scenario before routing
+edges so changes at a beat leave the diagram in place.
 
 #### 3.1.7 Hover and selection
 
@@ -1186,7 +1189,7 @@ which is the one on screen. What the reader sees:
 |---|---|
 | two different visible elements | the packet travels between them on the resolved edge |
 | the same element (a covering node or a collapsed group) | the step is drawn as work on that element, like a step with `at` |
-| one visible element, the other off-view | the visible element gets its ring; nothing travels; the card carries the chip «خارج هذا العرض» for the other end |
+| one visible element, the other off-view | the visible element gets its ring; nothing travels; the card marks the other endpoint with an icon and the tooltip «خارج هذا العرض» |
 | nothing visible | nothing on the stage; the step appears on its card and in the steps list |
 
 - **Reverse edge.** A step that travels an edge against its direction moves the packet from
@@ -1195,9 +1198,9 @@ which is the one on screen. What the reader sees:
   question-mark glyph is drawn for as long as the beat is current.
 - **During the move.** The packet is a pill with the kind glyph and the label cut to 18
   characters. It travels from `from` to `to`. All steps of a beat move at the same time.
-  Nothing else moves: the rings are static and edges have no running dashes.
+  Rings and edge dashes stay static while the camera follows the step.
 - **At rest** (paused, after a seek, or with instant motion). The edge is drawn active
-  (heavier stroke), the packet is docked at the `to` end, `to` has the active ring in the
+  (heavier stroke), the packet docks inside the receiving card, `to` has the active ring in the
   yellow hue, and `from` has a thin sender ring. A step with `at` gives its node the active
   ring and a static gear badge.
 - **Kind glyphs.** One glyph per kind on the packet: `request` arrow in
@@ -1447,7 +1450,7 @@ Worker, its messages, budgets and validation) is `engine.md` section 7. It canno
 | `overlap` | the boxes of two nodes intersect by more than 2 px on both axes |
 | `clipped` | a text is wider or taller than its box, and the box has no ellipsis or clamp rule |
 | `offstage` | after Fit, content lies outside the stage |
-| `tiny` | a text has a computed font size under 11 px (13 px when it contains Arabic-script characters), or its font size multiplied by the view's first-view scale (section 3.1.5) is under 10 px (11 px for Arabic-script text) |
+| `tiny` | a text has a computed font size under 11 px (13 px when it contains Arabic-script characters), or a graph label in the default frame of a step displays below 12 px (13 px for Arabic script). Explicit Fit all is exempt from the scaled limit |
 | `empty` | the view has zero size or no content |
 | `edge-through-node` | an edge crosses a card or group title other than its endpoints and a clear route exists within the routing budget |
 | `label-collision` | two edge label plates overlap |
@@ -1505,8 +1508,9 @@ to reach 4.5:1 on `soft`. Body text reaches 7:1 on `--bg`; secondary text 4.5:1.
 
 ### 5.3 Type
 
-The hero heading scales from 38 to 80 px, card headings from 32 to 64 px and story
-prose from 18 to 24 px. On phones these become 32, 26 and 16 px respectively.
+The hero heading scales from 38 to 80 px. Chapter headings are 28 px, semibold step
+titles are 20–22 px and story prose is 17 px. Technical step titles use the monospace
+stack at the same size. On phones the sizes are 32, 24, 20 and 16 px respectively.
 Arabic headings have extra line height. The following sizes apply inside figures and details.
 
 | text | Latin | Arabic script |
@@ -1529,7 +1533,7 @@ Arabic headings have extra line height. The following sizes apply inside figures
 
 ### 5.4 Motion
 
-- Durations: 120 ms (hover, press, zoom-tier cross-fade), 200 ms (panel, tab), 400 ms
+- Durations: 120 ms (hover, press), 200 ms (panel, tab), 340 ms (story camera), 400 ms
   (layout change). The duration of a playback position is the formula of section 2.4.2.
 - Easing: ease-out for entrances, ease-in-out for travel.
 - Nothing loops. The packet is the only element that moves for a step of a flow. The
@@ -1733,7 +1737,7 @@ Exactly one owner decides what is in focus, the first of this list that is activ
 
 - The active element of the current step, the selected element and the tour focus are never
   out of focus.
-- While an owner is active, the focus chip at the top inline-end corner of the stage names
+- While an owner is active, the focus chip in the figure menu names
   it, for example «التركيز: الخطوة 4» (owner words in section 7), and has a clear button.
   Clearing the `tour` owner removes the spotlight until the next stop; clearing `selection`
   clears the selection; clearing `step` shows every element at full strength until the
@@ -1837,6 +1841,7 @@ Words that come from the document (titles, labels, texts) are not interface word
 | `top.export` | تصدير | Export | 12 |
 | `story.chapters` | الفصول | Chapters | 16 |
 | `story.figure` | شكل {n} | Fig. {n} | 16 |
+| `story.tools` | خيارات العرض ومفتاح الرموز | View options and legend | 32 |
 | `story.step` | تفاصيل الخطوة | Step details | 24 |
 | `viewbar.all.code` | كل شي هنا مؤكَّد من الكود | Everything here is verified in the code | 48 |
 | `viewbar.all` | كل شي هنا: {basis} | Everything here: {basis} | 48 |

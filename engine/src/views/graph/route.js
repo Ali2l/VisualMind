@@ -233,7 +233,7 @@ export function routes(model, boxes, labels, hints = new Map(), fallback = false
     used.set(key, i + 1);
     const offset = a === b ? i * 16 : (i - (counts.get(key) - 1) / 2) * (edge.from < edge.to ? 36 : -36);
     const path = route(a, b, obstacles, fallback ? [] : hints.get(edge.key), offset);
-    const label = edge.count > 1 ? { width: 48, height: 28 } : labels.get(edge.key);
+    const label = labels.get(edge.key) ?? (edge.count > 1 ? { width: 48, height: 28 } : null);
     if (label?.width && label?.height) {
       path.label = plate(path, label, plates);
       plates.push(path.label);

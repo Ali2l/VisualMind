@@ -13,9 +13,10 @@ function endpoint(id, state, { ctx, actions }, inside) {
   const entity = state.doc.entities?.[id];
   if (!entity) return null;
   const outside = !inside.has(id);
-  return button('endpoint', ctx.tx(entity.name).s, () => actions.select({ sel: id }), {
+  const name = ctx.tx(entity.name).s + (outside ? ' · ' + ctx.t('caption.outside') : '');
+  return button('endpoint', name, () => actions.select({ sel: id }), {
     dataset: { vxAction: 'endpoint', vxTarget: id }
-  }, renderLabel(entity.name, ctx), outside && h('small', null, ctx.t('caption.outside')));
+  }, renderLabel(entity.name, ctx), outside && icon('external-link'));
 }
 
 export function note(state, cursor, items, ctx) {
@@ -81,6 +82,10 @@ export function narration(state, cursor) {
   return { scenario, basis, raw, inside };
 }
 
+function technicalTitle(text) {
+  return /^(?:`[^`]+`|[1-5]\d\d\s+[A-Z].*|(?:GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS)\s+\S+|[\w$.:]+\([^)]*\)|[\w$]+(?:\.[\w$]+)+)$/.test(text.trim());
+}
+
 function snippet(item, ctx) {
   const value = item.data ?? item.out ?? item.in ?? item.value ?? item.set;
   if (value == null) return;
@@ -95,7 +100,7 @@ function snippet(item, ctx) {
  * strings can introduce markup, including in cards ahead of the playhead. */
 export function caption(state, cursor, ui, source = narration(state, cursor), story = false) {
   const { ctx, actions } = ui;
-  const { resolution, flow, pos } = cursor;
+  const { resolution, flow, pos, untrusted } = cursor;
   const count = (resolution ?? cursor).beats.length;
   const { scenario, basis, raw, inside } = source;
   const items = beatItems(cursor);
@@ -117,8 +122,12 @@ export function caption(state, cursor, ui, source = narration(state, cursor), st
         item.outcome && (item.outcome !== 'ok' || !status) && outcomeBadge(item.outcome, ctx),
         (story || item.status) && statusBadge(status, ctx, item.refs),
         item.attempt && sentence('caption.attempt', { n: item.attempt }, ctx)),
-      h(story ? 'h2' : 'strong', null, renderLabel(title, ctx, scope)));
-    if (step.text) line.append(renderRich(step.text, ctx, scope));
+      h(story ? 'h2' : 'strong', { class: !untrusted && technicalTitle(ctx.tx(title).s) ? 'vx-technical' : '' },
+        untrusted ? dataText(ctx.tx(title).s, ctx) : renderLabel(title, ctx, scope)));
+    if (step.text && untrusted) {
+      const { s, dir, lang } = ctx.tx(step.text);
+      line.append(h('p', { dir, lang }, dataText(s, ctx)));
+    } else if (step.text) line.append(renderRich(step.text, ctx, scope));
     if (story) {
       const sample = snippet(item, ctx);
       if (sample) line.append(sample);
@@ -126,7 +135,7 @@ export function caption(state, cursor, ui, source = narration(state, cursor), st
     if (flow) line.append(h('div', { class: 'vx-endpoints' },
       endpoint(item.at ?? item.from, state, ui, inside), item.to && icon('arrow'),
       item.to && endpoint(item.to, state, ui, inside)));
-    if (step.decision) line.append(decision(step, cursor, ui, scope));
+    if (!untrusted && step.decision) line.append(decision(step, cursor, ui, scope));
     el.append(line);
   }
   if (scenario && pos === count - 1 && !state.tour && !state.paneKeys.length) el.append(recap(cursor, scenario, ui));

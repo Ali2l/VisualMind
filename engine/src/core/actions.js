@@ -177,13 +177,14 @@ export function applyPreset(state, { key, n }) {
     drafts: Object.create(null), generation: (cursor.generation ?? 0) + 1 });
 }
 
-// A Worker trace becomes a normal chapter only after validation in the
-// algorithm view. Ignore results belonging to a previous mount or edit.
+// Validation checks the frame shape only. Keep the entire trace literal,
+// without adding fields to the validated Worker frames.
 function traceReady(state, { key, inputs, items }) {
   const cursor = cursorAt(state);
   if (cursor?.key !== key || cursor.inputs !== inputs || !cursor.view?.tracer) return state;
   const pos = Math.min(cursor.requested ?? cursor.pos, items.length - 1);
-  return put(state, { ...cursor, requested: undefined, items, beats: items.map((_, i) => [i]), pos: Math.max(0, pos) });
+  return put(state, { ...cursor, requested: undefined, untrusted: true,
+    items, beats: items.map((_, i) => [i]), pos: Math.max(0, pos) });
 }
 
 function position(state, b) {

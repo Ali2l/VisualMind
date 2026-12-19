@@ -308,6 +308,22 @@ test('input landing, shared view navigation, split projections and fixed panes',
   assert.equal(a.tourExit(a.tourStart(other)).tour, null);
 });
 
+test('only the current Worker trace is marked untrusted, including after a seek', () => {
+  const items = [{ text: 'First' }, { text: '[next](#view:start)' }];
+  const author = { id: 'author', title: 'Trace', type: 'algorithm', tracer: { file: 'author.js' } };
+  const recorded = { id: 'recorded', title: 'Recorded', type: 'algorithm',
+    structures: [{ id: 'items', type: 'array' }], frames: structuredClone(items) };
+  const state = a.go(initialState({ ...doc, views: [...doc.views, author, recorded] }), author.id);
+  const { key, inputs } = cursorAt(state);
+  assert.strictEqual(a.traceReady(state, { key, inputs: {}, items }), state);
+  const ready = a.traceReady(state, { key, inputs, items });
+  const cursor = cursorAt(a.seek(ready, 1));
+  assert.equal(cursor.untrusted, true);
+  assert.equal(cursor.items[cursor.pos].text, '[next](#view:start)');
+  assert.deepEqual(items, recorded.frames);
+  assert.ok(!cursorAt(a.go(ready, recorded.id)).untrusted);
+});
+
 test('private algorithm drafts apply together, simulation presets replace omitted inputs with defaults', () => {
   const list = doc.flows.booking.inputs;
   const extra = [{ id: 'sort', type: 'algorithm', algo: tracer.id },

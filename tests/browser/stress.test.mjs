@@ -197,6 +197,29 @@ async function inert({ page, assert, settle }) {
     document.querySelector('[data-vx-diff] .vx-code-line')?.textContent.includes('__pwned')));
 }
 
+const traceText = '[outside](https://example.org/) [inside](#view:exchange) <b>HTML</b> **bold** `code` {{1 + 1}}';
+
+function hostileTracer() {
+  const doc = sequence(2);
+  doc.views.unshift({ id: 'hostile', title: 'Trace', type: 'algorithm', level: 1, tracer: { file: 'author.js' } });
+  return doc;
+}
+
+async function literalTrace({ page, assert }) {
+  const result = await page.evaluate(() => {
+    const caption = document.querySelector('.vx-step-card .vx-caption');
+    const stage = document.querySelector('.vx-algo-body');
+    const markup = 'a, button, [data-vx-action], [role=link], [role=button], b, strong, code, mark';
+    return {
+      text: caption.querySelector('p')?.innerText, stage: stage.innerText,
+      markup: [caption, stage].some(el => el.querySelector(markup))
+    };
+  });
+  assert.deepEqual(result, { text: traceText, stage: traceText, markup: false });
+  await page.click(action('steps'));
+  assert.equal(await page.evaluate(() => document.querySelector('.vx-step-label').textContent), traceText);
+}
+
 async function exerciseWorker({ page, assert, worker, settle }) {
   const result = await page.evaluate(() => {
     const card = document.querySelector('[data-vx-view="hostile"] [data-vx-error="view"]');
@@ -437,6 +460,12 @@ function accessible(lang, width, height) {
 export const tests = [
   stress('hostile text remains inert', hostileText, inert, { refusals: rejectedText }),
   stress('hostile document has exactly two executable scripts', hostileText, checkScripts),
+  stress('hostile tracer text stays literal', hostileTracer, literalTrace, { worker: {
+    code: `vx.tracer({
+      structures: [{ id: 'items', type: 'array' }],
+      run(input, t) { t.frame({ event: 'info', text: ${JSON.stringify(traceText)} }); }
+    });`
+  } }),
   ...Array.from(workers(), worker => stress(worker.type + ' ' + worker.name, () => worker.doc, exerciseWorker, { worker })),
   overLimit('more than ' + MAX_NODES + ' graph nodes', () => graph(MAX_NODES + 1), 'views[0].nodes'),
   stress(MAX_NODES + ' nodes, 500 edges and nested groups', () => graph(MAX_NODES), nestedGraph),

@@ -51,8 +51,9 @@ export function createStage(el, store, runtime) {
   const figures = new Set();
 
   function mount(target, viewDef, mode, key) {
+    const toolMenu = mode !== 'figure' && h('div', { class: 'vx-view-tools' });
     const host = {
-      doc, viewDef, mode, ctx, motion, sandbox, colors, layoutCache, measure: runtime.measure,
+      toolMenu, doc, viewDef, mode, ctx, motion, sandbox, colors, layoutCache, measure: runtime.measure,
       actions: { ...actions, select: (sel, origin = 'reader') => actions.select({ sel, origin }),
         pickScenario: (key, scenario) => actions.pickScenario({ key, scenario }),
         input: (key, id, raw) => actions.input({ key, id, raw }) },
@@ -75,7 +76,7 @@ export function createStage(el, store, runtime) {
     target.dataset.vxView = viewDef.id;
     target.classList.toggle('vx-scroll-stage', viewDef.type === 'notes');
     invoke('mount', target);
-    return { invoke, key, target, supports: method => typeof instance?.[method] === 'function',
+    return { invoke, key, target, toolMenu, supports: method => typeof instance?.[method] === 'function',
       cancel() { motion.cancel(host); }, dispose() { invoke('unmount'); motion.cancel(host); } };
   }
 
@@ -121,9 +122,12 @@ export function createStage(el, store, runtime) {
         else if (changed.size) handle.invoke('update', changed);
       }
     }
-    const spotlight = focusOwner(state) === 'tour' ? state.stops[state.tour.stop - 1].focus : [];
+    const owner = focusOwner(state);
+    const reach = owner === 'selection' ? state.reach : null;
+    const spotlight = owner === 'tour' ? state.stops[state.tour.stop - 1].focus :
+      reach ? [state.selection.id, ...reach.keys()] : [];
     for (const handle of mounted) {
-      handle.invoke('focus', spotlight);
+      handle.invoke('focus', spotlight, reach);
       if (state.selection && (name === 'select' || old?.viewId !== state.viewId)) {
         handle.invoke('reveal', state.selection.id);
       }

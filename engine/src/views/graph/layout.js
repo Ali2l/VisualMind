@@ -1,4 +1,4 @@
-import { edgeBox, intersects, routes } from './route.js';
+import { edgeBox, intersects, routes, titleBox } from './route.js';
 import { flowRanks } from './model.js';
 
 const pad = 16;
@@ -52,6 +52,46 @@ function bounds(items) {
   }
   if (!items.length) return { x: 0, y: 0, width: 0, height: 0 };
   return { x, y, width: right - x, height: bottom - y };
+}
+
+/** Frame the receiving cards first, then the other participants and nearby
+ * connections. Never sacrifice the readable scale to include a distant peer.
+ * @param {object} graph @param {Set} active @param {Set} neighbours
+ * @param {object} area @param {number} minimum
+ */
+export function storyFrame(graph, active, neighbours, area, minimum) {
+  function box(id) {
+    const item = graph.boxes.get(id);
+    if (item) return item.expanded ? titleBox(item) : item;
+    const path = graph.paths.get(id);
+    if (path) return edgeBox(path);
+  }
+  const targets = [...active].map(box).filter(Boolean);
+  let frame = targets[0] ?? graph.bounds;
+  function include(item) {
+    const larger = bounds([frame, item]);
+    if (fitBounds(larger, area).k >= minimum) frame = larger;
+  }
+  for (const item of targets.slice(1)) include(item);
+  const wanted = bounds(targets);
+  const crowded = targets.length && fitBounds(wanted, area).k < minimum;
+  if (!crowded) {
+    const distance = item => Math.hypot(
+      item.x + item.width / 2 - frame.x - frame.width / 2,
+      item.y + item.height / 2 - frame.y - frame.height / 2);
+    const nearby = [...neighbours].filter(id => !active.has(id)).map(box).filter(Boolean);
+    for (const item of nearby.sort((a, b) => distance(a) - distance(b))) include(item);
+  }
+  const k = crowded ? minimum : Math.max(minimum, fitBounds(frame, area, 1.15).k);
+  // If the endpoints span several screens, bias the shot towards the
+  // sender while keeping the receiving card entirely inside the stage.
+  function offset(axis, size) {
+    const goal = crowded ? wanted : frame;
+    const middle = area[axis] + area[size] / 2 - (goal[axis] + goal[size] / 2) * k;
+    const start = area[axis] - frame[axis] * k;
+    return Math.min(start, Math.max(start + area[size] - frame[size] * k, middle));
+  }
+  return { x: offset('x', 'width'), y: offset('y', 'height'), k };
 }
 
 function geometry(model, sizes) {

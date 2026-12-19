@@ -6,13 +6,14 @@ import { button } from './topbar.js';
 
 /** @param {object} state @param {object} ui */
 export function legend(state, { ctx, actions, legendOpen, stage }) {
-  const tools = h('div', { class: 'vx-tools' });
+  const tools = h('div', { class: 'vx-menu', hidden: !legendOpen });
+  for (const pane of stage.panes()) {
+    if (pane.toolMenu.childElementCount) tools.append(pane.toolMenu);
+  }
   const owner = focusOwner(state);
   const reach = owner === 'selection' && state.reach;
   for (const el of stage.el.querySelectorAll('[data-vx-hop]')) delete el.dataset.vxHop;
   if (reach) {
-    const ids = [state.selection.id, ...reach.keys()];
-    for (const pane of stage.panes()) pane.invoke('focus', ids);
     for (const node of stage.el.querySelectorAll('[data-vx-node]')) {
       const hops = reach.get(node.dataset.vxNode);
       if (hops) node.dataset.vxHop = String(hops);
@@ -46,19 +47,16 @@ export function legend(state, { ctx, actions, legendOpen, stage }) {
     if (word) entries.set(name, ctx.t(word));
   }
   if (entries.size) {
-    tools.append(button('legend', ctx.t('legend'), actions.legend, { 'aria-expanded': legendOpen }, icon('legend')));
-    if (legendOpen) {
-      const list = h('div', { class: 'vx-menu' });
-      for (const [key, label] of entries) {
-        const active = state.filter?.includes(key) ?? false;
-        list.append(button('filter', label, () => {
-          const filter = new Set(state.filter);
-          if (!filter.delete(key)) filter.add(key);
-          actions.setFilter([...filter]);
-        }, { 'aria-pressed': active }, icon(key), label));
-      }
-      tools.append(list);
+    const list = h('div', { class: 'vx-choices', role: 'group', 'aria-label': ctx.t('legend') });
+    for (const [key, label] of entries) {
+      const active = state.filter?.includes(key) ?? false;
+      list.append(button('filter', label, () => {
+        const filter = new Set(state.filter);
+        if (!filter.delete(key)) filter.add(key);
+        actions.setFilter([...filter]);
+      }, { 'aria-pressed': active }, icon(key), label));
     }
+    tools.append(list);
   }
   return tools;
 }

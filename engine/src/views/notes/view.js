@@ -8,7 +8,8 @@ function create(host) {
   let column;
   function render() {
     column.setAttribute('aria-label', host.t('notes.notes'));
-    column.replaceChildren(h('h2', null, renderLabel(viewDef.title, host.ctx)));
+    column.replaceChildren();
+    if (host.mode !== 'full') column.append(h('h2', null, renderLabel(viewDef.title, host.ctx)));
     if (viewDef.intro) column.append(host.renderRich(viewDef.intro));
     if (viewDef.blocks.length) column.append(renderBlocks(viewDef.blocks, host.ctx, path));
     else if (!viewDef.intro) column.append(h('p', null, host.t('empty.view')));

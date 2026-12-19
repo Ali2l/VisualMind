@@ -1,6 +1,6 @@
 import { h, svg, icon, on, clear } from '../../core/dom.js';
 import { createMeasure } from '../../core/measure.js';
-import { createPanZoom, zoomStep } from '../../core/panzoom.js';
+import { createPanZoom, zoomAbout } from '../../core/panzoom.js';
 import { renderLabel, sentence } from '../../core/rich.js';
 import { statusBadge } from '../../ui/status.js';
 import { defaultStatus, effectiveBasis } from '../../shared/evidence.js';
@@ -8,10 +8,10 @@ import { own } from '../../shared/shapes.js';
 import { dirOf } from '../../shared/text.js';
 import { schema } from './schema.js';
 import { strings } from './strings.js';
-import { visibleModel, keyedEdges, filtersOf, zoomBand } from './model.js';
-import { fitBounds, layout, project, stageArea } from './layout.js';
+import { visibleModel, keyedEdges, filtersOf } from './model.js';
+import { fitBounds, layout, project, stageArea, storyFrame } from './layout.js';
 import { center, edgeBox, pointAt, intersects, crossesBox, titleBox } from './route.js';
-import { marksAt, beatPlayer, packet, travelPath } from './packets.js';
+import { marksAt, beatPlayer, packet, packetBadge, travelPath } from './packets.js';
 
 function hue(kind) {
   switch (kind) {
@@ -42,16 +42,9 @@ function line(d, name) {
   return path;
 }
 
-// Use the same readability steps in both trees. Rounding down keeps
-// labels at or above the minimum between steps and bounds the fit loop.
-function labelScale(k) {
-  return Math.max(0.25, Math.min(1, Math.floor(k * 20) / 20));
-}
-
-function textScale(el, k) {
-  el.style.setProperty('--vg-min', 12 / k + 'px');
-  el.style.setProperty('--vg-ar-min', 13 / k + 'px');
-}
+// Measure once at the smallest normal zoom. A camera move then changes
+// only the transform, never the line breaks, routes or shape of a card.
+const minZoom = 0.8;
 
 // Arrowheads use local coordinates so instances need no shared SVG ids.
 function head(layer, points, end, style) {
@@ -119,14 +112,16 @@ function create(host) {
   const initial = visibleModel(view);
   const collapsed = new Set(initial.collapsed), expandedRows = new Set(), filters = new Set();
   const controls = new Map(), marks = new Map(), lines = new Map(), wrappers = new Map();
-  const travel = {}, movement = {}, fading = {};
+  const travel = {}, movement = {}, camera = {};
+  const inMenu = !!host.toolMenu;
+  const band = host.mode === 'full' ? 'full' : 'compact';
   const cleanups = [];
-  let stage, world, layer, overlay, decoration, toolbar, navigation, tooltip, pan, measure, outgoing;
-  let natural, sizes, model, graph, base, cursor, context, lastPos, lastResolution, band = 'full';
-  let order = [], focused, selection = host.selection, spotlight = [], hovered, timer;
-  let legendOpen = false, suppressStep = false, fitting = false, fitted = false, reported = false;
+  let stage, world, layer, overlay, decoration, toolbar, navigation, tooltip, pan, measure;
+  let sizes, model, graph, cursor, context, lastPos, lastResolution;
+  let order = [], focused, selection = host.selection, spotlight = [], reach = null, hovered, timer;
+  let legendOpen = false, suppressStep = false, fitted = false, reported = false;
   let transform = { x: 0, y: 0, k: 1 }, adjustment = { x: 0, y: 0, k: 1 };
-  let firstScale = 1, firstView = true, syncing = false, manual = false, fittedArea;
+  let overview = false, syncing = false, manual = false, fittedArea;
   const hasSize = () => stage.clientWidth > 0 && stage.clientHeight > 0;
   const viewport = () => ({ width: stage.clientWidth, height: stage.clientHeight });
   const paused = () => actions.pause?.();
@@ -171,12 +166,15 @@ function create(host) {
     const name = tx(n.name).s;
     const kind = n.icon ?? custom?.icon ?? n.kind;
     const kindIcon = icon(kind === 'store' ? 'database' : kind);
+    const hops = reach?.get(n.id);
     const copy = h('span', { class: 'vg-copy' }, label(n.name, 'vg-name'),
-      n.sub && label(n.sub, 'vg-sub'), badge(n, own(doc.entities, n.id)?.refs));
+      n.sub && label(n.sub, 'vg-sub'), badge(n, own(doc.entities, n.id)?.refs),
+      hops && h('bdi', { class: 'vg-hops', dir: 'ltr' }, hops));
     const el = button('graph-select', { class: 'vg-node', dir: context.dir, tabindex: -1, title: name,
-      'aria-label': name + ' · ' + kindName(n.kind), dataset: { vxNode: n.id, kind: n.kind,
+      'aria-label': name + ' · ' + kindName(n.kind), dataset: { vxNode: n.id, kind: n.kind, drill: !!n.drill,
         hue: custom?.hue ?? hue(n.kind), emphasis: n.emphasis ?? '', vxStatus: n.status ?? '' }
     }, h('span', { class: 'vg-icon' }, kindIcon), copy);
+    el.append(markRow());
     if (n.rows?.length) {
       const rows = h('span', { class: 'vg-rows', dir: 'ltr' });
       for (const row of n.rows.slice(0, expandedRows.has(n.id) ? undefined : 12)) {
@@ -197,7 +195,7 @@ function create(host) {
       'aria-label': local(g.collapsed ? 'expand' : 'collapse') + ' · ' + title + members, 'aria-expanded': !g.collapsed,
       dataset: { vxGroup: g.id }, title
     }, icon(g.collapsed ? 'plus' : 'minus'), label(g.label, 'vg-name'),
-    g.collapsed && sentence('item.members', { n: g.count }, context));
+    g.collapsed && sentence('item.members', { n: g.count }, context), g.collapsed && markRow());
   }
 
   function edgePlate(e) {
@@ -209,41 +207,56 @@ function create(host) {
       'aria-label': [edgeName(e), tx(e.label).s, count ? e.count : null].filter(Boolean).join(' · '),
       dataset: { vxEdge: e.key, vxStatus: e.status ?? '', blank: !visible, merged: count }
     }, count ? h('bdi', { dir: 'ltr' }, '×' + e.count) : h('span', { class: 'vg-edge-copy' },
-      glyph, e.label && label(e.label, 'vg-edge-label'), status));
+      glyph, e.label && label(e.label, 'vg-edge-label'), status), markRow());
   }
 
-  function tierAt(k) {
-    return host.mode !== 'full' && k >= 0.85 ? 'compact' : zoomBand(k);
+  function markRow() {
+    return h('span', { class: 'vg-marks', dir: context.dir });
   }
 
-  function readSizes(k = 1) {
-    const bin = h('div', { class: 'vg-world vg-sizing', 'aria-hidden': true, dataset: { band: tierAt(k) } });
-    textScale(bin, k);
+  function readSizes() {
+    const bin = h('div', { class: 'vg-world vg-sizing', 'aria-hidden': true, dataset: { band } });
     const nodes = new Map(), titles = new Map(), labels = new Map(), entries = [];
+    const samples = new Map();
+    marksAt(viewModel(), cursor, flow, frame => {
+      for (const [id, value] of frame) {
+        const signature = JSON.stringify([value.failure, value.count, value.work?.length, value.up, value.down,
+          value.badges, value.outcomes.map(s => [s.outcome, s.attempt]), value.packets?.map(s => s.label)]);
+        if (!samples.has(id)) samples.set(id, new Map());
+        samples.get(id).set(signature, value);
+      }
+    });
     function add(table, key, el) {
       const serial = entries.length;
       table.set(serial, el);
       entries.push(key);
       bin.append(el);
     }
+    function measureRows(table, id, control) {
+      if (control.dataset.blank !== 'true') add(table, id, control);
+      for (const value of samples.get(id)?.values() ?? []) {
+        const parts = passMarks(value);
+        if (!parts.length) continue;
+        const sample = control.cloneNode(true);
+        sample.querySelector('.vg-marks').append(...parts);
+        add(table, id, sample);
+      }
+    }
     for (const v of familyViews) {
-      const index = visibleModel(v).index;
-      for (const n of v.nodes) add(nodes, n.id, nodeCard(n));
-      for (const g of v.groups ?? []) {
-        add(nodes, g.id, groupTab({ ...g, collapsed: true, count: index.members.get(g.id) }));
-        add(titles, g.id, groupTab({ ...g, collapsed: false }));
+      const visible = visibleModel(v, { collapsed });
+      for (const n of v.nodes) measureRows(nodes, n.id, nodeCard(n));
+      for (const g of visible.groups) {
+        if (g.collapsed) measureRows(nodes, g.id, groupTab(g));
+        else add(titles, g.id, groupTab(g));
       }
-      for (const e of keyedEdges(v)) {
-        const plate = edgePlate(e);
-        if (plate.dataset.blank !== 'true') add(labels, e.key, plate);
-      }
+      for (const e of visible.edges) measureRows(labels, e.key, edgePlate(e));
     }
     stage.append(bin);
     const measured = measure.read(nodes, labels);
     const headers = measure.read(titles, new Map()).nodes;
     bin.remove();
-    function maxima(values, baseline) {
-      const result = new Map(baseline);
+    function maxima(values) {
+      const result = new Map();
       for (const [serial, size] of values) {
         const id = entries[serial], old = result.get(id);
         // offsetWidth rounds fractional advances, so reserve the pixel that
@@ -252,18 +265,19 @@ function create(host) {
       }
       return result;
     }
-    // Keep room for the full card when compact labels need a larger font.
-    const full = k < 1 ? natural : null;
-    sizes = { scale: k, nodes: maxima(measured.nodes, full?.nodes), titles: maxima(headers, full?.titles),
-      edgeLabels: maxima(measured.edgeLabels, full?.edgeLabels) };
-    if (k === 1) natural = sizes;
+    sizes = { nodes: maxima(measured.nodes), titles: maxima(headers), edgeLabels: maxima(measured.edgeLabels) };
   }
 
   function geometry(set) {
-    const cacheKey = JSON.stringify(['graph', combined.id, [...set].sort(), [...expandedRows].sort(),
+    const narrow = stage.clientWidth <= 800;
+    const cacheKey = JSON.stringify(['graph', combined.id, narrow, [...set].sort(), [...expandedRows].sort(),
       ...[...sizes.nodes, ...sizes.titles, ...sizes.edgeLabels].map(([id, v]) => [id, v.width, v.height])]);
     if (!cache.has(cacheKey)) {
-      const result = layout(visibleModel(combined, { collapsed: set }), sizes);
+      const source = visibleModel(combined, { collapsed: set });
+      if (narrow && [undefined, 'layered', 'lanes'].includes(source.layout.mode)) {
+        source.layout = { ...source.layout, dir: 'TB' };
+      }
+      const result = layout(source, sizes);
       cache.set(cacheKey, result);
     }
     const result = cache.get(cacheKey);
@@ -276,7 +290,6 @@ function create(host) {
     const wrap = h('div', { class: 'vg-object', dataset: { element: id, expanded: box.expanded, depth: item.depth ?? 0 } });
     position(wrap, box);
     const control = group ? groupTab(item) : nodeCard(item);
-    const badges = h('span', { class: 'vg-marks', dir: context.dir });
     let row = wrap;
     if (box.expanded) {
       row = h('div', { class: 'vg-header', dir: context.dir });
@@ -285,7 +298,6 @@ function create(host) {
       wrap.append(row);
     }
     row.append(control);
-    wrap.append(badges);
     if (group) {
       row.append(button('graph-group-info', { class: 'vg-extra', tabindex: -1,
         'aria-label': t('item.details'), title: t('item.details') }, icon('info')));
@@ -300,7 +312,7 @@ function create(host) {
     }
     wrappers.set(id, wrap);
     controls.set(id, control);
-    marks.set(id, badges);
+    if (!box.expanded) marks.set(id, control.querySelector('.vg-marks'));
     world.append(wrap);
   }
 
@@ -312,12 +324,11 @@ function create(host) {
     lines.set(edge.key, group);
     const control = edgePlate(edge);
     const wrap = h('div', { class: 'vg-edge', dataset: { element: edge.key } });
-    const badges = h('span', { class: 'vg-marks', dir: context.dir });
     position(wrap, edgeBox(path));
-    wrap.append(control, badges);
+    wrap.append(control);
     controls.set(edge.key, control);
     wrappers.set(edge.key, wrap);
-    marks.set(edge.key, badges);
+    marks.set(edge.key, control.querySelector('.vg-marks'));
     world.append(wrap);
     if (edge.kind === 'relation') {
       edge.card?.forEach((value, i) => {
@@ -342,17 +353,9 @@ function create(host) {
     if (move) controls.get(focused)?.focus({ preventScroll: true });
   }
 
-  function endFade() {
-    motion.cancel(fading);
-    outgoing?.remove();
-    outgoing = null;
-    world.style.opacity = '1';
-  }
-
   function render(restore = false) {
     motion.cancel(travel);
     motion.cancel(movement);
-    endFade();
     hideTip();
     controls.clear();
     lines.clear();
@@ -361,7 +364,6 @@ function create(host) {
     clear(world);
     tooltip.dir = context.dir;
     model = viewModel();
-    graph = band === 'blocks' ? project(model, base.boxes, sizes) : base;
     world.dataset.band = band;
     for (const g of model.groups) addObject(g, true);
     layer = svg('svg', { class: 'vg-lines', 'aria-hidden': true });
@@ -374,7 +376,7 @@ function create(host) {
     world.append(decoration);
     order = [...controls.keys()].sort((a, b) => rank(a).rank - rank(b).rank || rank(a).x - rank(b).x);
     rove(idFor(focused), restore);
-    draw(false);
+    return draw(false);
   }
 
   function neighbourhood(id) {
@@ -435,11 +437,11 @@ function create(host) {
     }
     for (const text of value.badges) parts.push(label(text, 'vg-badge'));
     if (value.down) parts.push(h('span', { class: 'vg-down' }, t('input.down')));
+    for (const step of value.packets ?? []) parts.push(packetBadge(step, context));
     return parts;
   }
 
   function draw(animate) {
-    if (outgoing) endFade();
     motion.cancel(travel);
     clear(overlay);
     clear(decoration);
@@ -452,7 +454,7 @@ function create(host) {
       el.dataset.sender = String(!!value?.sender);
       el.dataset.down = String(!!value?.down);
       wrappers.get(id).dataset.affected = String(!!value?.affected);
-      marks.get(id).replaceChildren(...(value ? passMarks(value) : []));
+      marks.get(id)?.replaceChildren(...(value ? passMarks(value) : []));
       const line = lines.get(id);
       if (line) {
         line.dataset.vxActive = active;
@@ -470,13 +472,18 @@ function create(host) {
         position(question, pointAt(path, 0.5));
         decoration.append(question);
       }
-      packet(decoration, link, path, stroke, context, cursor, animate, travel);
+      if (animate) {
+        const dock = [...marks.get(link.to).querySelectorAll('[data-vx-docked]')]
+          .find(el => el.dataset.vxDocked === link.step.id);
+        packet(decoration, link, stroke, context, cursor, dock, travel);
+      }
     }
     const outside = stage.querySelector('[data-vx-outside]');
     outside.hidden = !state.outside.length;
     outside.textContent = state.outside.length ? t('caption.outside') : '';
     outside.dataset.vxOutside = state.outside.join(' ');
     emphasis(state);
+    return state;
   }
 
   function showTools(owner) {
@@ -490,24 +497,25 @@ function create(host) {
       navigation.lang = context.lang;
       clear(navigation);
       for (const name of ['zoomout', 'zoomin', 'fit']) {
-        const text = t('tool.' + name);
-        navigation.append(button('graph-' + name, { 'aria-label': text, title: text }, icon(name)));
+        const text = name === 'fit' ? local('fitAll') : t('tool.' + name);
+        navigation.append(button('graph-' + name, { class: inMenu ? 'vx-button' : '',
+          'aria-label': text, title: text }, icon(name), inMenu && name === 'fit' && text));
       }
     }
     if (owner && (!actions.clearFocus || owner === 'filter')) {
       const word = t('focus.' + owner, { n: (cursor?.pos ?? 0) + 1 });
-      toolbar.append(button('graph-clear', { 'aria-label': t('focus.clear'), title: t('focus.clear'),
+      toolbar.append(button('graph-clear', { class: inMenu ? 'vx-button' : '', 'aria-label': t('focus.clear'), title: t('focus.clear'),
         dataset: { owner } }, sentence('focus.chip', { owner: word }, context), icon('close')));
     }
-    toolbar.append(button('graph-legend', { 'aria-expanded': legendOpen, 'aria-label': t('legend'),
+    if (!inMenu) toolbar.append(button('graph-legend', { 'aria-expanded': legendOpen, 'aria-label': t('legend'),
       title: t('legend') }, icon('legend')));
-    if (legendOpen) {
-      const menu = h('div', { class: 'vg-legend' });
+    if (inMenu || legendOpen) {
+      const menu = h('div', { class: inMenu ? 'vx-choices' : 'vg-legend' });
       const entries = new Set(view.nodes.flatMap(n => filtersOf(n, doc.entities)));
       for (const value of entries) {
         const k = value.slice(value.indexOf(':') + 1);
         const kind = value.startsWith('kind:'), status = value.startsWith('status:');
-        menu.append(button('graph-filter', { dataset: { filter: value }, 'aria-pressed': filters.has(value) },
+        menu.append(button('graph-filter', { class: inMenu ? 'vx-button' : '', dataset: { filter: value }, 'aria-pressed': filters.has(value) },
           (kind || status) && icon(k), renderLabel(kind ? kindName(k) : status ? t('status.' + k) : k, context)));
       }
       toolbar.append(menu);
@@ -525,35 +533,16 @@ function create(host) {
     world.style.transform = `translate(${x}px, ${y}px) scale(${k})`;
     stage.style.backgroundPosition = `${x}px ${y}px`;
     stage.style.backgroundSize = `${24 * k}px ${24 * k}px`;
-    textScale(stage, labelScale(k));
-    const tier = tierAt(k);
-    if (tier !== band) {
-      const restore = world.contains(stage.ownerDocument.activeElement);
-      const prior = world;
-      if (!fitting) {
-        prior.inert = true;
-        world = h('div', { class: 'vg-world' });
-        world.style.transform = prior.style.transform;
-        prior.after(world);
-      }
-      band = tier;
-      render(restore);
-      if (prior !== world) {
-        outgoing = prior;
-        world.style.opacity = '0';
-        motion.tween({ scope: fading, ms: 120, update(t) {
-          prior.style.opacity = String(1 - t);
-          world.style.opacity = String(t);
-        }, done: endFade });
-      }
-    }
-    if (outgoing) outgoing.style.transform = world.style.transform;
+    const out = navigation.querySelector('[data-vx-action="graph-zoomout"]');
+    const into = navigation.querySelector('[data-vx-action="graph-zoomin"]');
+    if (out) out.disabled = k <= minZoom;
+    if (into) into.disabled = k >= 2.5;
   }
 
   // The shared controller caps fit at 1. Rebase its pointer coordinates
   // at a supported scale and carry any extra magnification in the view.
   function placeViewport(next) {
-    if (next.k !== transform.k || fitting) {
+    if (next.k !== pan.transform.k) {
       const { width, height } = viewport();
       const k = Math.max(0.25, Math.min(1, next.k));
       syncing = true;
@@ -567,11 +556,12 @@ function create(host) {
 
   function change(raw) {
     if (syncing) return;
+    motion.cancel(camera);
     manual = true;
     paused();
     fitted = false;
     const requested = raw.k * adjustment.k;
-    const k = Math.min(2.5, Math.max(Math.min(0.25, transform.k), requested));
+    const k = Math.min(2.5, Math.max(Math.min(minZoom, transform.k), requested));
     const next = { x: raw.x + raw.k * adjustment.x, y: raw.y + raw.k * adjustment.y, k };
     if (requested !== k) {
       // Clamp the pointer-centred translation by the same fraction as zoom.
@@ -585,6 +575,10 @@ function create(host) {
 
   function availableArea(bounds) {
     const rect = stage.getBoundingClientRect();
+    if (inMenu) {
+      const pad = rect.width < 500 || rect.height < 400 ? 12 : 24;
+      return { x: pad, y: pad, width: Math.max(1, rect.width - 2 * pad), height: Math.max(1, rect.height - 2 * pad) };
+    }
     const insets = { left: 0, right: 0, top: 0, bottom: 0 };
     for (const el of [toolbar, navigation]) {
       const control = el.getBoundingClientRect();
@@ -598,74 +592,87 @@ function create(host) {
     return stageArea(bounds, rect, insets);
   }
 
-  function fitGraph() {
-    // A hidden mount has neither usable text measurements nor a viewport.
-    // Wait for a measured stage before deciding which groups start collapsed.
+  function frameStep(state, area) {
+    const active = new Set(), neighbours = new Set();
+    for (const [id, value] of state.marks) {
+      if (value.active && graph.boxes.has(id)) active.add(id);
+    }
+    for (const [id, value] of state.marks) if (value.sender) active.add(id);
+    const r = cursor?.resolution;
+    for (const i of r?.beats[cursor.pos] ?? []) {
+      for (const id of r.steps[i].focus ?? []) if (idFor(id)) active.add(idFor(id));
+    }
+    for (const link of state.current) if (link.edge) active.add(link.edge);
+    if (!active.size) active.add(idFor(view.nodes[0]?.id));
+    if (!world.contains(stage.ownerDocument.activeElement)) rove(active.values().next().value);
+    for (const id of active) {
+      for (const peer of neighbourhood(id)) neighbours.add(peer);
+      for (const group of model.index.ancestors.get(id) ?? []) neighbours.add(group);
+    }
+    return storyFrame(graph, active, neighbours, area, minZoom);
+  }
+
+  function fitGraph(state, animate = false) {
+    motion.cancel(camera);
+    fitted = false;
     if (!hasSize()) {
-      fitted = false;
       fittedArea = undefined;
       return;
     }
-    fitting = true;
-    manual = false;
-    const old = base;
-    let area, needsPan;
-    sizes = natural;
-    let next;
-    for (;;) {
-      base = geometry(collapsed);
-      area = availableArea(base.bounds);
-      next = fitBounds(base.bounds, area);
-      needsPan = firstView && next.k < 0.5;
-      if (needsPan) {
-        const prior = collapsed.size;
-        for (const g of view.groups ?? []) if (!g.parent) collapsed.add(g.id);
-        if (collapsed.size !== prior) {
-          sizes = natural;
-          continue;
-        }
-        // §3.1.5 keeps an oversized first view readable. Centre the first
-        // node (or its collapsed group) and let the reader pan from there.
-        const id = view.nodes[0]?.id;
-        const group = initial.index.ancestors.get(id)?.find(key => collapsed.has(key));
-        const p = center(base.boxes.get(group ?? id) ?? base.bounds);
-        next = { k: 0.5, x: area.x + (area.width - p.x) / 2, y: area.y + (area.height - p.y) / 2 };
-      } else if (next.k < 0.5 && view.groups?.length) {
-        const blocks = visibleModel(view, { collapsed, band: 'blocks' });
-        const projected = project(blocks, base.boxes, sizes);
-        area = availableArea(projected.bounds);
-        next = fitBounds(projected.bounds, area, next.k);
-      }
-      // Larger minimum fonts can wrap, changing the layout and its fit.
-      const scale = labelScale(next.k);
-      if (scale >= sizes.scale) break;
-      readSizes(scale);
-    }
-    if ((old !== base || !fitted && fittedArea) && tierAt(next.k) === band) {
-      render(world.contains(stage.ownerDocument.activeElement));
-    }
-    placeViewport(next);
-    if (firstView || fitted) firstScale = transform.k;
+    hideTip();
+    const area = availableArea(graph.bounds);
     fittedArea = area;
-    fitted = !needsPan;
-    fitting = false;
+    const whole = fitBounds(graph.bounds, area);
+    const fits = overview || whole.k >= minZoom;
+    const next = fits ? whole : frameStep(state, area);
+    const start = transform;
+    if (!animate || start.k < minZoom || (start.x === next.x && start.y === next.y && start.k === next.k)) {
+      placeViewport(next);
+      fitted = fits;
+      return;
+    }
+    motion.tween({ scope: camera, ms: 340 / (host.speed || 1), ease: t => t * t * (3 - 2 * t),
+      update(t) {
+        if (t === 1) return placeViewport(next);
+        placeViewport({ x: start.x + (next.x - start.x) * t, y: start.y + (next.y - start.y) * t,
+          k: start.k + (next.k - start.k) * t });
+      },
+      done() { fitted = fits; }
+    });
   }
 
   function fit() {
     paused();
-    firstView = false;
+    overview = true;
     manual = false;
-    if (!fittedArea) resizeLabels();
-    else fitGraph();
+    fitGraph();
+  }
+
+  function zoom(direction) {
+    motion.cancel(camera);
+    manual = true;
+    paused();
+    fitted = false;
+    const factor = direction < 0 ? Math.max(1 / 1.2, minZoom / transform.k) : 1.2;
+    if (direction < 0 && factor >= 1) return;
+    const { width, height } = viewport();
+    placeViewport(zoomAbout(transform, { x: width / 2, y: height / 2 }, factor));
   }
 
   function relayout(id, restore) {
+    motion.cancel(camera);
     const old = graph, anchor = old.boxes.get(id);
-    base = geometry(collapsed);
-    const target = base.boxes.get(id);
-    render(restore);
+    readSizes();
+    graph = geometry(collapsed);
+    const target = graph.boxes.get(id);
+    const state = render(restore);
     fitted = false;
-    if (!anchor || !target) return;
+    if (overview || !anchor || !target) {
+      overview = manual = false;
+      fitGraph(state);
+      bringIntoView(id);
+      return;
+    }
     const dx = anchor.x - target.x, dy = anchor.y - target.y;
     placeViewport({ x: transform.x + dx * transform.k, y: transform.y + dy * transform.k, k: transform.k });
     const tween = t => {
@@ -683,20 +690,7 @@ function create(host) {
 
   function toggle(id) {
     paused();
-    firstView = false;
     focused = id;
-    if (band === 'blocks') {
-      fitted = false;
-      collapsed.delete(id);
-      base = geometry(collapsed);
-      const rect = base.boxes.get(id);
-      const area = availableArea(rect);
-      const k = Math.max(0.5, fitBounds(rect, area).k);
-      const p = center(rect);
-      placeViewport({ k, x: area.x + area.width / 2 - k * p.x, y: area.y + area.height / 2 - k * p.y });
-      rove(id, true);
-      return;
-    }
     if (collapsed.has(id)) collapsed.delete(id);
     else collapsed.add(id);
     relayout(id, true);
@@ -705,6 +699,7 @@ function create(host) {
   function bringIntoView(id) {
     const el = controls.get(id);
     if (!el) return null;
+    motion.cancel(camera);
     const rect = el.getBoundingClientRect(), area = stage.getBoundingClientRect();
     const dx = Math.max(0, area.left + 16 - rect.left) - Math.max(0, rect.right - area.right + 16);
     const dy = Math.max(0, area.top + 16 - rect.top) - Math.max(0, rect.bottom - area.bottom + 16);
@@ -722,9 +717,10 @@ function create(host) {
     for (const end of edge ? [edge.from, edge.to] : [source]) {
       for (const group of initial.index.ancestors.get(end) ?? []) if (collapsed.delete(group)) changed = true;
     }
-    if (changed) base = geometry(collapsed);
-    if (band === 'blocks') placeViewport({ ...transform, k: 0.85 });
-    else if (changed) render();
+    if (changed || overview) {
+      overview = manual = false;
+      resizeLabels();
+    }
     return bringIntoView(idFor(source));
   }
 
@@ -820,7 +816,6 @@ function create(host) {
   function showRows(id) {
     paused();
     expandedRows.add(id);
-    readSizes();
     relayout(id, true);
   }
 
@@ -832,10 +827,7 @@ function create(host) {
       case 'graph-fit': fit(); return;
       case 'graph-zoomin':
       case 'graph-zoomout':
-        manual = true;
-        paused();
-        fitted = false;
-        placeViewport(zoomStep(transform, viewport(), action.dataset.vxAction === 'graph-zoomin' ? 1 : -1));
+        zoom(action.dataset.vxAction === 'graph-zoomin' ? 1 : -1);
         return;
       case 'graph-toggle': if (event.detail < 2) toggle(id); return;
       case 'graph-drill': actions.go(model.index.nodes.get(id).drill); return;
@@ -907,8 +899,7 @@ function create(host) {
       }
       plates.push([id, path.label]);
     }
-    // A new focus chip can change the preferred inset before ResizeObserver
-    // has applied it. Compare the transform with the area that produced it.
+    // Compare with the area that produced the transform, even before a pending resize.
     const stageRect = stage.getBoundingClientRect(), area = fittedArea;
     const outside = (x, y, width, height) => x < area.x - 1 || y < area.y - 1 ||
       x + width > Math.min(stageRect.width, area.x + area.width) + 1 ||
@@ -930,7 +921,7 @@ function create(host) {
         if (!label.getClientRects().length || style.visibility === 'hidden') continue;
         if (style.direction !== label.dir) add('direction', [id], 'Label direction changed');
         const font = parseFloat(style.fontSize), arabic = dirOf(label.textContent) === 'rtl';
-        if (font < (arabic ? 13 : 11) || font * firstScale < (arabic ? 11 : 10) - 0.01) {
+        if (font < (arabic ? 13 : 11) || !overview && font * transform.k < (arabic ? 13 : 12) - 0.01) {
           add('tiny', [id], 'Label below minimum readable size');
         }
         if (label.clientWidth && (label.scrollWidth > label.clientWidth + 1 ||
@@ -943,10 +934,10 @@ function create(host) {
 
   function resizeLabels() {
     readSizes();
-    if (manual && transform.k < 1) readSizes(labelScale(transform.k));
-    base = geometry(collapsed);
-    render(world.contains(stage.ownerDocument.activeElement));
-    if (!manual) fitGraph();
+    graph = geometry(collapsed);
+    const state = render(world.contains(stage.ownerDocument.activeElement));
+    if (manual) applyTransform(transform);
+    else fitGraph(state);
   }
 
   function mount(el) {
@@ -954,16 +945,27 @@ function create(host) {
     refresh();
     model = viewModel();
     world = h('div', { class: 'vg-world' });
-    toolbar = h('div', { class: 'vg-tools' });
-    navigation = h('div', { class: 'vg-navigation' });
+    toolbar = h('div', { class: inMenu ? 'vx-choices' : 'vg-tools' });
+    navigation = h('div', { class: inMenu ? 'vx-choices' : 'vg-navigation' });
+    if (inMenu) {
+      host.toolMenu.append(navigation, toolbar);
+      cleanups.push(on(host.toolMenu, 'click', event => {
+        if (event.target.closest('button')) click(event);
+      }));
+    }
     tooltip = h('div', { class: 'vg-tooltip', role: 'tooltip', hidden: true });
     const outside = h('span', { class: 'vg-outside', dataset: { vxOutside: '' }, hidden: true });
     stage = h('div', { class: 'vg-stage', dir: 'ltr', role: 'group', 'aria-label': tx(view.title).s,
-      dataset: { vxView: view.id } }, world, toolbar, navigation, tooltip, outside);
+      dataset: { vxView: view.id } }, world, !inMenu && toolbar, !inMenu && navigation, tooltip, outside);
+    stage.style.setProperty('--vg-min', 12 / minZoom + 'px');
+    stage.style.setProperty('--vg-ar-min', 13 / minZoom + 'px');
     el.append(stage);
     let dragged = false;
     cleanups.push(
-      on(stage, 'pointerdown', () => { dragged = false; }),
+      on(stage, 'pointerdown', () => {
+        motion.cancel(camera);
+        dragged = false;
+      }),
       on(stage, 'pointermove', e => { if (stage.hasPointerCapture(e.pointerId)) dragged = true; }),
       on(stage, 'click', e => { if (!dragged || !e.detail) click(e); }),
       on(stage, 'keydown', keydown),
@@ -1001,9 +1003,13 @@ function create(host) {
       }
       const area = availableArea(graph.bounds);
       if (area.width !== fittedArea.width || area.height !== fittedArea.height ||
-          area.x !== fittedArea.x || area.y !== fittedArea.y) fitGraph();
+          area.x !== fittedArea.x || area.y !== fittedArea.y) resizeLabels();
     });
-    for (const target of [stage, toolbar, navigation]) observer.observe(target);
+    observer.observe(stage);
+    if (!inMenu) {
+      observer.observe(toolbar);
+      observer.observe(navigation);
+    }
     cleanups.push(() => observer.disconnect());
     lastPos = cursor?.pos;
     lastResolution = cursor?.resolution;
@@ -1014,22 +1020,26 @@ function create(host) {
     const prior = context.status;
     refresh();
     if (changed.has('selection') && 'selection' in host) selection = host.selection;
-    if (changed.has('cursor') || changed.has('pos')) suppressStep = false;
+    const moved = cursor?.pos !== lastPos || cursor?.resolution !== lastResolution;
+    if (moved) {
+      suppressStep = false;
+      manual = overview = false;
+    }
     const advance = changed.has('pos') && cursor?.resolution === lastResolution && cursor?.pos === lastPos + 1;
-    if (prior !== context.status || changed.has('lang') || changed.has('size')) {
+    if (prior !== context.status || cursor?.resolution !== lastResolution || changed.has('lang') || changed.has('size')) {
       stage.setAttribute('aria-label', tx(view.title).s);
       resizeLabels();
-    } else if (changed.has('theme')) {
-      stage.setAttribute('aria-label', tx(view.title).s);
-      render(world.contains(stage.ownerDocument.activeElement));
-    } else draw(advance);
+    } else {
+      const state = changed.has('theme') ? render(world.contains(stage.ownerDocument.activeElement)) : draw(advance);
+      if (moved) fitGraph(state, true);
+    }
     lastPos = cursor?.pos;
     lastResolution = cursor?.resolution;
   }
 
   function unmount() {
     for (const off of cleanups) off();
-    for (const scope of [travel, movement, fading]) motion.cancel(scope);
+    for (const scope of [travel, movement, camera]) motion.cancel(scope);
     clearTimeout(timer);
     measure.destroy();
     pan.destroy();
@@ -1038,14 +1048,18 @@ function create(host) {
 
   return {
     mount, update, reveal, selfCheck, describe, unmount,
-    focus(ids = []) {
-      if (ids.length === spotlight.length && ids.every((id, i) => id === spotlight[i])) return;
+    focus(ids = [], hops = null) {
+      if (hops === reach && ids.length === spotlight.length && ids.every((id, i) => id === spotlight[i])) return;
       spotlight = ids;
-      draw(false);
+      if (hops !== reach) {
+        reach = hops;
+        resizeLabels();
+        if (selection) bringIntoView(idFor(selection.id));
+      } else draw(false);
     },
     focusOrder: () => [...order],
     player: () => beatPlayer(cursor, host),
-    fit
+    zoomIn: () => zoom(1), zoomOut: () => zoom(-1), fit
   };
 }
 

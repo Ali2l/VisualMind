@@ -85,7 +85,8 @@ export function itemTitle(desc, { ctx }) {
   const word = desc.kind && ctx.t('graph.' + desc.kind);
   const kind = custom?.label ?? desc.kindLabel ?? (word === 'graph.' + desc.kind ? desc.kind : word);
   const glyph = ctx.doc.entities?.[desc.id]?.icon ?? custom?.icon ?? desc.kind ?? 'entity';
-  return h('span', { class: 'vx-item-title' }, icon(glyph), renderLabel(desc.title, ctx),
+  const title = desc.untrusted ? dataText(ctx.tx(desc.title).s, ctx) : renderLabel(desc.title, ctx);
+  return h('span', { class: 'vx-item-title' }, icon(glyph), title,
     kind && h('span', { class: 'vx-chip' }, renderLabel(kind, ctx)));
 }
 
@@ -174,13 +175,15 @@ export function tabItem(el, state, ui, desc) {
   if (!desc) return el.append(h('p', null, ctx.t('item.empty')));
   const { doc, selection, reach } = state;
   const { id, type } = selection;
+  const untrusted = type === 'cell' && cursor?.untrusted;
+  const note = desc.note && (untrusted ? dataText(ctx.tx(desc.note).s, ctx) : renderRich(desc.note, ctx));
   const entity = type === 'entity' && doc.entities?.[id];
   const usage = state.usage.get(id);
   const jump = view => { closeDetails(); actions.go(view); };
   const views = () => doc.views.filter(v => !v.hidden && usage.views.includes(v.id)).map(v =>
     button('appearance-view', ctx.tx(v.title).s, () => jump(v.id), {}, renderLabel(v.title, ctx)));
-  el.append(h('header', null, h('h2', null, itemTitle({ ...desc, id }, ui)),
-    statusBadge(desc.status, ctx, desc.refs), type !== 'edge' && desc.note && renderRich(desc.note, ctx),
+  el.append(h('header', null, h('h2', null, itemTitle({ ...desc, id, untrusted }, ui)),
+    statusBadge(desc.status, ctx, desc.refs), type !== 'edge' && note,
     entity?.drill && button('drill', ctx.t('item.open'), () => jump(entity.drill))));
   if (usage && entity && !usage.views.includes(state.viewId)) {
     const targets = views();
@@ -189,7 +192,7 @@ export function tabItem(el, state, ui, desc) {
   for (const section of desc.sections ?? []) {
     if (section.open === undefined) el.append(renderSection(section, state, ui));
   }
-  if (type === 'edge' && desc.note) el.append(renderRich(desc.note, ctx));
+  if (type === 'edge' && note) el.append(note);
   if (entity) {
     if (reach) el.append(h('div', { class: 'vx-choices' }, ctx.t('item.reach'),
       ...[...reach].map(([target, n]) => h('span', { class: 'vx-chip' },
@@ -208,7 +211,7 @@ export function tabItem(el, state, ui, desc) {
   for (const section of desc.sections ?? []) {
     if (section.open !== undefined) el.append(renderSection(section, state, ui));
   }
-  for (const item of desc.data ?? []) el.append(renderJson(item, ctx));
+  for (const item of desc.data ?? []) el.append(renderJson(item, ctx, { untrusted }));
   for (const { label, action } of desc.actions ?? []) el.append(button('item-action', ctx.tx(label).s, action));
   const code = excerpts(desc.refs, ctx);
   if (code.length) el.append(h('h3', null, ctx.t('item.code')), ...code);

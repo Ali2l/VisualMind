@@ -56,20 +56,27 @@ function motion() {
   return [single, parallel, packets()];
 }
 
-function minimumSize() {
-  globalThis.fixture.fit();
+function minimumSize(pos) {
+  if (pos !== undefined) VX.seek(pos);
   const small = [];
+  const world = document.querySelector('.vg-stage > .vg-world:not(.vg-sizing)');
+  if (!world) throw new Error('Missing graph at position ' + pos + ' ' + JSON.stringify(globalThis.VX?.errors ?? []));
+  const scale = new DOMMatrix(getComputedStyle(world).transform).a;
   let checked = 0;
-  for (const el of document.querySelectorAll(':is([data-vx-node],[data-vx-group],[data-vx-edge]) bdi[lang]')) {
+  for (const el of world.querySelectorAll(':is([data-vx-node],[data-vx-group],[data-vx-edge]) bdi[lang]')) {
     const style = getComputedStyle(el);
     if (style.visibility === 'hidden' || !el.getClientRects().length) continue;
-    const control = el.closest('button');
-    const scale = control.getBoundingClientRect().width / control.offsetWidth;
     const min = /\p{Script=Arabic}/u.test(el.textContent) ? 13 : 12;
     if (parseFloat(style.fontSize) * scale < min - 0.05) small.push(el.textContent);
     checked++;
   }
-  return { small, checked };
+  const stage = world.closest('.vg-stage').getBoundingClientRect();
+  const active = [...world.querySelectorAll(':is([data-vx-node],[data-vx-group])[data-vx-active="true"]')];
+  const framed = !active.length || active.some(el => {
+    const box = el.getBoundingClientRect();
+    return box.left >= stage.left && box.right <= stage.right && box.top >= stage.top && box.bottom <= stage.bottom;
+  });
+  return { small, checked, framed };
 }
 
 function scenario(lang, theme, width, height) {
@@ -114,6 +121,48 @@ function scenario(lang, theme, width, height) {
 export const tests = ['ar', 'en'].flatMap(lang => ['light', 'dark'].flatMap(theme => [
   scenario(lang, theme, 1440, 900), scenario(lang, theme, 390, 844)
 ]));
+
+tests.push({
+  name: 'graph default state of every step keeps labels at or above the minimum size at 760 px and 360 px stage widths',
+  async run({ repoRoot, newPage, assert }) {
+    const dir = mkdtempSync(join(tmpdir(), 'vx-graph-steps-'));
+    try {
+      for (const [demo, view] of [['1-architecture', 'parts'], ['3-request-lifecycle', 'detail']]) {
+        const { html } = await render(join(repoRoot, 'examples/demos', demo + '.vx.json'),
+          { root: repoRoot, out: join(dir, view + '.html') });
+        for (const width of [760, 360]) {
+          const phone = width === 360;
+          const page = await newPage({ width: phone ? 394 : 1600, height: phone ? 844 : 900,
+            mobile: phone, reducedMotion: true });
+          await page.goto(html, { waitFor: 'Boolean(globalThis.VX)' });
+          for (const lang of ['ar', 'en']) {
+            const result = await page.evaluate(async (view, lang, width) => {
+              await VX.ready;
+              VX.configure({ motion: 'instant' });
+              VX.go(view);
+              VX.lang(lang);
+              const stage = document.querySelector('.vg-stage');
+              stage.style.inlineSize = width + 'px';
+              await VX.settled();
+              return { width: stage.clientWidth, count: VX.state().count };
+            }, view, lang, width);
+            assert.equal(result.width, width);
+            assert.ok(result.count > 0);
+            for (let pos = -1; pos < result.count; pos++) {
+              const { small, checked, framed } = await page.evaluate(minimumSize, pos);
+              const where = [view, lang, width, pos].join(' ');
+              assert.ok(checked > 0 && framed, where);
+              assert.deepEqual(small, [], where);
+            }
+          }
+          assert.deepEqual(page.errors, []);
+        }
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
 
 tests.push({
   name: 'graph verified edge labels and checked badges fit in both skill demo views',
@@ -167,7 +216,7 @@ tests.push({
       return { scale, deltaY, reached: card('db').bottom <= stage.getBoundingClientRect().bottom,
         findings: [...before, ...globalThis.fixture.check()].filter(f => f.type === 'offstage') };
     });
-    assert.equal(result.scale, 0.5);
+    assert.ok(result.scale >= 0.8);
     assert.ok(result.deltaY > 32 && result.reached);
     assert.deepEqual(result.findings, []);
     assert.deepEqual(page.errors, []);
@@ -192,13 +241,21 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
         if (desktop) main.style.inlineSize = '1050px';
         main.style.blockSize = desktop ? '500px' : 'calc(100dvh - 210px)';
         await frames();
-        const automatic = transform();
+        const scale = () => new DOMMatrix(getComputedStyle(document.querySelector('.vg-world')).transform).a;
+        const automatic = scale();
+        const small = [];
+        for (const label of document.querySelectorAll('.vg-node :is(.vg-name, .vg-sub) bdi[lang]')) {
+          const style = getComputedStyle(label);
+          if (!label.getClientRects().length || style.visibility === 'hidden') continue;
+          if (parseFloat(style.fontSize) * automatic < 11.95) small.push(label.textContent);
+        }
         globalThis.fixture.fit();
-        const refitted = transform() === automatic;
+        const fitted = transform();
+        const refitted = scale() <= automatic;
         const rect = selector => document.querySelector(selector).getBoundingClientRect();
         const stage = rect('.vg-stage');
         const controls = [rect('.vg-tools'), rect('.vg-navigation')];
-        const outside = [], clipped = [], small = [], names = {};
+        const outside = [], clipped = [], names = {};
         const separated = (box, other) => box.right <= other.left - 31 || box.left >= other.right + 31 ||
           box.bottom <= other.top - 31 || box.top >= other.bottom + 31;
         for (const wrap of document.querySelectorAll('.vg-object')) {
@@ -212,7 +269,6 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
           for (const label of node.querySelectorAll(':is(.vg-name, .vg-sub) bdi[lang]')) {
             const style = getComputedStyle(label);
             if (!label.getClientRects().length || style.visibility === 'hidden') continue;
-            if (parseFloat(style.fontSize) * box.width / node.offsetWidth < 11.95) small.push(node.dataset.vxNode);
             if (!label.clientWidth || label.scrollWidth > label.clientWidth || label.scrollHeight > label.clientHeight ||
                 style.textOverflow === 'ellipsis' || parseInt(style.webkitLineClamp, 10) > 0 ||
                 label.textContent.includes('…')) clipped.push(node.dataset.vxNode);
@@ -239,7 +295,7 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
         main.style.blockSize = '600px';
         await frames();
         return { names, outside, clipped, small, height, headers, topEntries, clear, findings, refitted,
-          preserved: manual !== automatic && transform() === manual };
+          preserved: manual !== fitted && transform() === manual };
       });
       assert.equal(result.names.client, 'تطبيق المتجر');
       assert.deepEqual(Object.keys(result.names).sort(), ['auth', 'client', 'db', 'gateway', 'orders', 'queue']);

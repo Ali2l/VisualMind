@@ -241,25 +241,30 @@ bdi[dir], code[dir], .vx-isolate[dir] {
 .vx-shell main { padding-inline: var(--gutter); padding-block-end: 32px; }
 .vx-start, .vx-story { overflow-wrap: anywhere; }
 .vx-start { padding-block: clamp(32px, 6dvh, 72px); border-block-end: var(--vx-line); }
-.vx-start h2, .vx-step-card h2, .vx-prose .vx-notes > h2 {
+.vx-start h2, .vx-step-card h2, .vx-figure-title h2 {
   margin: 12px 0;
-  font-size: clamp(32px, 3.6vw, 64px);
-  font-weight: 500;
-  line-height: 1.08;
+  font-size: var(--size-28);
+  font-weight: var(--weight-semibold);
+  line-height: 1.25;
   text-wrap: balance;
 }
-.vx-start h2 { font-size: clamp(38px, 4.6vw, 80px); }
-:is(.vx-title, .vx-start h2, .vx-step-card h2, .vx-prose .vx-notes > h2) bdi[lang] {
+.vx-start h2 { font-size: clamp(38px, 4.6vw, 80px); font-weight: 500; line-height: 1.08; }
+.vx-step-card h2 { font-size: clamp(20px, 1.55vw, 22px); }
+:is(.vx-title, .vx-start h2, .vx-figure-title h2, .vx-step-card h2) bdi[lang] {
   font-size: inherit;
   line-height: inherit;
 }
-:is(.vx-title, .vx-start h2, .vx-step-card h2, .vx-prose .vx-notes > h2) bdi:lang(en) { letter-spacing: -.04em; }
-:is(.vx-title, .vx-start h2, .vx-step-card h2, .vx-prose .vx-notes > h2) bdi:lang(ar) {
+:is(.vx-title, .vx-start h2, .vx-figure-title h2, .vx-step-card h2) bdi:lang(en) { letter-spacing: -.04em; }
+:is(.vx-title, .vx-start h2, .vx-figure-title h2, .vx-step-card h2) bdi:lang(ar) {
   line-height: 1.45;
   font-weight: 600;
 }
+.vx-caption-line .vx-technical, .vx-caption-line h2.vx-technical bdi {
+  font-family: var(--font-code);
+  letter-spacing: normal;
+}
 .vx-start > p, .vx-caption-line > :is(p, ul, ol), .vx-ending p {
-  font-size: clamp(18px, 1.44vw, 24px);
+  font-size: 17px;
   line-height: 1.62;
   margin-block: 12px;
   max-inline-size: 66ch;
@@ -367,7 +372,7 @@ bdi[dir], code[dir], .vx-isolate[dir] {
 .vx-step-card .vx-dot:focus-visible { outline: 3px double var(--text); outline-offset: 4px; }
 .vx-caption-line, .vx-endpoints { margin-block-end: 16px; }
 .vx-endpoints { gap: 4px; }
-.vx-endpoints small { color: var(--text-2); font-size: var(--size-small); }
+.vx-endpoints .vx-button > .vx-icon { font-size: 14px; }
 .vx-sample {
   display: block;
   inline-size: fit-content;
@@ -404,6 +409,9 @@ bdi[dir], code[dir], .vx-isolate[dir] {
   padding: 8px;
 }
 .vx-reading .vx-figure {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
   position: sticky;
   inset-block-start: calc(var(--header-height) + var(--space-above));
   z-index: 2;
@@ -411,9 +419,13 @@ bdi[dir], code[dir], .vx-isolate[dir] {
 .vx-figure-head { padding: 8px 12px 12px; position: relative; z-index: 2; }
 .vx-figure-head > div:first-child { flex: 1; }
 .vx-figure-title { flex-wrap: wrap; overflow-wrap: anywhere; }
-.vx-figure-title .vx-eyebrow { overflow: auto; max-block-size: 3.6em; }
-.vx-figure-title .vx-eyebrow bdi { font-size: inherit; }
-.vx-tools .vx-menu { inset-inline: auto 0; max-block-size: 30dvh; }
+.vx-figure-title h2 { margin: 0; overflow: auto; max-block-size: 3em; }
+.vx-tools { flex: none; }
+.vx-tools .vx-menu { inset-inline: auto 0; max-block-size: min(24rem, 55dvh); }
+.vx-view-tools { display: grid; gap: 8px; }
+.vx-view-tools > .vx-choices:first-child { flex-wrap: nowrap; }
+.vx-tools .vx-choices { gap: 4px; }
+.vx-tools .vx-choices .vx-button { padding-inline: 8px; }
 .vx-tools [data-vx-action="clear-focus"] { font-size: var(--size-small); }
 .vx-pane, .vx-view, .vx-stage { min-block-size: 0; flex: 1; }
 .vx-stage { display: flex; position: relative; isolation: isolate; overflow: hidden; border-radius: 16px; }
@@ -556,7 +568,7 @@ bdi[dir], code[dir], .vx-isolate[dir] {
 .vx-shell[data-vx-guided="true"] .vx-pane-caption { display: none; }
 
 .vx-stage [data-vx-hop] { position: relative; }
-.vx-stage [data-vx-hop]::after {
+.vx-stage [data-vx-hop]:not(.vg-node)::after {
   content: attr(data-vx-hop);
   position: absolute;
   inset-block-start: 0;
@@ -571,7 +583,6 @@ bdi[dir], code[dir], .vx-isolate[dir] {
 @media (width < 1100px) {
   .vx-shell { --gutter: 2.5vw; }
   .vx-figure-head { padding: 4px; gap: 4px; }
-  .vx-tools [data-vx-action="clear-focus"] span { display: none; }
   .vx-controls { margin-inline: 2px; }
   .vx-transport, .vx-transport-group { gap: 0; }
   .vx-transport .vx-button { min-inline-size: 32px; }
@@ -592,7 +603,7 @@ bdi[dir], code[dir], .vx-isolate[dir] {
   .vx-start > .vx-choices { gap: 8px 12px; }
   .vx-start .vx-primary { inline-size: 100%; }
   .vx-reading {
-    --pin: min(45dvh, calc(var(--available) * .55));
+    --pin: 45dvh;
     --reading-top: calc(var(--header-height) + var(--pin));
     --reading-height: calc(var(--available) - var(--pin));
     display: flex;
@@ -608,11 +619,16 @@ bdi[dir], code[dir], .vx-isolate[dir] {
     block-size: var(--pin);
     box-shadow: 0 8px var(--bg);
   }
-  .vx-figure-title { gap: 2px 6px; }
-  .vx-figure-title .vx-badge { font-size: var(--size-small); }
-  .vx-figure-head .vx-button { min-block-size: 36px; min-inline-size: 36px; padding: 4px; }
-  .vx-figure-head :is(.vx-tools, .vx-figure-title) { gap: 4px; }
-  .vx-tools [data-vx-action="clear-focus"] { max-inline-size: 8em; }
+  .vx-figure-title h2 {
+    font-size: 24px;
+    line-height: 1.4;
+    inline-size: 100%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .vx-figure-title .vx-bilingual > bdi { overflow: hidden; text-overflow: ellipsis; }
+  .vx-figure-head .vx-tools > .vx-button { min-block-size: 40px; min-inline-size: 40px; padding: 4px; }
   .vx-caption-line { margin-block-end: 10px; }
   .vx-step-card {
     --lead: 24px;
@@ -621,7 +637,6 @@ bdi[dir], code[dir], .vx-isolate[dir] {
     padding-block-end: 20px;
     min-block-size: calc(var(--reading-height) * .9);
   }
-  .vx-step-card h2, .vx-prose .vx-notes > h2 { font-size: 26px; line-height: 1.18; }
   .vx-caption-line > :is(p, ol, ul), .vx-start > p, .vx-ending p { font-size: 16px; line-height: 1.55; }
   .vx-sample { font-size: 13px; padding: 8px 12px; }
   .vx-stage.vx-split { flex-direction: column; overflow: auto; }
