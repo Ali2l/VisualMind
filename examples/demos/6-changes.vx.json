@@ -1,0 +1,522 @@
+{
+  "vx": 1,
+  "meta": {
+    "title": { "ar": "متى نعطي الدفع فرصة ثانية؟", "en": "When should a payment get another chance?" },
+    "subtitle": { "ar": "مؤكَّد من الكود وفروق `Git` في مستودع الاختبار", "en": "Verified in the fixture code and Git diff" },
+    "project": "demos",
+    "lang": "ar",
+    "langs": ["ar", "en"],
+    "basis": "code-derived",
+    "modes": ["changes", "flow", "compare"],
+    "frame": {
+      "what": {
+        "ar": "قبل التعديل، انتهاء المهلة يحوّل الطلب مباشرة إلى `failed`. بعده، يرجع الطلب لطابور الدفع إذا بقيت محاولة.",
+        "en": "Previously a timeout immediately set the order to `failed`. Now the job returns to the payment queue if a retry remains."
+      },
+      "does": {
+        "ar": "قارن فرعي معالجة الخطأ، ثم افحص كيف يثبت الاختبار حد الانتظار بين المحاولتين.",
+        "en": "Compare the error paths, then inspect how the test establishes the wait boundary between attempts."
+      },
+      "why": {
+        "ar": "في اختبار الـ `worker` تقدر تثبت متى تصير المهمة جاهزة بساعة وهمية، بدون انتظار فعلي أو اتصال بمزوّد دفع.",
+        "en": "A fake clock lets you test exactly when the job becomes eligible without waiting or contacting a payment provider."
+      }
+    },
+    "analogy": {
+      "text": {
+        "ar": "مثل رقم انتظار يرجع للدور ومعه وقت محدد لأقرب محاولة.",
+        "en": "Think of a queue ticket stamped with the earliest time it can be called again."
+      },
+      "limits": {
+        "ar": "حلول الوقت يسمح بسحب المهمة. التنفيذ يحتاج استدعاء `runNext()` وقد يتأخر.",
+        "en": "Reaching the time makes the job eligible. Execution still needs a call to `runNext()` and may occur later."
+      }
+    },
+    "summary": {
+      "ar": "نحدّد نوع الخطأ أولًا. انتهاء المهلة يسمح بثلاث إعادات بانتظار يتضاعف، وأي خطأ آخر ينهي المهمة بالفشل.",
+      "en": "Classify the error first. Timeouts permit three retries with doubling delays. Other errors end the job in failure."
+    }
+  },
+  "sources": {
+    "worker": {
+      "path": "src/worker.js",
+      "lines": [3, 26],
+      "expect": "1000 * 2 ** job.attempt"
+    },
+    "payments": {
+      "path": "src/payments.js",
+      "lines": [1, 15],
+      "expect": "error.code === 'ETIMEDOUT'"
+    },
+    "test": {
+      "path": "test/orders.test.js",
+      "lines": [11, 25],
+      "expect": "time = 999;"
+    }
+  },
+  "entities": {
+    "queue": {
+      "name": { "ar": "طابور الدفع", "en": "Payment queue" },
+      "kind": "queue",
+      "summary": { "ar": "يحتفظ بالطلب ورقم المحاولة وأقرب وقت للتنفيذ.", "en": "Holds the order, attempt index and earliest run time." },
+      "status": "verified",
+      "refs": "worker:3-7",
+      "files": ["src/worker.js"]
+    },
+    "worker": {
+      "name": { "ar": "معالج المهمة", "en": "Job runner" },
+      "kind": "worker",
+      "summary": { "ar": "يسحب أول مهمة حان وقتها.", "en": "Takes the first eligible job." },
+      "status": "verified",
+      "refs": "worker:9-12",
+      "files": ["src/worker.js"]
+    },
+    "pay": {
+      "name": { "ar": "دالة الدفع", "en": "Payment function" },
+      "kind": "function",
+      "summary": {
+        "ar": "الدالة الافتراضية `charge` تستعمل مهلة محددة. الاختبار يمرّر بديل لها.",
+        "en": "The default charge function has a timeout. The test injects a replacement."
+      },
+      "status": "verified",
+      "refs": ["payments:1-8", "test:12-16"],
+      "files": ["src/payments.js"]
+    }
+  },
+  "flows": {
+    "payment": {
+      "scenarios": [
+        {
+          "id": "after",
+          "title": { "ar": "بعد التعديل", "en": "After the change" },
+          "outcome": "success",
+          "extends": "before",
+          "upto": "late",
+          "steps": [
+            {
+              "id": "classify",
+              "at": "worker",
+              "label": { "ar": "فحص شرط الإعادة", "en": "Check the retry guard" },
+              "text": {
+                "ar": "ينطبق الشرط على `name` يساوي `TimeoutError` أو `code` يساوي `ETIMEDOUT`. هنا الاسم مطابق و`attempt` أقل من `3`.",
+                "en": "The guard accepts name `TimeoutError` or code `ETIMEDOUT`. This name matches and `attempt` is below `3`."
+              },
+              "kind": "decision",
+              "status": "verified",
+              "refs": ["payments:11-13", "worker:17"]
+            },
+            {
+              "id": "enqueue",
+              "from": "worker",
+              "to": "queue",
+              "label": { "ar": "جدولة المحاولة التالية", "en": "Schedule the next attempt" },
+              "text": {
+                "ar": "الساعة الوهمية تبدأ من صفر. نضيف `1000 ms` ونترك حالة الطلب `pending`.",
+                "en": "The fake clock starts at zero. Add `1000 ms` and leave the order pending."
+              },
+              "kind": "schedule",
+              "outcome": "retry",
+              "data": { "attempt": 1, "due": 1000 },
+              "status": "verified",
+              "refs": ["worker:5-6", "worker:17-19", "test:13-19"]
+            },
+            {
+              "id": "early",
+              "at": "worker",
+              "label": { "ar": "عند `999 ms`", "en": "At `999 ms`" },
+              "text": {
+                "ar": "يرجع `runNext()` القيمة `false` لأن وقت المهمة ما حان.",
+                "en": "The job is still ineligible, so `runNext()` returns `false`."
+              },
+              "outcome": "wait",
+              "out": { "now": 999, "due": 1000 },
+              "status": "verified",
+              "refs": ["worker:9-11", "test:20-21"]
+            },
+            {
+              "id": "due",
+              "from": "queue",
+              "to": "worker",
+              "label": { "ar": "عند `1000 ms`", "en": "At `1000 ms`" },
+              "text": { "ar": "شرط `due <= now()` يشمل لحظة التساوي.", "en": "The `due <= now()` condition includes equality." },
+              "kind": "schedule",
+              "status": "verified",
+              "refs": ["worker:9-12", "test:22-23"]
+            },
+            {
+              "id": "retry",
+              "from": "worker",
+              "to": "pay",
+              "label": { "ar": "الدفع مرة ثانية", "en": "Try again" },
+              "text": {
+                "ar": "أول استدعاء رقمه `0` في الكود والثاني رقمه `1`. البديل يرمي الخطأ عند الوقت صفر فقط، فتنجح الإعادة.",
+                "en": "The first call has index `0` and the second has index `1`. The fake throws only at time zero, so the retry succeeds."
+              },
+              "attempt": 2,
+              "outcome": "retry",
+              "status": "verified",
+              "refs": ["test:13-16", "worker:14"]
+            },
+            {
+              "id": "paid",
+              "at": "worker",
+              "label": { "ar": "تأكيد `paid`", "en": "Assert `paid`" },
+              "text": {
+                "ar": "الاختبار يتحقق من حالة الطلب نفسه بعد المحاولة.",
+                "en": "The test checks the same order after the attempt."
+              },
+              "out": { "status": "paid" },
+              "status": "verified",
+              "refs": ["worker:15", "test:23-24"]
+            }
+          ]
+        },
+        {
+          "id": "before",
+          "title": { "ar": "قبل التعديل", "en": "Before the change" },
+          "outcome": "failure",
+          "steps": [
+            {
+              "id": "take",
+              "from": "queue",
+              "to": "worker",
+              "label": { "ar": "سحب المهمة", "en": "Take the job" },
+              "text": { "ar": "يبدأ عدّ المحاولات من صفر.", "en": "Attempt numbering starts at zero." },
+              "kind": "schedule",
+              "status": "verified",
+              "refs": "worker:5-12"
+            },
+            {
+              "id": "pay",
+              "from": "worker",
+              "to": "pay",
+              "label": { "ar": "استدعاء `pay`", "en": "Call `pay`" },
+              "text": { "ar": "ننتظر نتيجة الدفع لنفس الطلب.", "en": "Await the payment result for this order." },
+              "status": "verified",
+              "refs": "worker:13-15"
+            },
+            {
+              "id": "late",
+              "from": "pay",
+              "to": "worker",
+              "label": { "ar": "انتهاء المهلة", "en": "Timeout" },
+              "text": {
+                "ar": "نقارن نفس خطأ `TimeoutError` اللي يولّده الاختبار المضاف في هالتعديل.",
+                "en": "Use the same `TimeoutError` produced by the test added in this patch."
+              },
+              "kind": "response",
+              "outcome": "wait",
+              "status": "verified",
+              "refs": ["worker:14-16", "test:14-16"]
+            },
+            {
+              "id": "stop",
+              "at": "worker",
+              "label": { "ar": "تسجيل الفشل", "en": "Record failure" },
+              "text": {
+                "ar": "في النسخة السابقة عند `src/worker.js:-17`، كان `catch` يوصل مباشرة إلى `failed`. راجع [تغيير العامل](#view:patch).",
+                "en": "At `src/worker.js:-17` in the [worker diff](#view:patch), the catch block fell straight through to `failed`."
+              },
+              "outcome": "error",
+              "out": { "status": "failed" },
+              "status": "verified",
+              "refs": "worker:16-22"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "views": [
+    {
+      "id": "scope",
+      "type": "notes",
+      "level": 1,
+      "title": { "ar": "ثلاثة ملفات وقرار واحد", "en": "Three files, one decision" },
+      "blocks": [
+        {
+          "ar": "نطاق الشرح هو `Add retry with backoff for payment timeouts` عند `main~1` في مستودع الاختبار. افتح [التغييرات](#view:patch) لمقارنة الكود مع الأب مباشرة.",
+          "en": "This covers `Add retry with backoff for payment timeouts` at `main~1` in the fixture. Open the [patch](#view:patch) to compare with its parent."
+        },
+        {
+          "ar": "قارن نفس خطأ `TimeoutError` قبل التعديل وبعده. الفكرة في `backoff` إننا ننتظر قبل إعادة المحاولة، ونزيد الانتظار إذا تكرّر الخطأ.",
+          "en": "Compare the same `TimeoutError` on both sides of the patch. Backoff means waiting before a retry and increasing the delay after repeated timeouts."
+        },
+        {
+          "t": "table",
+          "head": [
+            { "ar": "الملف", "en": "File" },
+            { "ar": "وش تغيّر؟", "en": "What changed?" }
+          ],
+          "rows": [
+            [
+              { "ar": "`src/payments.js`", "en": "`src/payments.js`" },
+              {
+                "ar": "أضاف [تصنيف انتهاء المهلة](#src:payments:11-13).",
+                "en": "Added [timeout classification](#src:payments:11-13)."
+              }
+            ],
+            [
+              { "ar": "`src/worker.js`", "en": "`src/worker.js`" },
+              {
+                "ar": "أضاف [شرط الإعادة والانتظار](#src:worker:17-20).",
+                "en": "Added the [retry guard and delay](#src:worker:17-20)."
+              }
+            ],
+            [
+              { "ar": "`test/orders.test.js`", "en": "`test/orders.test.js`" },
+              { "ar": "أضاف [اختبار بساعة وهمية](#src:test:11-25).", "en": "Added a [fake clock test](#src:test:11-25)." }
+            ]
+          ]
+        },
+        {
+          "t": "callout",
+          "tone": "info",
+          "text": {
+            "ar": "استنتاج من التعديل. الانتظار يعطي العطل المؤقت فرصة ينتهي ويحدّ من تكرار الطلبات. ما عندنا قياس لنسبة النجاح.",
+            "en": "Inference from the patch. A delay gives a transient failure time to clear and limits repeat traffic. There is no measured success rate."
+          }
+        },
+        {
+          "ar": "الأسطر المرتبطة تقرأ ملفات `main` الحالية. راجع جهة الحذف أو السياق السابق في [فرق الكود](#view:patch) إذا تبي تتأكد من السلوك القديم.",
+          "en": "Source links show the current files on `main`. Check the parent side of the [diff](#view:patch) for the original behavior."
+        }
+      ]
+    },
+    {
+      "id": "attempts",
+      "type": "sequence",
+      "level": 3,
+      "title": { "ar": "تتبّع محاولة الدفع", "en": "Trace a payment attempt" },
+      "flow": "payment",
+      "intro": {
+        "ar": "ابدأ بمسار ما بعد التعديل، ثم اختر المسار السابق عند نفس الخطأ. الاختبار الجديد يوفّر الخطأ والساعة الوهمية للمقارنة.",
+        "en": "Start after the change, then choose the earlier path for the same error. The new test supplies the error and fake clock for this comparison."
+      },
+      "participants": ["queue", "worker", "pay"]
+    },
+    {
+      "id": "contrast",
+      "type": "compare",
+      "level": 3,
+      "title": { "ar": "نفس المهلة، نتيجتين مختلفتين", "en": "Same timeout, different outcomes" },
+      "panes": [
+        {
+          "title": { "ar": "قبل التعديل", "en": "Before the change" },
+          "view": "attempts",
+          "scenario": "before",
+          "hue": "orange"
+        },
+        {
+          "title": { "ar": "بعد التعديل", "en": "After the change" },
+          "view": "attempts",
+          "scenario": "after",
+          "hue": "blue"
+        }
+      ],
+      "intro": {
+        "ar": "شغّل المسارين مع بعض. وقف عند أول مهلة وتوقّع الخطوة اللي بعدها.",
+        "en": "Play both paths together. Pause at the first timeout and predict the next step."
+      },
+      "criteria": [
+        {
+          "name": { "ar": "بعد أول مهلة", "en": "After the first timeout" },
+          "values": [
+            { "ar": "`failed`", "en": "`failed`" },
+            { "ar": "`pending`", "en": "`pending`" }
+          ],
+          "status": "verified"
+        },
+        {
+          "name": { "ar": "الخطوة التالية", "en": "Next action" },
+          "values": [
+            { "ar": "انتهت المهمة", "en": "Job ends" },
+            { "ar": "يرجع الطلب للطابور", "en": "Queue the order again" }
+          ],
+          "status": "verified"
+        }
+      ],
+      "verdict": {
+        "ar": "شرط الإعادة هو نقطة الاختلاف. الوقت لوحده ما ينفّذ المهمة.",
+        "en": "The retry guard is where the paths split. Time alone cannot run the job."
+      }
+    },
+    {
+      "id": "clock",
+      "type": "notes",
+      "level": 4,
+      "title": { "ar": "حدود الانتظار", "en": "Eligibility boundaries" },
+      "blocks": [
+        { "t": "code", "ref": "worker:17-21" },
+        {
+          "ar": "نحسب التأخير من رقم المحاولة اللي فشلت، ثم نزيد الرقم للمهمة الجديدة. الأوقات التالية فواصل محسوبة لكل محاولة.",
+          "en": "Compute the delay from the failed attempt index, then increment the index for the new job. Each interval below is calculated separately."
+        },
+        {
+          "t": "table",
+          "head": [
+            { "ar": "`attempt`", "en": "`attempt`" },
+            { "ar": "بعد انتهاء المهلة", "en": "After timeout" }
+          ],
+          "rows": [
+            [
+              { "ar": "`0`", "en": "`0`" },
+              { "ar": "`1000 ms`", "en": "`1000 ms`" }
+            ],
+            [
+              { "ar": "`1`", "en": "`1`" },
+              { "ar": "`2000 ms`", "en": "`2000 ms`" }
+            ],
+            [
+              { "ar": "`2`", "en": "`2`" },
+              { "ar": "`4000 ms`", "en": "`4000 ms`" }
+            ],
+            [
+              { "ar": "`3`", "en": "`3`" },
+              { "ar": "`failed`", "en": "`failed`" }
+            ]
+          ]
+        },
+        { "t": "code", "ref": "test:18-24" },
+        {
+          "t": "callout",
+          "tone": "warn",
+          "text": {
+            "ar": "الاختبار المضاف يغطي أول إعادة. تكرار انتهاء المهلة حتى الحد الأعلى يحتاج تحقق مستقل.",
+            "en": "The added test exercises the first retry. Exhausting the retry budget needs a separate check."
+          }
+        }
+      ]
+    },
+    {
+      "id": "patch",
+      "type": "changes",
+      "level": 5,
+      "title": { "ar": "الفرق الفعلي وخطوات التحقق", "en": "Actual patch and verification" },
+      "git": { "mode": "commit", "head": "main~1" },
+      "before": {
+        "nodes": ["queue", "worker", "pay"],
+        "edges": [
+          {
+            "from": "queue",
+            "to": "worker",
+            "label": { "ar": "سحب", "en": "Claim" },
+            "status": "verified",
+            "refs": "worker:9-12"
+          },
+          {
+            "from": "worker",
+            "to": "pay",
+            "label": { "ar": "محاولة", "en": "Attempt" },
+            "status": "verified",
+            "refs": "worker:14"
+          }
+        ]
+      },
+      "after": {
+        "nodes": ["queue", "worker", "pay"],
+        "edges": [
+          {
+            "from": "queue",
+            "to": "worker",
+            "label": { "ar": "سحب", "en": "Claim" },
+            "status": "verified",
+            "refs": "worker:9-12"
+          },
+          {
+            "from": "worker",
+            "to": "pay",
+            "label": { "ar": "محاولة", "en": "Attempt" },
+            "status": "verified",
+            "refs": "worker:14"
+          },
+          {
+            "from": "worker",
+            "to": "queue",
+            "label": { "ar": "إعادة مؤجلة", "en": "Delayed retry" },
+            "status": "verified",
+            "refs": "worker:17-19",
+            "kind": "async"
+          }
+        ]
+      },
+      "modified": ["worker"],
+      "summary": {
+        "ar": "صنّف `src/payments.js:11` مهلة الدفع. أضاف `src/worker.js:17` شرط الإعادة قبل سطر الفشل السابق `src/worker.js:-17`. يختبر `test/orders.test.js:11` فترة الانتظار.",
+        "en": "`src/payments.js:11` classifies timeouts. `src/worker.js:17` guards the old failure at `src/worker.js:-17`. `test/orders.test.js:11` checks the delay."
+      },
+      "why": {
+        "ar": "الهدف المستنتج هو معالجة التأخير المؤقت مع حد واضح للمحاولات.",
+        "en": "The inferred goal is bounded recovery from transient delay."
+      },
+      "behavior": [
+        {
+          "topic": { "ar": "انتهاء المهلة", "en": "Timeout" },
+          "before": { "ar": "فشل مباشر", "en": "Immediate failure" },
+          "after": { "ar": "إعادة مشروطة بثلاث فرص إضافية", "en": "Up to three conditional retries" },
+          "status": "verified"
+        },
+        {
+          "topic": { "ar": "رفض دفع عادي", "en": "Ordinary payment rejection" },
+          "before": { "ar": "يصل `catch` إلى `failed`.", "en": "The catch block sets `failed`." },
+          "after": {
+            "ar": "خطأ `Payment rejected` ما يطابق [شرط المهلة](#src:payments:8-13)، فيبقى المصير `failed`.",
+            "en": "The `Payment rejected` error misses the [timeout guard](#src:payments:8-13), so it still ends in `failed`."
+          },
+          "status": "verified"
+        }
+      ],
+      "impacts": [
+        {
+          "entity": "worker",
+          "text": { "ar": "الطلب يظل معلّق خلال الانتظار.", "en": "The order remains pending during backoff." },
+          "status": "verified"
+        }
+      ],
+      "regressions": [
+        {
+          "ar": "دالة [الدفع](#src:payments:1-8) ترسل `Idempotency-Key` من `order.id` حتى قبل التعديل. افحص احتمال تكرار الخصم، لأن تعامل المزوّد مع المفتاح غير معروف.",
+          "en": "The [payment function](#src:payments:1-8) already sent `order.id` as `Idempotency-Key` before this change. Check for duplicate charges because provider behavior is unknown."
+        }
+      ],
+      "verify": [
+        {
+          "ar": "في نسخة الاختبار شغّل `node --test test/orders.test.js` وافحص اختبار الانتظار.",
+          "en": "In the fixture run `node --test test/orders.test.js` and inspect the backoff case."
+        },
+        {
+          "ar": "جرّب `ETIMEDOUT` بدل `TimeoutError` وتحقق من دخول نفس الفرع.",
+          "en": "Try `ETIMEDOUT` in place of `TimeoutError` and check the same branch."
+        },
+        {
+          "ar": "خلّ المهلة تنتهي كل مرة، وقدّم الساعة إلى `1000 ms` ثم `3000 ms` ثم `7000 ms`. تأكد من أربع محاولات إجمالًا، بعدها `failed` وطابور فارغ.",
+          "en": "Force timeouts from time zero and advance the clock to `1000 ms`, `3000 ms`, then `7000 ms`. Expect four calls in total, then `failed` and an empty queue."
+        },
+        {
+          "ar": "جرّب رفض دفع عادي وتأكد من عدم جدولة محاولة ثانية.",
+          "en": "Try a plain payment rejection and check that there is no retry."
+        }
+      ],
+      "intro": {
+        "ar": "افتح الملفات الثلاثة لمراجعة التغيير. خطوات التحقق مقترحة، والنتائج هنا من قراءة الكود.",
+        "en": "Open the three files to inspect the patch. The verification steps are proposed. This walkthrough comes from reading the code."
+      }
+    }
+  ],
+  "glossary": [
+    {
+      "term": "backoff",
+      "def": {
+        "ar": "فترة انتظار قبل إعادة المحاولة. هنا تتضاعف مع كل إعادة.",
+        "en": "A delay before retrying. This worker doubles it for each retry."
+      }
+    },
+    {
+      "term": "timeout",
+      "def": {
+        "ar": "انتهت مهلة الانتظار بدون تأكيد. ما نقدر نجزم وش صار عند المزوّد.",
+        "en": "The deadline passed without confirmation. The provider’s actual outcome is unknown."
+      }
+    }
+  ]
+}

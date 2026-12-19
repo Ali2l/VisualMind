@@ -1,0 +1,405 @@
+{
+  "vx": 1,
+  "meta": {
+    "title": { "ar": "كيف يكمّل النموذج جملة؟", "en": "How does a model finish a sentence?" },
+    "subtitle": { "ar": "كل الأرقام والأوزان توضيحية، بدون قياسات", "en": "All numbers and weights are illustrative, with no measurements" },
+    "project": "demos",
+    "lang": "ar",
+    "langs": ["ar", "en"],
+    "basis": "illustrative",
+    "modes": ["data", "what-if", "interactive"],
+    "frame": {
+      "what": {
+        "ar": "نعطي نموذج لغة كبير `LLM` البداية `The train is`. كيف يختار بين `late` و`here` و`full`؟",
+        "en": "Give a large language model (LLM) the prefix `The train is`. How does it choose between `late`, `here` and `full`?"
+      },
+      "does": {
+        "ar": "نشوف كيف تتحوّل أجزاء النص لأرقام، وكيف يأثر السياق على ترجيح الجزء الجاي. كل عدد في الشرح مثال توضيحي.",
+        "en": "Follow pieces of text into numbers and see how context shapes the next choice. Every number is illustrative."
+      },
+      "why": {
+        "ar": "إذا اختلف الرد بين تجربتين، ثبّت درجات المرشحين وقيمة السحب عشان تعزل أثر الحرارة.",
+        "en": "When answers vary between runs, hold the candidate scores and draw fixed to isolate the effect of temperature."
+      }
+    },
+    "analogy": {
+      "text": {
+        "ar": "تخيّل قرص مقسّم لقطاعات. الكلمة اللي احتمالها أكبر لها قطاع أوسع.",
+        "en": "Picture a spinner with one sector per candidate. A more probable word gets a wider sector."
+      },
+      "limits": {
+        "ar": "تقسيم القرص يتغيّر بعد كل اختيار لأن النص تغيّر، والجزء المختار ممكن يكون جزء من كلمة.",
+        "en": "The sectors change with each new context. A selected piece can be smaller than a word."
+      }
+    },
+    "summary": {
+      "ar": "النموذج يحسب توزيع احتمالات للـ `token` الجاي من السياق. نختار واحد ونضيفه للنص، ثم نكرر العملية إلى شرط التوقف.",
+      "en": "The model computes a distribution over the next token from context. Append one choice and repeat until a stop condition."
+    }
+  },
+  "views": [
+    {
+      "id": "loop",
+      "type": "graph",
+      "level": 1,
+      "title": { "ar": "كل دورة تضيف جزء", "en": "One token per iteration" },
+      "intro": {
+        "ar": "مثال توضيحي. الـ `token` جزء من النص، وممكن يكون كلمة أو جزء منها. كل دورة تختار `token` واحد وتستخدمه في الدورة الجاية.",
+        "en": "Illustrative model. A token is a piece of text, sometimes a word or part of one. Each iteration chooses one token for the next round of context."
+      },
+      "variant": "flowchart",
+      "nodes": [
+        {
+          "id": "split",
+          "kind": "process",
+          "name": { "ar": "تجزئة النص", "en": "Tokenize" }
+        },
+        {
+          "id": "embed",
+          "kind": "data",
+          "name": { "ar": "تمثيل الأجزاء", "en": "Embed" }
+        },
+        {
+          "id": "context",
+          "kind": "model",
+          "name": { "ar": "معالجة السياق", "en": "Context layers" }
+        },
+        {
+          "id": "scores",
+          "kind": "data",
+          "name": { "ar": "درجات المرشحين", "en": "Logits" }
+        },
+        {
+          "id": "pick",
+          "kind": "decision",
+          "name": { "ar": "سحب جزء", "en": "Sample" }
+        },
+        {
+          "id": "append",
+          "kind": "process",
+          "name": { "ar": "تحديث السياق", "en": "Append" }
+        },
+        {
+          "id": "end",
+          "kind": "end",
+          "name": { "ar": "توقّف", "en": "Stop" }
+        }
+      ],
+      "edges": [
+        {
+          "from": "split",
+          "to": "embed",
+          "label": { "ar": "معرّفات", "en": "IDs" }
+        },
+        {
+          "from": "embed",
+          "to": "context",
+          "label": { "ar": "متجهات", "en": "Vectors" }
+        },
+        {
+          "from": "context",
+          "to": "scores",
+          "label": { "ar": "آخر موضع", "en": "Last position" }
+        },
+        {
+          "from": "scores",
+          "to": "pick",
+          "label": { "ar": "تطبيق `softmax`", "en": "Apply softmax" }
+        },
+        {
+          "from": "pick",
+          "to": "append",
+          "label": { "ar": "جزء جديد", "en": "New token" }
+        },
+        {
+          "from": "append",
+          "to": "embed",
+          "label": { "ar": "نكمّل", "en": "Continue" },
+          "kind": "return"
+        },
+        {
+          "from": "pick",
+          "to": "end",
+          "label": { "ar": "رمز النهاية", "en": "End token" }
+        }
+      ]
+    },
+    {
+      "id": "encode",
+      "type": "data",
+      "level": 2,
+      "title": { "ar": "من النص إلى `embeddings`", "en": "From text to embeddings" },
+      "intro": {
+        "ar": "كل القيم توضيحية. لاحظ المسافة قبل `train`. طريقة التقسيم تعتمد على الـ `tokenizer`.",
+        "en": "All values are illustrative. Notice the space before `train`. Segmentation depends on the tokenizer."
+      },
+      "stages": [
+        {
+          "id": "prompt",
+          "label": { "ar": "النص", "en": "Text" },
+          "format": "text",
+          "value": "The train is",
+          "text": { "ar": "بداية الجملة اللي نبي نكملها.", "en": "The prefix to complete." }
+        },
+        {
+          "id": "pieces",
+          "label": { "ar": "أجزاء ومعرّفات توضيحية", "en": "Illustrative tokens and IDs" },
+          "format": "tokens",
+          "value": [
+            { "t": "The", "id": 8 },
+            { "t": " train", "id": 31 },
+            { "t": " is", "id": 5 }
+          ],
+          "text": {
+            "ar": "كل `token` له معرّف في القاموس. الرقم الأكبر ما يعني أهمية أعلى.",
+            "en": "Each token has a vocabulary ID. A larger ID carries no extra importance."
+          }
+        },
+        {
+          "id": "lookup",
+          "label": { "ar": "معرّفات توضيحية", "en": "Illustrative lookup keys" },
+          "format": "vector",
+          "value": [8, 31, 5],
+          "text": {
+            "ar": "كل معرّف يختار صف من جدول الـ `embeddings`، وهي متجهات يتعلّمها النموذج. مثلًا، `31` يختار تمثيل `train` في هالمثال.",
+            "en": "Each ID selects a row of learned vectors called embeddings. Here the illustrative ID `31` selects the vector for `train`."
+          }
+        },
+        {
+          "id": "vectors",
+          "label": { "ar": "متجهات توضيحية", "en": "Illustrative embeddings" },
+          "format": "matrix",
+          "value": {
+            "rows": ["The", " train", " is"],
+            "cols": ["d0", "d1"],
+            "values": [
+              [0.2, 0.4],
+              [0.8, -0.1],
+              [0.3, 0.6]
+            ]
+          },
+          "text": {
+            "ar": "نعرض بُعدين للتوضيح. صف `train` فيه `[0.8, -0.1]`. في الطبقات التالية تدخل معلومات ترتيب الأجزاء عشان يفرق النموذج بين مواقعها.",
+            "en": "Here we show two illustrative dimensions. The `train` row is `[0.8, -0.1]`. Positional information also helps the model distinguish token order."
+          }
+        }
+      ],
+      "lineage": [
+        {
+          "from": "pieces:[1].id",
+          "to": "lookup:[1]",
+          "op": { "ar": "استخراج المعرّف", "en": "Read the ID" }
+        },
+        {
+          "from": "lookup:[1]",
+          "to": "vectors:values[1][0]",
+          "op": { "ar": "اختيار أول قيمة من الصف", "en": "Read the first coordinate of the selected row" }
+        }
+      ]
+    },
+    {
+      "id": "attention",
+      "type": "data",
+      "level": 3,
+      "title": { "ar": "وش يرجع له آخر موضع؟", "en": "Where does the last position look?" },
+      "intro": {
+        "ar": "مصفوفة توضيحية لرأس `attention` واحد. الصف يسأل والعمود يساهم. كل صف مجموعه واحد وما فيه نظر للمستقبل.",
+        "en": "Illustrative attention head. Each row is a query and each column a contributor. Rows sum to one and cannot see future positions."
+      },
+      "stages": [
+        {
+          "id": "weights",
+          "label": { "ar": "أوزان توضيحية", "en": "Illustrative attention weights" },
+          "format": "matrix",
+          "value": {
+            "rows": ["The", " train", " is"],
+            "cols": ["The", " train", " is"],
+            "values": [
+              [1, 0, 0],
+              [0.3, 0.7, 0],
+              [0.1, 0.6, 0.3]
+            ]
+          },
+          "text": {
+            "ar": "تتبّع صف `is`. وزن `train` التوضيحي `0.6` يحدد مساهمته في مزج متجهات القيمة، وما يمثّل احتمال الكلمة الجاية.",
+            "en": "Follow the `is` row. The illustrative `0.6` for `train` weights its value vector in the mix. Next-token probabilities come later."
+          }
+        },
+        {
+          "id": "mix",
+          "label": { "ar": "مزج توضيحي داخل الرأس", "en": "Illustrative mix within the head" },
+          "format": "vector",
+          "value": [0.59, 0.16],
+          "text": {
+            "ar": "للتوضيح نستخدم صفوف الـ `embeddings` نفسها كمتجهات قيمة. أول بُعد يساوي `0.1 × 0.2 + 0.6 × 0.8 + 0.3 × 0.3 = 0.59`.",
+            "en": "For illustration, use the embedding rows themselves as value vectors. The first coordinate is `0.1 × 0.2 + 0.6 × 0.8 + 0.3 × 0.3 = 0.59`."
+          },
+          "op": { "ar": "نجمع القيم بعد وزنها", "en": "Weighted sum" }
+        },
+        {
+          "id": "logits",
+          "label": { "ar": "درجات توضيحية بعد الطبقات", "en": "Illustrative logits after the layers" },
+          "format": "table",
+          "value": [
+            { "candidate": "late", "logit": 2 },
+            { "candidate": "here", "logit": 1 },
+            { "candidate": "full", "logit": 0 }
+          ],
+          "text": {
+            "ar": "بعد عدة طبقات، نحول تمثيل آخر موضع إلى درجات اسمها `logits`. هذي درجات مفترضة، ما نقدر نستنتجها من المصفوفة وحدها.",
+            "en": "After multiple layers the final position projects to scores called logits. These assumed scores cannot be derived from the matrix alone."
+          },
+          "op": { "ar": "طبقات إضافية وإسقاط", "en": "More layers and projection" }
+        }
+      ],
+      "notes": [
+        {
+          "t": "callout",
+          "tone": "info",
+          "text": {
+            "ar": "بسّطنا الحساب بافتراض إن تحويل القيمة يحافظ على المتجه. عادةً يتعلّم كل رأس تحويل خاص فيه.",
+            "en": "For this calculation we assume an identity value projection. Each head usually learns its own projection."
+          }
+        }
+      ],
+      "lineage": [
+        {
+          "from": "weights:values[2][1]",
+          "to": "mix:[0]",
+          "op": {
+            "ar": "نضرب الوزن في أول بُعد من متجه `train` ونجمع مساهمات الصف",
+            "en": "Weight the first coordinate of `train` and sum the row contributions"
+          }
+        }
+      ]
+    },
+    {
+      "id": "normalize",
+      "type": "notes",
+      "level": 3,
+      "title": { "ar": "من درجات إلى احتمالات", "en": "Turning scores into probabilities" },
+      "blocks": [
+        {
+          "ar": "نحصر المثال في ثلاثة مرشحين. نقسم الدرجة `z` على الحرارة `T` ثم نطبّق `softmax`. هذي صيغة احتمال المرشح `i`.",
+          "en": "Limit this example to three candidates. Divide each score `z` by temperature `T`, then apply softmax. This gives the probability of candidate `i`."
+        },
+        {
+          "t": "formula",
+          "tex": "{P_i=\\frac{e^{z_i/T}}{\\sum_j e^{z_j/T}}}",
+          "text": {
+            "ar": "المقام يجمع أوزان كل المرشحين عشان يصير مجموع الاحتمالات واحد.",
+            "en": "The denominator sums all candidate weights so probabilities add to one."
+          }
+        },
+        {
+          "ar": "عند `T = 1`، الاحتمالات التوضيحية بالتقريب هي `66.5%` لـ `late` و`24.5%` لـ `here` و`9.0%` لـ `full`. نرصّها جنب بعض ونشوف وين تطيح قيمة السحب.",
+          "en": "Illustrative probabilities at `T = 1` are about `66.5%` for `late`, `24.5%` for `here` and `9.0%` for `full`. Place the intervals end to end and locate the draw."
+        },
+        {
+          "ar": "عادةً نسحب قيمة `u` عشوائيًا بين صفر وواحد، بدون الواحد. هنا تتحكم فيها بنفسك عشان تقدر تعيد التجربة وتقارن النتيجة.",
+          "en": "Sampling usually draws a uniform value `u` from zero up to but excluding one. Here you control the draw so you can repeat the experiment and compare outcomes."
+        }
+      ]
+    },
+    {
+      "id": "sample",
+      "type": "custom",
+      "level": 4,
+      "title": { "ar": "جرّب حرارة مختلفة لنفس السحب", "en": "Change temperature for the same draw" },
+      "intro": {
+        "ar": "مثال توضيحي. عند `u = 0.72` و`T = 1` نختار `here`. ثبّت السحب وانزل إلى `T = 0.5`، وشوف كيف يكبر مجال `late` لين يشمل السحب.",
+        "en": "Illustrative example. At `u = 0.72` and `T = 1` we pick `here`. Keep the draw fixed and lower `T` to `0.5`. The interval for `late` expands to include the draw."
+      },
+      "code": { "file": "sampling.js" },
+      "inputs": [
+        {
+          "id": "temperature",
+          "label": { "ar": "الحرارة التوضيحية `T`", "en": "Illustrative temperature `T`" },
+          "type": "range",
+          "value": 1,
+          "min": 0.5,
+          "max": 2,
+          "step": 0.1
+        },
+        {
+          "id": "draw",
+          "label": { "ar": "قيمة السحب التوضيحية `u`", "en": "Illustrative draw `u`" },
+          "type": "range",
+          "value": 0.72,
+          "min": 0,
+          "max": 0.99,
+          "step": 0.01
+        }
+      ],
+      "data": [
+        { "word": "late", "logit": 2 },
+        { "word": "here", "logit": 1 },
+        { "word": "full", "logit": 0 }
+      ]
+    },
+    {
+      "id": "again",
+      "type": "notes",
+      "level": 5,
+      "title": { "ar": "وش يصير بعد اختيار `here`؟", "en": "What happens after choosing `here`?" },
+      "blocks": [
+        {
+          "ar": "لو اخترنا `here` يصير السياق `The train is here`. نحسب توزيع جديد، ويمكن يطلع بعده رمز ترقيم. يستمر التوليد إلى رمز نهاية أو حد الطول.",
+          "en": "Choosing `here` makes the context `The train is here`. Recompute the distribution. A punctuation token might follow. Generation ends at a stop token or length limit."
+        },
+        {
+          "t": "quiz",
+          "q": {
+            "ar": "لو رفعنا الحرارة مع ثبات الدرجات، وش يتغيّر؟",
+            "en": "With fixed logits, what does higher temperature change?"
+          },
+          "options": [
+            { "ar": "تقرب الاحتمالات من بعض", "en": "Probabilities become more even" },
+            { "ar": "ينعكس ترتيب المرشحين", "en": "The ranking reverses" }
+          ],
+          "answer": 0,
+          "why": {
+            "ar": "الحرارة الموجبة تحفظ ترتيب الدرجات. اللي يتغيّر هو الفرق بين الاحتمالات.",
+            "en": "Positive temperature preserves ranking while changing probability gaps."
+          }
+        },
+        {
+          "t": "callout",
+          "tone": "warn",
+          "text": {
+            "ar": "وزن `attention` يصف خلط المعلومات في رأس واحد. ما يكفي لتفسير قرار النموذج كامل أو التأكد من صحة الجملة.",
+            "en": "An attention weight describes mixing within one head. It cannot fully explain the model decision or establish factual correctness."
+          }
+        }
+      ]
+    }
+  ],
+  "glossary": [
+    {
+      "term": "token",
+      "def": { "ar": "وحدة نص لها معرّف في قاموس النموذج.", "en": "A text unit with an ID in the model vocabulary." }
+    },
+    {
+      "term": "embedding",
+      "def": { "ar": "متجه يتعلّمه النموذج لكل معرّف.", "en": "A learned vector for a token ID." }
+    },
+    {
+      "term": "attention",
+      "def": {
+        "ar": "آلية تمزج المعلومات من مواضع السياق بأوزان مختلفة.",
+        "en": "A mechanism that mixes information from context positions with different weights."
+      }
+    },
+    {
+      "term": "logits",
+      "def": { "ar": "درجات المرشحين قبل تحويلها إلى احتمالات.", "en": "Candidate scores before conversion to probabilities." }
+    },
+    {
+      "term": "temperature",
+      "def": {
+        "ar": "قيمة موجبة نضبط فيها مدى تركّز الاحتمالات على المرشحين الأعلى درجة.",
+        "en": "A positive parameter controlling how much probability concentrates on the highest scores."
+      }
+    }
+  ]
+}

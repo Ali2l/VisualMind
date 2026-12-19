@@ -1,0 +1,1367 @@
+{
+  "vx": 1,
+  "meta": {
+    "title": { "ar": "دورة حياة طلب الشراء", "en": "Life of an order request" },
+    "subtitle": { "ar": "مثال توضيحي لطلب واحد وستة مسارات", "en": "Illustrative checkout with six possible paths" },
+    "subject": "3-request-lifecycle",
+    "project": "demos",
+    "lang": "ar",
+    "modes": ["architecture", "flow", "what-if", "interactive", "data", "debug", "teach"],
+    "complexity": "medium",
+    "basis": "illustrative",
+    "summary": {
+      "ar": "نتحقق من الهوية والكمية، ثم نسأل عن التوصيل. نقدر نعيد الاستعلام بدون ما نكرر الطلب. بعد تأكيد الحفظ نرسل `order.created` ونرجّع رقم الطلب.",
+      "en": "Check identity and quantity, then ask about delivery. We can repeat the lookup without duplicating the order. Once storage confirms the write, publish `order.created` and return the order ID."
+    },
+    "frame": {
+      "what": {
+        "ar": "تطلب قطعتين من المتجر. لو تأخر رد شركة الشحن، هل نحتاج نعيد طلب الشراء كامل؟",
+        "en": "You order two shirts. If the shipping provider is slow to respond, should we repeat the whole purchase?"
+      },
+      "does": {
+        "ar": "تتبّع `POST /orders` من التطبيق إلى قاعدة البيانات. غيّر مدخل واحد وراقب أول خطوة تختلف.",
+        "en": "Trace `POST /orders` from the app to the database. Change one input and look for the first step that differs."
+      },
+      "why": {
+        "ar": "في اختبار الـ `API`، افحص الرد وعدد مرات الحفظ والنشر. حتى رد النجاح ما يكشف لك تكرار الكتابة.",
+        "en": "In an API test, check the response and count writes and events. A success response alone can hide a duplicate write."
+      }
+    },
+    "objectives": [
+      { "ar": "ليش نفحص الهوية قبل السلة؟", "en": "Why check identity before the basket?" },
+      { "ar": "وش يصير للطلب إذا تعطّلت قاعدة البيانات؟", "en": "What happens when storage is down?" },
+      { "ar": "وش نعيد إذا انتهت مهلة استعلام التوصيل؟", "en": "What should we retry if the delivery lookup times out?" }
+    ],
+    "analogy": {
+      "text": {
+        "ar": "تخيّل موظف مبيعات يسأل شركة الشحن إذا توصل لمدينتك قبل ما يسجّل طلبك. إذا انقطع الخط يقدر يعيد السؤال.",
+        "en": "Picture a clerk asking a courier whether it serves your city before writing up your order. If the call drops, the clerk can ask again."
+      },
+      "limits": {
+        "ar": "نقدر نكرر السؤال لأن الاستعلام هنا للقراءة فقط. لو كان يحجز شحنة، ممكن تكراره ينشئ شحنتين.",
+        "en": "This lookup is read-only. If the call booked a shipment, repeating it could book two."
+      }
+    },
+    "caveats": [
+      {
+        "ar": "الأرقام والحالات للتوضيح. نفترض إن المحاولة الثانية للاستعلام تنجح وإن نشر الحدث متاح.",
+        "en": "All values and outcomes are illustrative. We assume the second lookup succeeds and the queue accepts events."
+      }
+    ],
+    "langs": ["ar", "en"]
+  },
+  "entities": {
+    "client": {
+      "name": { "ar": "تطبيق المتجر", "en": "Shop app" },
+      "kind": "ui",
+      "sub": { "ar": "تطبيق ويب", "en": "Web" },
+      "summary": { "ar": "الواجهة اللي يضغط فيها المستخدم زر «اطلب الآن».", "en": "The interface where the user presses \"Order now\"." },
+      "does": {
+        "ar": "يرسل السلة ويعرض رقم الطلب أو سبب الرفض.",
+        "en": "Sends the basket and shows the order ID or the reason for rejection."
+      }
+    },
+    "gateway": {
+      "name": { "ar": "بوابة الطلبات", "en": "API Gateway" },
+      "kind": "service",
+      "summary": { "ar": "المدخل الوحيد لكل الطلبات القادمة من الخارج.", "en": "The single entry for every request from outside." },
+      "does": {
+        "ar": "تسأل خدمة الهوية عن الجلسة، ثم تمرّر الطلب إذا كانت الجلسة صالحة.",
+        "en": "Asks the auth service about the session and forwards the request if it is valid."
+      },
+      "why": { "ar": "حتى ما تكرّر كل خدمة منطق التحقق بنفسها.", "en": "So that no service has to repeat the checking logic itself." }
+    },
+    "auth": {
+      "name": { "ar": "خدمة الهوية", "en": "Auth service" },
+      "kind": "auth",
+      "summary": { "ar": "تقرّر هل الـ `token` سليم أم لا.", "en": "It decides whether the token is valid." },
+      "does": {
+        "ar": "تفحص التوقيع وتاريخ الانتهاء وترجع النتيجة للبوابة.",
+        "en": "It checks the signature and the expiry and returns the result to the gateway."
+      }
+    },
+    "orders": {
+      "name": { "ar": "خدمة الطلبات", "en": "Order service" },
+      "kind": "service",
+      "summary": { "ar": "فيها منطق إنشاء الطلب.", "en": "It holds the logic of creating an order." },
+      "does": {
+        "ar": "تفحص الكمية وتستعلم عن التوصيل ثم تحفظ الطلب وتنشر الحدث.",
+        "en": "Checks quantity and delivery coverage, then stores the order and publishes the event."
+      },
+      "dependsOn": ["db", "queue", "shipping"]
+    },
+    "db": {
+      "name": { "ar": "قاعدة الطلبات", "en": "Orders DB" },
+      "kind": "store",
+      "sub": { "ar": "`PostgreSQL`", "en": "`PostgreSQL`" },
+      "summary": { "ar": "المكان الوحيد اللي يُعتبر فيه الطلب محفوظاً.", "en": "The only place where an order counts as stored." }
+    },
+    "queue": {
+      "name": { "ar": "طابور الأحداث", "en": "Event queue" },
+      "kind": "queue",
+      "summary": {
+        "ar": "يوصل حدث إنشاء الطلب لباقي النظام بدون ما ينتظر التطبيق معالجة الحدث.",
+        "en": "Carries the creation event to the rest of the system. The app can reply before anyone processes it."
+      }
+    },
+    "shipping": {
+      "kind": "external",
+      "name": { "ar": "شركة الشحن", "en": "Shipping provider" },
+      "summary": { "ar": "تجاوب عن تغطية المدينة بدون إنشاء شحنة.", "en": "Checks city coverage without creating a shipment." }
+    }
+  },
+  "flows": {
+    "place-order": {
+      "title": { "ar": "إنشاء طلب", "en": "Place an order" },
+      "inputs": [
+        {
+          "id": "token",
+          "label": { "ar": "حالة الـ `token`", "en": "Token state" },
+          "type": "select",
+          "value": "valid",
+          "options": [
+            {
+              "value": "valid",
+              "label": { "ar": "سليم", "en": "valid" }
+            },
+            {
+              "value": "expired",
+              "label": { "ar": "منتهي", "en": "expired" }
+            },
+            {
+              "value": "missing",
+              "label": { "ar": "غير موجود", "en": "missing" }
+            }
+          ],
+          "target": "client",
+          "help": { "ar": "نمثّل حالة الجلسة بدون إرسال أي بيانات دخول.", "en": "Model session state without sending credentials." }
+        },
+        {
+          "id": "qty",
+          "type": "select",
+          "target": "orders",
+          "value": 2,
+          "label": { "ar": "الكمية", "en": "Quantity" },
+          "options": [
+            {
+              "value": 0,
+              "label": { "ar": "0", "en": "0" }
+            },
+            {
+              "value": 1,
+              "label": { "ar": "1", "en": "1" }
+            },
+            {
+              "value": 2,
+              "label": { "ar": "2", "en": "2" }
+            },
+            {
+              "value": 3,
+              "label": { "ar": "3", "en": "3" }
+            }
+          ]
+        },
+        {
+          "id": "late",
+          "type": "toggle",
+          "label": { "ar": "تأخّر أول رد للشحن", "en": "First shipping lookup times out" },
+          "value": false,
+          "target": "shipping"
+        },
+        {
+          "id": "retry",
+          "type": "toggle",
+          "label": { "ar": "إعادة الاستعلام مرة", "en": "Retry the lookup once" },
+          "value": false,
+          "target": "orders",
+          "help": { "ar": "فعّل تأخير الرد أولًا عشان تشوف أثر الإعادة.", "en": "Enable the timeout first to see the effect." }
+        },
+        {
+          "id": "dbUp",
+          "label": { "ar": "قاعدة البيانات تعمل", "en": "Database is up" },
+          "type": "toggle",
+          "value": true,
+          "target": "db"
+        }
+      ],
+      "watch": [
+        {
+          "id": "status",
+          "label": { "ar": "حالة الطلب", "en": "Order status" },
+          "init": "none",
+          "type": "string",
+          "at": "orders"
+        },
+        {
+          "id": "lookups",
+          "label": { "ar": "استعلامات التوصيل", "en": "Delivery lookups" },
+          "at": "shipping",
+          "init": 0
+        },
+        {
+          "id": "writes",
+          "label": { "ar": "الطلبات المحفوظة", "en": "Orders stored" },
+          "at": "db",
+          "init": 0
+        },
+        {
+          "id": "events",
+          "label": { "ar": "الأحداث المنشورة", "en": "Events published" },
+          "at": "queue",
+          "init": 0
+        }
+      ],
+      "select": [
+        {
+          "when": "token != 'valid'",
+          "use": "unauthorized",
+          "because": {
+            "ar": "حالة الـ `token` هي `{{token}}`، عشان كذا توقف الطلب عند البوابة.",
+            "en": "The token state is `{{token}}`, so the request stops at the gateway."
+          }
+        },
+        {
+          "when": "qty == 0",
+          "use": "invalid",
+          "because": { "ar": "الهوية سليمة، لكن الكمية صفر.", "en": "Identity passed, but the quantity is zero." }
+        },
+        {
+          "when": "late && !retry",
+          "use": "timeout",
+          "because": { "ar": "انتهت مهلة الاستعلام والإعادة معطّلة.", "en": "The lookup timed out and retries are off." }
+        },
+        {
+          "when": "!dbUp",
+          "use": "db-down",
+          "because": {
+            "ar": "تأكدنا من التوصيل لكن الاتصال بقاعدة البيانات مرفوض.",
+            "en": "Coverage is confirmed but the database refuses the connection."
+          }
+        },
+        {
+          "when": "late",
+          "use": "retry",
+          "because": {
+            "ar": "تأخر أول رد. نعيد استعلام التوصيل قبل الحفظ.",
+            "en": "The first reply was late. Retry the delivery lookup before writing."
+          }
+        },
+        {
+          "use": "ok",
+          "because": { "ar": "كل الفحوصات نجحت من أول محاولة.", "en": "All checks passed on the first attempt." }
+        }
+      ],
+      "scenarios": [
+        {
+          "id": "ok",
+          "title": { "ar": "طلب ناجح", "en": "Order placed" },
+          "outcome": "success",
+          "desc": { "ar": "نحفظ الطلب ونرجّع رقمه للتطبيق.", "en": "Store the order and return its ID to the app." },
+          "given": { "token": "valid", "qty": 2, "late": false, "retry": false, "dbUp": true },
+          "steps": [
+            {
+              "id": "submit",
+              "from": "client",
+              "to": "gateway",
+              "label": { "ar": "`POST /orders`", "en": "`POST /orders`" },
+              "data": {
+                "items": [
+                  { "sku": "TSHIRT-M", "qty": "{{qty}}" }
+                ],
+                "city": "Riyadh"
+              },
+              "text": {
+                "ar": "التطبيق يرسل السلة والمدينة للبوابة. إذا فيه `token` يرسله مع الطلب.",
+                "en": "The app sends the basket, city and any available token to the gateway."
+              },
+              "channel": "cart"
+            },
+            {
+              "id": "check-token",
+              "from": "gateway",
+              "to": "auth",
+              "label": { "ar": "فحص الـ `token`", "en": "Check token" },
+              "data": { "sessionState": "{{token}}" },
+              "text": {
+                "ar": "البوابة ما تمرّر أي طلب قبل ما تسأل خدمة المصادقة.",
+                "en": "The gateway passes no request on before it asks the auth service."
+              }
+            },
+            {
+              "id": "decide-token",
+              "at": "auth",
+              "kind": "decision",
+              "label": { "ar": "هل الـ `token` سليم؟", "en": "Is the token valid?" },
+              "text": { "ar": "التوقيع صحيح والـ `token` باقي صالح.", "en": "The signature is valid and the token is still current." },
+              "decision": {
+                "q": { "ar": "هل الـ `token` سليم؟", "en": "Is the token valid?" },
+                "a": { "ar": "نعم", "en": "yes" },
+                "options": [
+                  {
+                    "label": { "ar": "نعم", "en": "yes" }
+                  },
+                  {
+                    "label": { "ar": "لا", "en": "no" },
+                    "to": "unauthorized"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "token-ok",
+              "from": "auth",
+              "to": "gateway",
+              "label": { "ar": "`200 OK`", "en": "`200 OK`" },
+              "data": { "userId": 77 },
+              "text": { "ar": "خدمة المصادقة ترجع رقم المستخدم للبوابة.", "en": "The auth service returns the user id to the gateway." }
+            },
+            {
+              "id": "forward",
+              "from": "gateway",
+              "to": "orders",
+              "label": { "ar": "`createOrder()`", "en": "`createOrder()`" },
+              "data": {
+                "userId": 77,
+                "items": [
+                  { "sku": "TSHIRT-M", "qty": "{{qty}}" }
+                ],
+                "city": "Riyadh"
+              },
+              "text": {
+                "ar": "البوابة تمرّر الطلب لخدمة الطلبات ومعه رقم المستخدم.",
+                "en": "The gateway passes the order to the order service together with the user id."
+              },
+              "channel": "cart"
+            },
+            {
+              "id": "validate",
+              "at": "orders",
+              "label": { "ar": "فحص الكمية", "en": "Check quantity" },
+              "in": { "qty": "{{qty}}" },
+              "out": { "qty": "{{qty}}", "valid": true },
+              "text": {
+                "ar": "الكمية `{{qty}}` أكبر من صفر، فنقدر نحسب الإجمالي.",
+                "en": "The quantity `{{qty}}` is positive, so we can price the order."
+              }
+            },
+            {
+              "id": "price",
+              "at": "orders",
+              "label": { "ar": "حساب الإجمالي", "en": "Calculate the total" },
+              "text": { "ar": "سعر القطعة `75 SAR`. نضربه في عدد القطع.", "en": "Multiply the unit price of `75 SAR` by the quantity." },
+              "in": { "qty": "{{qty}}", "price": 75 },
+              "out": { "qty": "{{qty}}", "price": 75, "total": "{{qty * 75}}", "currency": "SAR" },
+              "marks": { "total": "transformed" },
+              "calc": [
+                {
+                  "label": { "ar": "الإجمالي", "en": "Total" },
+                  "expr": "qty * 75",
+                  "unit": "SAR"
+                }
+              ]
+            },
+            {
+              "id": "lookup",
+              "from": "orders",
+              "to": "shipping",
+              "label": { "ar": "توصّلون للرياض؟", "en": "Is Riyadh covered?" },
+              "kind": "query",
+              "attempt": 1,
+              "text": { "ar": "نسأل عن تغطية المدينة بدون ما ننشئ شحنة.", "en": "Ask about city coverage without booking a shipment." },
+              "data": { "city": "Riyadh" },
+              "set": { "lookups": "{{lookups + 1}}" }
+            },
+            {
+              "id": "covered",
+              "from": "shipping",
+              "to": "orders",
+              "kind": "response",
+              "label": { "ar": "التوصيل متاح", "en": "Delivery available" },
+              "text": {
+                "ar": "أكدت شركة الشحن التغطية، فالحين نقدر نحاول نحفظ الطلب.",
+                "en": "The provider confirms coverage, so the service can try the write."
+              },
+              "data": { "city": "Riyadh", "covered": true }
+            },
+            {
+              "id": "save",
+              "from": "orders",
+              "to": "db",
+              "kind": "store",
+              "label": { "ar": "`INSERT order`", "en": "`INSERT order`" },
+              "data": {
+                "table": "orders",
+                "row": { "id": 1042, "userId": 77, "total": "{{qty * 75}}" }
+              },
+              "text": {
+                "ar": "خدمة الطلبات تطلب من قاعدة البيانات حفظ الطلب.",
+                "en": "The order service asks the database to store the order."
+              }
+            },
+            {
+              "id": "saved",
+              "from": "db",
+              "to": "orders",
+              "label": { "ar": "تأكيد حفظ `1042`", "en": "Commit order `1042`" },
+              "data": { "id": 1042 },
+              "set": { "status": "created", "writes": "{{writes + 1}}" },
+              "text": {
+                "ar": "قاعدة البيانات تؤكد الحفظ. من هذي اللحظة الطلب موجود فعلاً.",
+                "en": "The database confirms the write. From this moment the order really exists."
+              }
+            },
+            {
+              "id": "emit",
+              "from": "orders",
+              "to": "queue",
+              "async": true,
+              "par": "after-save",
+              "label": { "ar": "`order.created`", "en": "`order.created`" },
+              "data": { "event": "order.created", "orderId": 1042 },
+              "text": {
+                "ar": "خدمة الطلبات تنشر الحدث وما تنتظر رداً.",
+                "en": "The order service publishes the event and does not wait for a reply."
+              },
+              "set": { "events": "{{events + 1}}" },
+              "kind": "event"
+            },
+            {
+              "id": "created",
+              "from": "orders",
+              "to": "gateway",
+              "par": "after-save",
+              "label": { "ar": "`201 Created`", "en": "`201 Created`" },
+              "data": { "orderId": 1042 },
+              "text": { "ar": "وفي نفس اللحظة ترجع النتيجة للبوابة.", "en": "At the same moment it returns the result to the gateway." },
+              "kind": "response"
+            },
+            {
+              "id": "done",
+              "from": "gateway",
+              "to": "client",
+              "label": { "ar": "`201 Created`", "en": "`201 Created`" },
+              "data": { "orderId": 1042, "status": "{{ status }}" },
+              "text": { "ar": "المستخدم يشوف رقم الطلب.", "en": "The user sees the order number." },
+              "kind": "response"
+            }
+          ]
+        },
+        {
+          "id": "invalid",
+          "title": { "ar": "كمية غير صالحة", "en": "Invalid quantity" },
+          "outcome": "failure",
+          "given": { "token": "valid", "qty": 0, "late": false, "retry": false, "dbUp": true },
+          "extends": "ok",
+          "upto": "forward",
+          "desc": { "ar": "نوقف الطلب قبل استعلام الشحن.", "en": "Stop before the shipping lookup." },
+          "steps": [
+            {
+              "id": "bad-qty",
+              "at": "orders",
+              "kind": "decision",
+              "outcome": "error",
+              "label": { "ar": "رفض الكمية", "en": "Reject quantity" },
+              "text": { "ar": "الكمية صفر. أقل كمية مسموحة قطعة وحدة.", "en": "The quantity is zero. The minimum is one item." },
+              "in": { "qty": "{{qty}}" },
+              "out": { "qty": "{{qty}}", "valid": false },
+              "marks": { "qty": "rejected" }
+            },
+            {
+              "id": "bad-request",
+              "from": "orders",
+              "to": "gateway",
+              "kind": "response",
+              "outcome": "error",
+              "label": { "ar": "`400 Bad Request`", "en": "`400 Bad Request`" },
+              "text": {
+                "ar": "خدمة الطلبات ترفض السلة قبل حساب الإجمالي.",
+                "en": "The order service rejects the basket before pricing it."
+              },
+              "data": { "error": "invalid_quantity" },
+              "set": { "status": "rejected" }
+            },
+            {
+              "id": "bad-request-reply",
+              "from": "gateway",
+              "to": "client",
+              "kind": "response",
+              "outcome": "error",
+              "label": { "ar": "`400 Bad Request`", "en": "`400 Bad Request`" },
+              "text": { "ar": "التطبيق يطلب منك تعدّل الكمية.", "en": "The app asks you to correct the quantity." },
+              "data": { "error": "invalid_quantity" }
+            }
+          ],
+          "failure": {
+            "step": "bad-qty",
+            "state": "confirmed",
+            "cause": { "ar": "الكمية صفر، وأقل كمية مقبولة قطعة وحدة.", "en": "Quantity is zero and the minimum is one." },
+            "affected": ["orders", "gateway", "client"]
+          }
+        },
+        {
+          "id": "unauthorized",
+          "title": { "ar": "مستخدم غير مصرّح", "en": "Unauthorized" },
+          "outcome": "failure",
+          "desc": {
+            "ar": "الـ `token` منتهي أو غير موجود، فيتوقف الطلب عند البوابة.",
+            "en": "The token is expired or missing, so the request stops at the gateway."
+          },
+          "given": { "token": "expired", "qty": 2, "late": false, "retry": false, "dbUp": true },
+          "failure": {
+            "state": "confirmed",
+            "cause": { "ar": "خدمة المصادقة رفضت الـ `token`.", "en": "The auth service refused the token." },
+            "affected": ["gateway", "client"]
+          },
+          "steps": [
+            { "use": "ok", "upto": "check-token" },
+            {
+              "id": "decide-reject",
+              "at": "auth",
+              "kind": "decision",
+              "label": { "ar": "هل الـ `token` سليم؟", "en": "Is the token valid?" },
+              "text": {
+                "ar": "ما فيه `token` صالح، فما نقدر نحدد صاحب الطلب.",
+                "en": "Without a valid token, we cannot identify the shopper."
+              },
+              "decision": {
+                "q": { "ar": "هل الـ `token` سليم؟", "en": "Is the token valid?" },
+                "a": { "ar": "لا", "en": "no" },
+                "options": [
+                  {
+                    "label": { "ar": "نعم", "en": "yes" },
+                    "to": "ok"
+                  },
+                  {
+                    "label": { "ar": "لا", "en": "no" }
+                  }
+                ]
+              }
+            },
+            {
+              "id": "token-bad",
+              "from": "auth",
+              "to": "gateway",
+              "label": { "ar": "تعذّر التحقق `401`", "en": "Authentication failed `401`" },
+              "outcome": "error",
+              "data": { "error": "{{ token == 'expired' ? 'token_expired' : 'token_missing' }}" },
+              "text": { "ar": "خدمة المصادقة ترجع الرفض مع السبب.", "en": "The auth service returns the refusal with its reason." }
+            },
+            {
+              "id": "refresh-hint",
+              "at": "gateway",
+              "when": "token == 'expired'",
+              "label": { "ar": "اقتراح تجديد الجلسة", "en": "Suggest refreshing the session" },
+              "out": { "next": "refresh_token" },
+              "text": {
+                "ar": "إذا انتهت الصلاحية، تقترح البوابة على التطبيق يجدّد الـ `token`.",
+                "en": "For an expired token, the gateway suggests a refresh."
+              }
+            },
+            {
+              "id": "rejected",
+              "from": "gateway",
+              "to": "client",
+              "label": { "ar": "`401 Unauthorized`", "en": "`401 Unauthorized`" },
+              "outcome": "error",
+              "text": {
+                "ar": "التطبيق يعرض رسالة تسجيل الدخول. الطلب ما وصل لخدمة الطلبات أصلاً.",
+                "en": "The app shows the sign-in message. The order never reached the order service."
+              },
+              "set": { "status": "rejected" }
+            }
+          ]
+        },
+        {
+          "id": "db-down",
+          "title": { "ar": "قاعدة البيانات متوقفة", "en": "Database down" },
+          "outcome": "failure",
+          "desc": {
+            "ar": "توفر التوصيل، لكن قاعدة البيانات رفضت الاتصال.",
+            "en": "Delivery is available but the database refuses the connection."
+          },
+          "given": { "token": "valid", "qty": 2, "late": false, "retry": false, "dbUp": false },
+          "failure": {
+            "step": "db-error",
+            "state": "confirmed",
+            "cause": {
+              "ar": "قاعدة البيانات ترفض الاتصال، فما يُحفظ الطلب.",
+              "en": "The database refuses the connection, so the order is not stored."
+            },
+            "affected": ["orders", "gateway", "client"]
+          },
+          "steps": [
+            { "use": "ok", "upto": "lookup" },
+            {
+              "id": "db-wait",
+              "at": "orders",
+              "outcome": "wait",
+              "label": { "ar": "انتهت المهلة", "en": "Lookup timed out" },
+              "text": {
+                "ar": "ما وصل الرد في الوقت المحدد. للحين ما كتبنا أي طلب.",
+                "en": "No reply arrived in time. We have yet to write an order."
+              },
+              "when": "late"
+            },
+            {
+              "id": "db-retry",
+              "from": "orders",
+              "to": "shipping",
+              "label": { "ar": "إعادة الاستعلام", "en": "Retry the lookup" },
+              "kind": "query",
+              "attempt": 2,
+              "text": {
+                "ar": "نعيد نفس السؤال مرة وحدة. ركّز على عدّاد الحفظ.",
+                "en": "Repeat the same question once. Watch the write count."
+              },
+              "data": { "city": "Riyadh" },
+              "set": { "lookups": "{{lookups + 1}}" },
+              "outcome": "retry",
+              "when": "late"
+            },
+            { "use": "ok", "from": "covered", "upto": "save" },
+            {
+              "id": "db-error",
+              "from": "db",
+              "to": "orders",
+              "label": { "ar": "رفض الاتصال", "en": "Connection refused" },
+              "outcome": "error",
+              "data": { "error": "ECONNREFUSED" },
+              "set": { "status": "failed" },
+              "text": {
+                "ar": "قاعدة البيانات ما تقبل الاتصال. الطلب ما انحفظ.",
+                "en": "The database does not accept the connection. The order was not stored."
+              },
+              "kind": "response"
+            },
+            {
+              "id": "fail",
+              "from": "orders",
+              "to": "gateway",
+              "label": { "ar": "تعذّر الحفظ `503`", "en": "Write failed `503`" },
+              "outcome": "error",
+              "text": {
+                "ar": "خدمة الطلبات ما تنشر أي حدث، وترجع الخطأ للبوابة.",
+                "en": "The order service publishes no event and returns the error to the gateway."
+              },
+              "kind": "response"
+            },
+            {
+              "id": "unavailable",
+              "from": "gateway",
+              "to": "client",
+              "label": { "ar": "`503 Service Unavailable`", "en": "`503 Service Unavailable`" },
+              "outcome": "error",
+              "text": {
+                "ar": "المستخدم يشوف إن الخدمة غير متاحة الآن، وسلّته ما ضاعت.",
+                "en": "The user sees that the service is not available right now, and the cart is not lost."
+              },
+              "kind": "response"
+            }
+          ]
+        },
+        {
+          "id": "timeout",
+          "title": { "ar": "تأخّر شركة الشحن", "en": "Shipping timeout" },
+          "outcome": "failure",
+          "given": { "token": "valid", "qty": 2, "late": true, "retry": false, "dbUp": true },
+          "extends": "ok",
+          "upto": "lookup",
+          "desc": { "ar": "انتهت المهلة وما فيه إعادة، فنرجّع `504`.", "en": "The deadline expired with no retry, so return `504`." },
+          "steps": [
+            {
+              "id": "expired",
+              "at": "orders",
+              "outcome": "wait",
+              "label": { "ar": "انتهت المهلة", "en": "Lookup timed out" },
+              "text": {
+                "ar": "ما وصل الرد في الوقت المحدد. للحين ما كتبنا أي طلب.",
+                "en": "No reply arrived in time. We have yet to write an order."
+              }
+            },
+            {
+              "id": "give-up",
+              "from": "orders",
+              "to": "gateway",
+              "kind": "response",
+              "outcome": "error",
+              "label": { "ar": "`504 Gateway Timeout`", "en": "`504 Gateway Timeout`" },
+              "text": {
+                "ar": "انتهت المهلة والإعادة معطّلة، فنوقف قبل الحفظ.",
+                "en": "The deadline expired with retries disabled. Stop before writing."
+              },
+              "data": { "error": "shipping_timeout" },
+              "set": { "status": "rejected" }
+            },
+            {
+              "id": "give-up-reply",
+              "from": "gateway",
+              "to": "client",
+              "kind": "response",
+              "outcome": "error",
+              "label": { "ar": "`504 Gateway Timeout`", "en": "`504 Gateway Timeout`" },
+              "text": {
+                "ar": "التطبيق يوضّح إننا ما قدرنا نتأكد من التوصيل.",
+                "en": "The app reports that delivery could not be confirmed."
+              },
+              "data": { "error": "shipping_timeout" }
+            }
+          ],
+          "failure": {
+            "step": "expired",
+            "state": "confirmed",
+            "cause": { "ar": "انتهت المهلة وما سمحنا بإعادة الاستعلام.", "en": "The deadline elapsed and retry was disabled." },
+            "affected": ["orders", "gateway", "client"]
+          }
+        },
+        {
+          "id": "retry",
+          "title": { "ar": "نجاح بعد إعادة الاستعلام", "en": "Successful retry" },
+          "outcome": "success",
+          "given": { "token": "valid", "qty": 2, "late": true, "retry": true, "dbUp": true },
+          "extends": "timeout",
+          "upto": "expired",
+          "desc": { "ar": "استعلامين عن الشحن، وكتابة وحدة للطلب.", "en": "Two delivery lookups and one order write." },
+          "steps": [
+            {
+              "id": "second",
+              "from": "orders",
+              "to": "shipping",
+              "label": { "ar": "إعادة الاستعلام", "en": "Retry the lookup" },
+              "kind": "query",
+              "attempt": 2,
+              "text": {
+                "ar": "نعيد نفس السؤال مرة وحدة. ركّز على عدّاد الحفظ.",
+                "en": "Repeat the same question once. Watch the write count."
+              },
+              "data": { "city": "Riyadh" },
+              "set": { "lookups": "{{lookups + 1}}" },
+              "outcome": "retry"
+            },
+            { "use": "ok", "from": "covered" }
+          ]
+        }
+      ]
+    }
+  },
+  "views": [
+    {
+      "id": "overview",
+      "type": "graph",
+      "level": 1,
+      "title": { "ar": "الصورة الكبيرة", "en": "Big picture" },
+      "intro": {
+        "ar": "مثال توضيحي. تابع الطلب من المتجر، وشوف ليش نحتاج رد شركة الشحن قبل الحفظ.",
+        "en": "Illustrative example. Follow a checkout and see why we need the shipping reply before writing."
+      },
+      "nodes": [
+        "client",
+        {
+          "id": "backend",
+          "name": { "ar": "الخدمات الخلفية", "en": "Backend services" },
+          "kind": "service",
+          "summary": { "ar": "البوابة، خدمة المصادقة وخدمة الطلبات.", "en": "The gateway, the auth service and the order service." },
+          "covers": ["gateway", "auth", "orders"],
+          "drill": "detail"
+        },
+        {
+          "id": "storage",
+          "name": { "ar": "التخزين والأحداث", "en": "Storage and events" },
+          "kind": "store",
+          "summary": { "ar": "قاعدة بيانات الطلبات وطابور الأحداث.", "en": "The orders database and the event queue." },
+          "covers": ["db", "queue"],
+          "drill": "detail"
+        },
+        "shipping"
+      ],
+      "edges": [
+        {
+          "from": "client",
+          "to": "backend",
+          "label": { "ar": "`HTTPS`", "en": "`HTTPS`" }
+        },
+        {
+          "from": "backend",
+          "to": "storage",
+          "label": { "ar": "حفظ ونشر", "en": "Store and publish" }
+        },
+        {
+          "from": "backend",
+          "to": "shipping",
+          "label": { "ar": "استعلام فقط", "en": "Read only" }
+        }
+      ],
+      "flow": "place-order"
+    },
+    {
+      "id": "detail",
+      "type": "graph",
+      "level": 2,
+      "parent": "overview",
+      "title": { "ar": "مكوّنات النظام", "en": "System components" },
+      "intro": {
+        "ar": "وش يصير لو تأخر أول رد للشحن؟ فعّل التأخير وراقب `504`، ثم فعّل إعادة الاستعلام وراقب عدّاد الطلبات المحفوظة.",
+        "en": "What if the first shipping reply is late? Enable the timeout and watch for `504`. Then enable retry and watch the stored order count."
+      },
+      "nodes": ["client", "gateway", "auth", "orders", "db", "queue", "shipping"],
+      "groups": [
+        {
+          "id": "services",
+          "label": { "ar": "الخدمات الخلفية", "en": "Backend services" },
+          "nodes": ["gateway", "auth", "orders"]
+        },
+        {
+          "id": "data",
+          "label": { "ar": "التخزين والأحداث", "en": "Storage and events" },
+          "kind": "zone",
+          "nodes": ["db", "queue"]
+        }
+      ],
+      "edges": [
+        {
+          "from": "client",
+          "to": "gateway",
+          "label": { "ar": "`HTTPS`", "en": "`HTTPS`" }
+        },
+        {
+          "id": "gw-auth",
+          "from": "gateway",
+          "to": "auth",
+          "label": { "ar": "فحص الهوية", "en": "Authenticate" }
+        },
+        {
+          "from": "gateway",
+          "to": "orders",
+          "label": { "ar": "تمرير السلة", "en": "Forward basket" }
+        },
+        {
+          "from": "orders",
+          "to": "db",
+          "kind": "data",
+          "label": { "ar": "حفظ الطلب", "en": "Store order" }
+        },
+        {
+          "from": "orders",
+          "to": "queue",
+          "kind": "async",
+          "label": { "ar": "نشر الحدث", "en": "Publish event" }
+        },
+        {
+          "from": "orders",
+          "to": "shipping",
+          "label": { "ar": "فحص التغطية", "en": "Check coverage" }
+        }
+      ],
+      "flow": "place-order"
+    },
+    {
+      "id": "sequence",
+      "type": "sequence",
+      "level": 3,
+      "title": { "ar": "تسلسل الرسائل", "en": "Message sequence" },
+      "intro": {
+        "ar": "ابدأ بالإعدادات الأصلية وغيّر مدخل واحد كل مرة. لو اجتمعت أعطال، أول فحص يوقف الطلب هو اللي يحدد الرد.",
+        "en": "Start at the defaults and change one input at a time. If faults coincide, the first blocking check determines the response."
+      },
+      "flow": "place-order",
+      "frames": [
+        {
+          "kind": "par",
+          "label": { "ar": "بعد تأكيد الحفظ", "en": "after the write is confirmed" },
+          "from": "emit",
+          "to": "created"
+        },
+        {
+          "kind": "loop",
+          "label": { "ar": "استعلام التوصيل فقط", "en": "Delivery lookup only" },
+          "from": "lookup",
+          "to": "covered",
+          "scenario": "retry"
+        }
+      ],
+      "participants": ["client", "gateway", "auth", "orders", "shipping", "db", "queue"]
+    },
+    {
+      "id": "waiting",
+      "type": "timeline",
+      "level": 3,
+      "title": { "ar": "وين ننتظر في مسار الإعادة؟", "en": "Where does the retry wait?" },
+      "variant": "waterfall",
+      "intro": {
+        "ar": "لقطة ثابتة من [إعادة الاستعلام](#scenario:place-order/retry) لقطعتين. الوقت بوحدات `ticks` توضيحية. تغيير المدخلات ما يغيّر هالرسم.",
+        "en": "Fixed snapshot of the [retry path](#scenario:place-order/retry) for two items. Time uses illustrative ticks. The live inputs leave this chart unchanged."
+      },
+      "lanes": ["client", "gateway", "auth", "orders", "shipping", "db", "queue"],
+      "unit": "ticks",
+      "measured": false,
+      "spans": [
+        {
+          "id": "submit",
+          "lane": "client",
+          "start": 0,
+          "end": 1,
+          "label": { "ar": "إرسال السلة", "en": "Send basket" },
+          "text": {
+            "ar": "العميل يرسل الكمية والمدينة. [ارجع للخطوة](#step:place-order/retry/submit)",
+            "en": "The app submits quantity and city. [Open step](#step:place-order/retry/submit)"
+          },
+          "kind": "request"
+        },
+        {
+          "id": "check-token",
+          "lane": "auth",
+          "start": 1,
+          "end": 2,
+          "label": { "ar": "فحص الهوية", "en": "Authenticate" },
+          "after": ["submit"],
+          "text": {
+            "ar": "لازم نعرف صاحب الطلب قبل ما نكمل. [ارجع للخطوة](#step:place-order/retry/check-token)",
+            "en": "Identify the shopper before proceeding. [Open step](#step:place-order/retry/check-token)"
+          },
+          "kind": "query"
+        },
+        {
+          "id": "forward",
+          "lane": "gateway",
+          "start": 2,
+          "end": 3,
+          "label": { "ar": "تمرير الطلب", "en": "Forward order" },
+          "after": ["check-token"],
+          "text": {
+            "ar": "البوابة تضيف رقم المستخدم للسلة. [ارجع للخطوة](#step:place-order/retry/forward)",
+            "en": "The gateway attaches the user ID to the basket. [Open step](#step:place-order/retry/forward)"
+          },
+          "kind": "request"
+        },
+        {
+          "id": "validate",
+          "lane": "orders",
+          "start": 3,
+          "end": 4,
+          "label": { "ar": "فحص الكمية", "en": "Check quantity" },
+          "after": ["forward"],
+          "text": {
+            "ar": "قطعتين تتجاوز الحد الأدنى. [ارجع للخطوة](#step:place-order/retry/validate)",
+            "en": "Two items clear the minimum. [Open step](#step:place-order/retry/validate)"
+          },
+          "kind": "decision"
+        },
+        {
+          "id": "price",
+          "lane": "orders",
+          "start": 4,
+          "end": 5,
+          "label": { "ar": "حساب السعر", "en": "Price basket" },
+          "after": ["validate"],
+          "text": {
+            "ar": "قطعتين بسعر `75 SAR` لكل وحدة تعطي `150 SAR`. [ارجع للخطوة](#step:place-order/retry/price)",
+            "en": "Two items at `75 SAR` each total `150 SAR`. [Open step](#step:place-order/retry/price)"
+          },
+          "kind": "compute"
+        },
+        {
+          "id": "lookup",
+          "lane": "shipping",
+          "start": 5,
+          "end": 8,
+          "label": { "ar": "الاستعلام الأول", "en": "First lookup" },
+          "after": ["price"],
+          "text": {
+            "ar": "شركة الشحن تستقبل الاستعلام. ما وصلنا رد ضمن المهلة. [ارجع للخطوة](#step:place-order/retry/lookup)",
+            "en": "The provider receives the lookup. No response arrives by the deadline. [Open step](#step:place-order/retry/lookup)"
+          },
+          "kind": "query"
+        },
+        {
+          "id": "expired",
+          "lane": "orders",
+          "start": 5,
+          "end": 8,
+          "label": { "ar": "انتظار ينتهي بمهلة", "en": "Wait until timeout" },
+          "outcome": "wait",
+          "after": ["price"],
+          "text": {
+            "ar": "خدمة الطلبات تنتظر نفس الاستعلام، عشان كذا الفترتين تتداخل. [ارجع للخطوة](#step:place-order/retry/expired)",
+            "en": "The order service waits on that same lookup, so the intervals overlap. [Open step](#step:place-order/retry/expired)"
+          },
+          "kind": "compute"
+        },
+        {
+          "id": "second",
+          "lane": "shipping",
+          "start": 8,
+          "end": 10,
+          "label": { "ar": "الاستعلام الثاني", "en": "Second lookup" },
+          "outcome": "retry",
+          "after": ["expired"],
+          "text": {
+            "ar": "نكرر الاستعلام فقط. عدد الطلبات المحفوظة للحين صفر. [ارجع للخطوة](#step:place-order/retry/second)",
+            "en": "Repeat just the lookup. The number of saved orders is still zero. [Open step](#step:place-order/retry/second)"
+          },
+          "kind": "query"
+        },
+        {
+          "id": "covered",
+          "lane": "orders",
+          "start": 10,
+          "end": 11,
+          "label": { "ar": "تأكيد التغطية", "en": "Confirm coverage" },
+          "after": ["second"],
+          "text": {
+            "ar": "نجاح المحاولة الثانية يسمح بالحفظ. [ارجع للخطوة](#step:place-order/retry/covered)",
+            "en": "The second lookup succeeds, allowing the write. [Open step](#step:place-order/retry/covered)"
+          },
+          "kind": "response"
+        },
+        {
+          "id": "save",
+          "lane": "db",
+          "start": 11,
+          "end": 12,
+          "label": { "ar": "حفظ الطلب", "en": "Store order" },
+          "after": ["covered"],
+          "text": {
+            "ar": "نطلب كتابة صف واحد. [ارجع للخطوة](#step:place-order/retry/save)",
+            "en": "Request one row insert. [Open step](#step:place-order/retry/save)"
+          },
+          "kind": "store"
+        },
+        {
+          "id": "saved",
+          "lane": "orders",
+          "start": 12,
+          "end": 13,
+          "label": { "ar": "تأكيد الحفظ", "en": "Confirm write" },
+          "after": ["save"],
+          "text": {
+            "ar": "الحين صار عندنا رقم طلب محفوظ. [ارجع للخطوة](#step:place-order/retry/saved)",
+            "en": "Now we have a stored order ID. [Open step](#step:place-order/retry/saved)"
+          },
+          "kind": "response"
+        },
+        {
+          "id": "emit",
+          "lane": "queue",
+          "start": 13,
+          "end": 14,
+          "label": { "ar": "نشر الحدث", "en": "Publish event" },
+          "after": ["saved"],
+          "text": {
+            "ar": "ننشر `order.created` بالتزامن مع الرد. [ارجع للخطوة](#step:place-order/retry/emit)",
+            "en": "Publish `order.created` alongside the reply. [Open step](#step:place-order/retry/emit)"
+          },
+          "kind": "event"
+        },
+        {
+          "id": "created",
+          "lane": "gateway",
+          "start": 13,
+          "end": 14,
+          "label": { "ar": "استلام النتيجة", "en": "Receive result" },
+          "outcome": "ok",
+          "after": ["saved"],
+          "text": {
+            "ar": "نرسل `201` بدون انتظار معالجة الحدث. [ارجع للخطوة](#step:place-order/retry/created)",
+            "en": "Send `201` without waiting for event processing. [Open step](#step:place-order/retry/created)"
+          },
+          "kind": "response"
+        },
+        {
+          "id": "done",
+          "lane": "client",
+          "start": 14,
+          "end": 15,
+          "label": { "ar": "عرض رقم الطلب", "en": "Show order ID" },
+          "outcome": "ok",
+          "after": ["created"],
+          "text": {
+            "ar": "التطبيق يعرض `1042` بعد وصول الرد. [ارجع للخطوة](#step:place-order/retry/done)",
+            "en": "The app shows `1042` after receiving the response. [Open step](#step:place-order/retry/done)"
+          },
+          "kind": "render"
+        }
+      ]
+    },
+    {
+      "id": "payload",
+      "type": "data",
+      "level": 4,
+      "title": { "ar": "من الكمية إلى رقم الطلب", "en": "From quantity to order ID" },
+      "intro": {
+        "ar": "غيّر الكمية وراقب `total`. جرّب صفر، ولاحظ عند أي خطوة تختفي بيانات الحفظ.",
+        "en": "Change quantity and watch `total`. Try zero and see where the write disappears."
+      },
+      "flow": "place-order",
+      "lineage": [
+        {
+          "from": "submit:items[0].qty",
+          "to": "forward:items[0].qty",
+          "op": { "ar": "نمرّر الكمية", "en": "Forward quantity" }
+        },
+        {
+          "from": "forward:items[0].qty",
+          "to": "price:total",
+          "op": { "ar": "نضرب في `75 SAR`", "en": "Multiply by `75 SAR`" }
+        },
+        {
+          "from": "price:total",
+          "to": "save:row.total",
+          "op": { "ar": "نكتب الإجمالي", "en": "Write the total" }
+        },
+        {
+          "from": "saved:id",
+          "to": "emit:orderId",
+          "op": { "ar": "نربط الحدث بالطلب", "en": "Identify the order" }
+        },
+        {
+          "from": "saved:id",
+          "to": "done:orderId",
+          "op": { "ar": "نعرض نفس الرقم", "en": "Show the same ID" }
+        }
+      ]
+    },
+    {
+      "id": "notes",
+      "type": "notes",
+      "title": { "ar": "الخلاصة وتشخيص الأعطال", "en": "Summary and troubleshooting" },
+      "blocks": [
+        {
+          "t": "h",
+          "text": { "ar": "ستة مسارات لطلب واحد", "en": "Six paths for one request" }
+        },
+        {
+          "t": "table",
+          "head": [
+            { "ar": "السيناريو", "en": "Scenario" },
+            { "ar": "وش يسبّبه", "en": "What causes it" },
+            { "ar": "وش يشوف المستخدم", "en": "What the user sees" }
+          ],
+          "rows": [
+            [
+              { "ar": "[نجاح](#scenario:place-order/ok)", "en": "[Success](#scenario:place-order/ok)" },
+              { "ar": "كل الشروط متوفرة", "en": "All checks pass" },
+              { "ar": "`201 Created`", "en": "`201 Created`" }
+            ],
+            [
+              {
+                "ar": "[فشل التحقق](#scenario:place-order/unauthorized)",
+                "en": "[Unauthorized](#scenario:place-order/unauthorized)"
+              },
+              { "ar": "الـ `token` منتهي أو مفقود", "en": "Expired or missing token" },
+              { "ar": "`401 Unauthorized`", "en": "`401 Unauthorized`" }
+            ],
+            [
+              { "ar": "[مدخل غير صالح](#scenario:place-order/invalid)", "en": "[Invalid input](#scenario:place-order/invalid)" },
+              { "ar": "الكمية صفر", "en": "Quantity is zero" },
+              { "ar": "`400 Bad Request`", "en": "`400 Bad Request`" }
+            ],
+            [
+              { "ar": "[انتهاء المهلة](#scenario:place-order/timeout)", "en": "[Timeout](#scenario:place-order/timeout)" },
+              { "ar": "تأخّر الرد والإعادة معطّلة", "en": "Late reply, retry off" },
+              { "ar": "`504 Gateway Timeout`", "en": "`504 Gateway Timeout`" }
+            ],
+            [
+              { "ar": "[فشل الحفظ](#scenario:place-order/db-down)", "en": "[Write failed](#scenario:place-order/db-down)" },
+              { "ar": "قاعدة البيانات ترفض الاتصال", "en": "Database refuses connection" },
+              { "ar": "`503 Service Unavailable`", "en": "`503 Service Unavailable`" }
+            ],
+            [
+              { "ar": "[إعادة ناجحة](#scenario:place-order/retry)", "en": "[Successful retry](#scenario:place-order/retry)" },
+              { "ar": "تأخّر أول رد ونجح الاستعلام الثاني", "en": "Second lookup succeeds after timeout" },
+              { "ar": "`201 Created`", "en": "`201 Created`" }
+            ]
+          ]
+        },
+        {
+          "t": "callout",
+          "tone": "model",
+          "title": { "ar": "القاعدة اللي تثبت في الذهن", "en": "The rule to remember" },
+          "text": {
+            "ar": "نتحقق من الهوية والكمية، ثم نسأل عن التوصيل. نقدر نعيد الاستعلام بدون ما نكرر الطلب. بعد تأكيد الحفظ نرسل `order.created` ونرجّع رقم الطلب.",
+            "en": "Check identity and quantity, then ask about delivery. We can repeat the lookup without duplicating the order. Once storage confirms the write, publish `order.created` and return the order ID."
+          }
+        },
+        {
+          "t": "steps",
+          "title": { "ar": "جرّب عطلين مع بعض", "en": "Combine two faults" },
+          "items": [
+            {
+              "ar": "اختر [تعطّل قاعدة البيانات](#scenario:place-order/db-down) ثم غيّر الكمية إلى صفر. توقّع `400` بدون اتصال بقاعدة البيانات.",
+              "en": "Select [database down](#scenario:place-order/db-down), then set quantity to zero. Expect `400` without a database call."
+            },
+            {
+              "ar": "خلّ الـ `token` ينتهي والكمية تظل صفر. الحين تتوقف عند `401` لأن الهوية تنفحص أول.",
+              "en": "Expire the token while keeping quantity at zero. Now expect `401` because identity is checked first."
+            }
+          ]
+        },
+        {
+          "t": "h",
+          "text": { "ar": "كيف نفسّر `ECONNREFUSED`؟", "en": "What can explain `ECONNREFUSED`?" }
+        },
+        {
+          "t": "hypotheses",
+          "items": [
+            {
+              "claim": { "ar": "قاعدة البيانات نفسها متوقفة.", "en": "The database itself is down." },
+              "state": "suspected",
+              "for": [
+                {
+                  "ar": "الخطأ هو `ECONNREFUSED`، يعني ما فيه أحد يستقبل الاتصال.",
+                  "en": "The error is `ECONNREFUSED`, so nothing accepts the connection."
+                }
+              ],
+              "against": [
+                {
+                  "ar": "ما عندنا فحص مباشر لحالة قاعدة البيانات في هذا المثال.",
+                  "en": "This example has no direct check of the database state."
+                }
+              ]
+            },
+            {
+              "claim": {
+                "ar": "عنوان قاعدة البيانات في إعدادات الخدمة غلط.",
+                "en": "The database address in the service configuration is wrong."
+              },
+              "state": "untested",
+              "against": [
+                {
+                  "ar": "الخطأ ما يحدّد إذا العنوان صحيح. قارن إعداد الاتصال بعنوان الخدمة قبل إعادة التشغيل.",
+                  "en": "The error cannot confirm the address. Compare the configured endpoint to the service address before restarting."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "t": "quiz",
+          "q": {
+            "ar": "ليش الحدث `order.created` ما يُنشر إذا فشل الحفظ؟",
+            "en": "Why is the `order.created` event not published when the write fails?"
+          },
+          "options": [
+            { "ar": "لأن الطابور متوقف أيضاً", "en": "Because the queue is down too" },
+            {
+              "ar": "لأن الحدث يُنشر بعد تأكيد الحفظ فقط",
+              "en": "Because the event is published only after the write is confirmed"
+            },
+            { "ar": "لأن البوابة تمنعه", "en": "Because the gateway blocks it" }
+          ],
+          "answer": 1,
+          "why": {
+            "ar": "لو انتشر الحدث قبل الحفظ، باقي النظام يتصرف على طلب غير موجود.",
+            "en": "If the event went out before the write, the rest of the system would act on an order that does not exist."
+          }
+        }
+      ],
+      "level": 5
+    }
+  ],
+  "tour": {
+    "title": { "ar": "طلب واحد وستة مسارات", "en": "One order, six paths" },
+    "stops": [
+      {
+        "view": "overview",
+        "title": { "ar": "ابدأ من الصورة الكبيرة", "en": "Start with the big picture" },
+        "text": {
+          "ar": "كل اللي بين التطبيق والتخزين نسمّيه هنا «الخدمات الخلفية». بعدين نفتحها.",
+          "en": "Everything between the app and storage is called \"backend services\" here. We open it later."
+        },
+        "focus": ["backend"]
+      },
+      {
+        "view": "detail",
+        "title": { "ar": "التحقق أولاً", "en": "The check comes first" },
+        "text": {
+          "ar": "قبل أي شيء، البوابة تسأل خدمة المصادقة عن الـ `token`.",
+          "en": "Before anything else, the gateway asks the auth service about the token."
+        },
+        "at": { "scenario": "ok", "step": "check-token" },
+        "play": true
+      },
+      {
+        "view": "sequence",
+        "title": { "ar": "وإذا الـ `token` غير موجود؟", "en": "And when the token is missing?" },
+        "text": {
+          "ar": "نفس البداية، لكن الرد من خدمة المصادقة يتغيّر.",
+          "en": "The same beginning, but the reply from the auth service changes."
+        },
+        "at": {
+          "scenario": "unauthorized",
+          "values": { "token": "missing" },
+          "step": "token-bad"
+        },
+        "predict": {
+          "q": { "ar": "وش ترجع خدمة المصادقة؟", "en": "What does the auth service return?" },
+          "options": [
+            { "ar": "`200 OK`", "en": "`200 OK`" },
+            { "ar": "تعذّر التحقق `401`", "en": "Authentication failed `401`" },
+            { "ar": "`503 Service Unavailable`", "en": "`503 Service Unavailable`" }
+          ],
+          "answer": 1,
+          "why": {
+            "ar": "بدون `token` ما تعرف الخدمة مين المستخدم، فترفض.",
+            "en": "Without a token the service does not know who the user is, so it refuses."
+          }
+        }
+      },
+      {
+        "view": "payload",
+        "title": { "ar": "الكمية صفر", "en": "Zero quantity" },
+        "text": { "ar": "هنا تقدر تشوف الحقل المرفوض قبل أي استعلام.", "en": "Locate the rejected field before any lookup." },
+        "at": { "scenario": "invalid", "step": "bad-qty" }
+      },
+      {
+        "view": "detail",
+        "title": { "ar": "وإذا تعطّلت قاعدة البيانات؟", "en": "And when the database is down?" },
+        "text": {
+          "ar": "التحقق ينجح، والفشل يظهر عند أول محاولة حفظ.",
+          "en": "The check passes, and the failure shows at the first attempt to write."
+        },
+        "at": { "scenario": "db-down", "step": "db-error" },
+        "play": true,
+        "focus": ["db", "orders"]
+      },
+      {
+        "view": "sequence",
+        "title": { "ar": "انتهت المهلة", "en": "Timeout" },
+        "text": { "ar": "توقّع وش يصير لعدد الكتابات لو أعدنا الاستعلام.", "en": "Predict the write count if we retry the lookup." },
+        "at": { "scenario": "timeout", "step": "give-up" }
+      },
+      {
+        "view": "detail",
+        "title": { "ar": "استعلامين وحفظ واحد", "en": "Two lookups, one write" },
+        "text": {
+          "ar": "ابدأ من المحاولة الثانية وراقب العدّادات إلى أن يصل رقم الطلب.",
+          "en": "Start at the second lookup and follow the counters until the ID arrives."
+        },
+        "at": { "scenario": "retry", "step": "second" },
+        "play": true
+      }
+    ]
+  },
+  "glossary": [
+    {
+      "term": "token",
+      "def": {
+        "ar": "بيان يرسله التطبيق عشان خدمة الهوية تتحقق من الجلسة. نمثّل حالته فقط.",
+        "en": "A credential used to verify a session. We model only its state."
+      },
+      "aka": ["access token", "JWT"]
+    },
+    {
+      "id": "event",
+      "term": "order.created",
+      "def": {
+        "ar": "رسالة تقول لباقي النظام إن طلباً جديداً انحفظ.",
+        "en": "A message that tells the rest of the system that a new order was stored."
+      }
+    },
+    {
+      "term": "retry",
+      "def": {
+        "ar": "إعادة تنفيذ عملية بعد تعثّرها. هنا نعيد الاستعلام عن التوصيل مرة وحدة.",
+        "en": "Repeating a failed operation. Here only the delivery lookup gets one retry."
+      }
+    }
+  ]
+}
