@@ -69,6 +69,18 @@ export function publicApi(store, { actions, stage, motion, sandbox, errors, desc
   }
   return {
     version: VERSION, ready: settled(), state, settled, errors,
+    player() {
+      const player = stage.invoke('continuous');
+      if (!player) return null;
+      return {
+        kind: player.kind,
+        reset: player.reset,
+        async step() {
+          const result = await player.step();
+          if (result) return plain({ time: result.time, readouts: result.readouts });
+        }
+      };
+    },
     go: call(actions.go), level: call(actions.level), select: call(sel => actions.select({ sel, origin: 'reader' })),
     seek: call(actions.seek), next: call(actions.next), prev: call(actions.prev), play: call(actions.play),
     pause: call(actions.pause), restart: call(actions.restart),

@@ -133,8 +133,8 @@ Use `--merge-base` only for `range` with a head, for example to compare a branch
 with its fork point. Keep revisions separate. Scope the page to the same paths
 and revisions. Identify what changed, why if known, risk, and checks still
 needed. Distinguish suggested checks from ones that actually passed.
-For a browser page use `notes` with a table or `diff` and references to the
-current code. See [views.md](views.md) for the CLI-only Git view.
+Use a [changes view](views.md#changes) to show the diff, link the current
+code and explain how behavior changed.
 
 ## Privacy and redaction
 

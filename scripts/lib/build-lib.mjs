@@ -30,8 +30,18 @@ function fingerprint(data) {
   return { sha256: createHash('sha256').update(data).digest('hex'), bytes: data.length };
 }
 
+// The Node registry imports schemas, their models and the built-in tracers.
+// Page-only modules and styles have already been bundled into dist.
+export function runtimeFile(path) {
+  if (!path.startsWith('engine/')) return true;
+  if (/^engine\/(dist|vendor)\//.test(path) || path === 'engine/template.html') return true;
+  if (path === 'engine/src/version.js' || path.startsWith('engine/src/tracers/')) return true;
+  if (path.startsWith('engine/src/shared/')) return !/\/(index|jsondiff|tour|unidiff)\.js$/.test(path);
+  return /^engine\/src\/views\/(?:[^/]+\/schema|custom\/inputs|(?:algorithm|changes|chart|graph|sequence|timeline)\/model)\.js$/.test(path);
+}
+
 /** @param {string} rootDir */
-export function computeInputsHash(rootDir) {
+export function computeInputsHash(rootDir, runtime = false) {
   const paths = [dagre, prism, temml, 'engine/template.html', 'package.json'];
   function collect(dir) {
     for (const entry of entries(join(rootDir, dir))) {
@@ -45,8 +55,9 @@ export function computeInputsHash(rootDir) {
 
   const hash = createHash('sha256');
   // A standalone page source tree may use the Worker shipped with this builder.
-  if (!existsSync(join(rootDir, sandbox))) hash.update(bundle({ entry: sandbox, rootDir: runtimeRoot }).code);
+  if (!runtime && !existsSync(join(rootDir, sandbox))) hash.update(bundle({ entry: sandbox, rootDir: runtimeRoot }).code);
   for (const path of paths.sort()) {
+    if (runtime && !runtimeFile(path)) continue;
     const data = path === 'package.json' ? Buffer.from(version(rootDir)) : readFileSync(join(rootDir, path));
     // Frame each input so adjacent paths and arbitrary file bytes cannot run together.
     hash.update(JSON.stringify([path, data.length])).update(data);
@@ -59,7 +70,9 @@ export function isDistFresh(rootDir) {
   const dist = join(rootDir, 'engine/dist');
   try {
     const manifest = JSON.parse(readFileSync(join(dist, 'manifest.json'), 'utf8'));
-    if (manifest?.version !== version(rootDir) || manifest.inputsHash !== computeInputsHash(rootDir)) return false;
+    const runtime = !existsSync(join(rootDir, 'engine/src/main.js'));
+    const expectedHash = runtime ? manifest?.runtimeHash : manifest?.inputsHash;
+    if (manifest?.version !== version(rootDir) || expectedHash !== computeInputsHash(rootDir, runtime)) return false;
     const outputs = ['vx.js', 'vx.css', 'vendor.js', 'schemas.node.mjs', 'sandbox.js'];
     return outputs.every(name => {
       const { sha256, bytes } = fingerprint(readFileSync(join(dist, name)));
@@ -178,7 +191,8 @@ export function build(rootDir) {
   };
 
   const dist = join(rootDir, 'engine/dist');
-  const manifest = { version: version(rootDir), files: {}, inputsHash: computeInputsHash(rootDir) };
+  const manifest = { version: version(rootDir), files: {}, inputsHash: computeInputsHash(rootDir),
+    runtimeHash: computeInputsHash(rootDir, true) };
   mkdirSync(dist, { recursive: true });
   for (const [name, content] of Object.entries(outputs)) {
     const data = Buffer.from(content);

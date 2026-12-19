@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Added algorithm, simulation, chart, custom, compare and changes views, bringing
+  the viewer to eleven view types.
+- Connected `render --check` and `render --open` to the browser commands.
+- Updated Worker checks to report the view and failed operation, handle
+  simulation restarts and exclude time spent in hidden tabs from budgets.
+- Trimmed installations and portable archives to the CLI, prebuilt viewer,
+  runtime dependencies, examples, reference material and licences.
+
 ## 0.1.0
 
 - Added the Claude Code and Codex skill, shared installer and portable archive.
@@ -8,5 +18,4 @@
 - Added scenario selection, editable inputs, playback, tours and quizzes.
 - Added source excerpts, Git summaries, redaction, evidence checks and the local library.
 - Added optional browser checks and PNG screenshots.
-- Included bilingual examples and authoring guides. The CLI accepts changes,
-  tracer, simulation and custom view specs that the browser cannot display yet.
+- Included bilingual examples and authoring guides.

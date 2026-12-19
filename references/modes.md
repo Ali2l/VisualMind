@@ -11,18 +11,18 @@ It creates no views or controls by itself.
 | `--deep` | Cover levels 1 through 5. Add a `sequence`, `data` snapshots, internals and failure analysis. | Cite code paths, assumptions and gaps. Validation looks for at least three distinct levels. |
 | `--flow` | Bind a `graph`, `sequence` or `data` view to one flow at level 3. Include a success and relevant alternatives. | Check each hop and branch. Cite steps on a code-derived path. Separate observed runs from possible paths. |
 | `--architecture` | Show a level 2 `graph` with groups for boundaries and labeled edges. Drill into one subsystem if needed. | Trace each dependency. Mark inferred links and unknown external behavior. |
-| `--interactive` | At level 3 bind a flow with `inputs`. Show a changed decision, value or outcome in `sequence` or `data`. | Distinguish synthetic input from verified branching rules. Include at least one input. |
+| `--interactive` | Give the reader an input that changes a flow, an algorithm trace or a chart. Use `custom` for interactions that need a new control. | Include explicit `inputs` or `params`. Check that changing a value has a visible effect. |
 | `--debug` | At levels 3 to 5 compare expected and failing scenarios. Add a `notes` view with a `hypotheses` block and impact. | Include `outcome` of `failure`. Rank claims, cite evidence for and against, and keep suspected causes `suspected`. |
-| `--compare` | Use a `notes` table at level 2 or 5 with the same criteria and worked example for all options. | Cite comparable facts and call out unknowns. Omit `compare` from metadata because the required view type is unavailable. |
-| `--changes` | Use `notes` with `diff` or a table, plus a `graph` or `sequence` for affected behavior at levels 2 to 5. | Scope a read-only Git comparison or use changes visible in the conversation. Attribute only established work. Only the CLI-only `changes` view satisfies the mode check. |
+| `--compare` | Use a `compare` view with two to four panes, a common example and one value per pane for each criterion. | Cite comparable facts and call out unknowns. Explain when each option fits. |
+| `--changes` | Use a `changes` view with a diff or paired graphs. Explain effects, risks and verification steps. | Scope a read-only Git comparison with `--root` or use supplied files. Label proposals clearly. |
 | `--teach` | Guide the reader from level 1 to a worked example. Supply `tour.stops`, a prediction and a `quiz` in `notes`. | State analogy limits. Ground the correct answer and explain it. The mode requires an explicit tour. |
-| `--algorithm` | At levels 3 and 4 trace comparisons and variables with `sequence`, `watch` and `data`. Let the reader edit a bounded input. | Show a hand-worked example as illustrative or cite the specific implementation. Only the CLI-only `algorithm` view satisfies the mode check. |
+| `--algorithm` | Use an `algorithm` view at level 3 or 4 with a built-in algorithm, precomputed frames or an author tracer. | Check the initial input, key comparisons and final state. Cite the implementation for code-derived traces. |
 | `--data` | Use `data` at level 3 or 4. Show before and after, marks and field lineage. | Cite real transformations. Use synthetic records and explain any masked fields. |
-| `--what-if` | Show a level 3 flow with an input, `select`, named scenarios and `given` values. | State the changed assumption and label imagined outcomes `hypothetical`. Include at least one input. |
+| `--what-if` | Use flow inputs to switch scenarios, `chart` parameters to vary a curve or `simulation` presets to compare model runs. | Include an input or parameter, state assumptions and label imagined outcomes `hypothetical`. |
 | `--quick` | Give a compact inline answer or exactly one visible view, usually level 1, without a tour. One language is enough. | Keep the evidence labels and material uncertainties. Never declare both `quick` and `deep`. |
 | `--arabic` | Write Arabic only. Set `meta.lang` to `ar` and list only `ar` in `meta.langs`. Keep technical tokens in English. | Preserve source text and labels of certainty. |
 | `--english` | Write English only. Use `en` for both the initial language and the only language in the list. | Keep identifiers and citations verbatim. |
-| `--html` | Build an offline page even for a small question. Use the subject's depth. | Validate, render, check, and disclose any skipped check. |
+| `--html` | Build an offline page even for a small question. Use the subject's depth. | Validate and use `render --check` for desktop or `check --mobile` for both sizes. Add `--open` to render where permitted. Disclose skipped checks. |
 | `--inline` | Answer in chat. Give a text diagram, three to six steps and the mental model. Create no file. | Cite relevant files and lines in chat. Qualify uncertainty. |
 | `--save` | Produce a page and use plain `render` even for a quick answer. Inspect `saved` in the receipt. | Review redactions before keeping a page. Report temporary storage if the library was unavailable. |
 
@@ -33,8 +33,9 @@ It creates no views or controls by itself.
 - Combine subject, depth, language and output. For `--flow --what-if` a single
   sequence can cover both. Declare both modes when the flow is bound and has inputs.
   A request to keep the answer in chat takes priority over saving a file.
-- `W400` means a declared ingredient is missing. For a browser fallback, state the
-  substitution and list only modes actually supplied, such as `flow` and `interactive`.
-  See [views.md](views.md) for the CLI and browser registries.
+- `W400` means a declared ingredient is missing. Add the required view or
+  interaction, or remove the unfulfilled mode. See [views.md](views.md) for
+  examples of all eleven views. A view type such as `chart` is distinct from a
+  request flag such as `--what-if`.
 - Evidence rules apply at every depth. Read [evidence.md](evidence.md) before
   describing a real system. Read [format.md](format.md) for the exact field shapes.

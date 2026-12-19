@@ -1,17 +1,15 @@
 # View recipes
 
-Use `notes`, `graph`, `sequence`, `timeline` and `data` for a browser page.
-The CLI also accepts `changes`, `algorithm`, `simulation` and `custom`. Those four
-can produce HTML, but the page rejects their types during startup. A single
-unsupported view prevents the whole document from opening, even if hidden.
-`chart` and `compare` are absent from both registries. Use a `notes` table for
-quantities or criteria, and a shared flow for alternative paths.
+All eleven view types below work in the offline viewer. Each JSON example is
+a complete document. To try one, save it as a spec, validate it and render it
+with `node scripts/vx.mjs render "<spec>" --temp`. For a file-based tracer,
+simulation or custom view, also save the linked JavaScript beside the spec
+in a private work folder as described in [custom-code.md](custom-code.md).
 
-Each example below is a complete document from [examples](../examples).
-From the skill directory, use `node scripts/vx.mjs examples NAME` to print one.
-The last three JSON examples are fragments of their linked files. Each fragment
-is a complete spec at `views[0].blocks[0].value`. Read [custom-code.md](custom-code.md)
-for the paired JavaScript and how to render them outside a Git worktree.
+Use `node scripts/vx.mjs examples NAME` to print a [shipped document](../examples).
+For runnable pages try `algorithm-binary-search`, `simulation-pendulum`,
+`compare-rest-graphql` or `changes`. The shorter names `algorithm`, `simulation`
+and `custom` open guides containing the spec and companion code as text.
 
 All views require `id`, `type` and `title`. Optional fields are `intro`, `level`,
 `basis`, `notes`, `hidden` and `parent`. A parent defaults the child's level to 4.
@@ -79,7 +77,7 @@ Block text is static. Keep dynamic captions on steps.
 | `hypotheses` | `items` with `claim` and `state` (`confirmed`, `suspected`, `ruled-out` or `untested`). Add `for`, `against` and `refs`. |
 | `quiz` | `q`, `options`, zero-based `answer` and optional `why` |
 | `formula` | `tex` and optional `text`. Let the renderer produce MathML. |
-| `figure` | `view` and optional `height` from 120 to 2000, default 320. Use a `#view:ID` link instead in this build. No browser schema currently opts into figure mounting. |
+| `figure` | `view` and optional `height` from 120 to 2000, default 320. For `notes`, `custom` and `compare` targets, use a `#view:ID` link. |
 
 ## graph
 
@@ -307,11 +305,95 @@ Default level 3. Choose an explicit `stages` list or a `flow`.
   stage id alone for its root or `stageId:path` for a real field. Paths are
   relative to the stage value. Links with absent endpoints cannot highlight.
 
+## chart
+
+Use a chart to see a trend, compare quantities or inspect how a function
+responds to a parameter. Give the axes meaningful units. Default level 3.
+
+```json
+{
+  "vx": 1,
+  "meta": {
+    "title": { "ar": "الحجوزات حسب اليوم", "en": "Bookings by day" },
+    "basis": "illustrative"
+  },
+  "views": [{
+    "id": "bookings", "type": "chart", "kind": "bar",
+    "title": { "ar": "متى زاد عدد الحجوزات؟", "en": "When did bookings rise?" },
+    "x": { "label": { "ar": "اليوم", "en": "Day" } },
+    "y": { "min": 0, "label": { "ar": "عدد الحجوزات", "en": "Bookings" } },
+    "series": [{
+      "name": { "ar": "مؤكدة", "en": "Confirmed" },
+      "points": [[1, 12], [2, 18], [3, 15]]
+    }]
+  }]
+}
+```
+
+- For `line`, `scatter` and `bar`, supply named series with `points` as
+  `[x, y]` pairs or objects with `x`, `y` and optional `label` and `text`.
+  Give measured results a `source` with status and references.
+- For `function`, give each series a bare expression in `fn` and set
+  `x.domain` to increasing bounds. Expressions can use `x` and `params` ids.
+  A line chart can also include a function series.
+- For `heatmap`, supply `matrix` with `rows`, `cols` and matching numeric
+  `values`. Omit `series`.
+
+## compare
+
+Use two to four panes to answer the same question about several alternatives.
+Each pane names an existing view. The supporting views can be hidden from the
+view picker. Default level 5.
+
+```json
+{
+  "vx": 1,
+  "meta": {
+    "title": { "ar": "مساران للحجز", "en": "Two booking paths" },
+    "basis": "illustrative", "modes": ["compare"]
+  },
+  "entities": {
+    "app": { "name": { "ar": "التطبيق", "en": "App" } },
+    "queue": { "name": { "ar": "الطابور", "en": "Queue" } },
+    "store": { "name": { "ar": "السجل", "en": "Ledger" } }
+  },
+  "views": [
+    {
+      "id": "direct", "type": "graph", "hidden": true,
+      "title": { "ar": "مباشر", "en": "Direct" }, "nodes": ["app", "store"],
+      "edges": [{ "from": "app", "to": "store" }]
+    },
+    {
+      "id": "queued", "type": "graph", "hidden": true,
+      "title": { "ar": "عبر الطابور", "en": "Queued" }, "nodes": ["app", "queue", "store"],
+      "edges": [{ "from": "app", "to": "queue" }, { "from": "queue", "to": "store" }]
+    },
+    {
+      "id": "paths", "type": "compare",
+      "title": { "ar": "من يستقبل الطلب أولاً؟", "en": "Who receives the request first?" },
+      "panes": [
+        { "view": "direct", "title": { "ar": "مباشر", "en": "Direct" } },
+        { "view": "queued", "title": { "ar": "عبر الطابور", "en": "Queued" } }
+      ],
+      "criteria": [{
+        "name": { "ar": "أول مستلم", "en": "First recipient" },
+        "values": [{ "ar": "السجل", "en": "Ledger" }, { "ar": "الطابور", "en": "Queue" }]
+      }]
+    }
+  ]
+}
+```
+
+Use `scenario` or `values` on a pane to fix its example. A target cannot itself
+be a comparison. Each criterion has one value per pane in display order.
+An optional `best` uses a zero-based pane index. Explain trade-offs in `verdict`
+or `chooseWhen`. See [REST and GraphQL](../examples/compare-rest-graphql.vx.json)
+for a comparison with synchronized playback.
+
 ## changes
 
-**CLI only.** Use for embedding a real Git diff or describing a supplied or
-proposed patch. For a readable page use a `notes` table or `diff` block.
-Never present the following illustrative proposal as a change read from disk.
+Use for an observed Git diff, a supplied patch or a proposed behavior change.
+The example below is a proposal. Its file contents are supplied in the spec.
 
 [changes.vx.json](../examples/changes.vx.json)
 
@@ -337,7 +419,9 @@ Never present the following illustrative proposal as a change read from disk.
 }
 ```
 
-- Supply `git` or `files`. Use `git.mode` of `working` (default), `unstaged`,
+- Supply `git`, `files` or a pair of `before` and `after` graphs. The graphs
+  can share node ids. Use `modified` to flag changed nodes.
+  Use `git.mode` of `working` (default), `unstaged`,
   `staged`, `commit` or `range`. Optional fields are `root` relative to the
   required CLI `--root`, `paths`, `base`, `head`, `mergeBase` and `pr` with
   `number`, `title` and `url`. See [evidence.md](evidence.md) for comparisons.
@@ -349,13 +433,16 @@ Never present the following illustrative proposal as a change read from disk.
   with `topic`, `before` and `after`, `impacts` with `text` and optional
   `entity` and `risk` (`low`, `medium` or `high`), and lists of text in
   `regressions` and `verify`. Behavior and impact entries accept `status`.
-  The CLI defaults level to 1. Set it explicitly for advanced material.
+  Default level 5.
 
 ## algorithm
 
-**CLI only.** Use to record discrete states with a tracer. Avoid for continuous
-motion. For a browser walkthrough, use steps, watches and snapshots. The CLI
-requires `tracer.file`. It rejects `algo` and precomputed `frames`.
+Use to step through decisions, variables and changes to a data structure.
+Choose one source of frames. The [binary search example](../examples/algorithm-binary-search.vx.json)
+uses the built-in `algo` named `binary-search` and supplies a sorted `values.array`
+and a `values.target`. For a fixed recording use `structures` and `frames`
+together and omit inputs and values. For a new executable trace use a
+`tracer.file` as below. Default level 3.
 
 [algorithm.vx.json](../examples/algorithm.vx.json) pairs this spec with `total.js`.
 
@@ -387,13 +474,14 @@ requires `tracer.file`. It rejects `algo` and precomputed `frames`.
 
 `inputs` declares controls. `values` maps input ids to initial values. Optional
 `code` is a ref or an object containing `code` and optional `lang`. `lineMap`
-maps anchors to line numbers. The CLI defaults level to 1.
+maps anchors to line numbers.
 
 ## simulation
 
-**CLI only.** Use for a model whose state changes by a fixed time step.
-Avoid for recorded traces. Use an explicit `timeline` or `data` view for a
-browser page. Supply `model.file`. The CLI defaults level to 1.
+Use for a model whose state changes by a fixed time step. The reader can
+play, pause, step, reset and edit parameters. Supply `model.file` and label
+model assumptions. Default level 3. Try the [pendulum](../examples/simulation-pendulum.vx.json)
+with the shipped [pendulum.js](../examples/pendulum.js).
 
 [simulation.vx.json](../examples/simulation.vx.json) pairs this spec with `tank.js`.
 
@@ -436,9 +524,9 @@ samples for `window`. Keep `world.width` and `world.height` between 1 and
 
 ## custom
 
-**CLI only.** Use to describe a bounded interaction that needs a custom element
-tree. Avoid for ordinary diagrams, untrusted widgets or any external content.
-For this viewer, use a flow with a `select` input to demonstrate choices.
+Use for a bounded interaction that needs a custom element tree. The Worker
+returns a validated tree and receives events from named controls. Keep
+external content and untrusted widgets out of the page.
 
 [custom.vx.json](../examples/custom.vx.json) pairs this spec with `seat.js`.
 
@@ -460,5 +548,5 @@ For this viewer, use a flow with a `select` input to demonstrate choices.
 ```
 
 Supply `code.file`. Optional `data` is JSON and `inputs` declares controls.
-Keep `height` between 120 and 2000 pixels if specified. The CLI defaults level
-to 1. See [custom-code.md](custom-code.md) for program APIs and budgets.
+Keep `height` between 120 and 2000 pixels if specified. Default level 3.
+See [custom-code.md](custom-code.md) for program APIs and budgets.

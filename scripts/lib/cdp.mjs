@@ -121,7 +121,8 @@ class Pipe extends EventEmitter {
     const pending = this.pending.get(id);
     if (!pending) return;
     this.pending.delete(id);
-    if (error) pending.reject(new Error(`${pending.method}: ${error.message} ${error.data ?? ''}`.trim()));
+    if (error) pending.reject(Object.assign(
+      new Error(`${pending.method}: ${error.message} ${error.data ?? ''}`.trim()), { code: error.code }));
     else pending.resolve(result);
   }
 
@@ -330,6 +331,7 @@ class Guards {
   dispose() {
     this.page.pipe.off('browser', this.browserEvent);
     for (const id of this.workers) this.page.pipe.removeAllListeners(id);
+    this.workers.clear();
   }
 
   external(url, type) {
@@ -355,11 +357,45 @@ class Guards {
     const { pipe } = this.page;
     this.workers.add(sessionId);
     pipe.on(sessionId, (name, params) => this.collect(name, params, sessionId));
-    const send = (method, params) => pipe.send(method, params, sessionId);
-    await send('Network.enable');
-    await send('Fetch.enable', { patterns: [{ urlPattern: '*' }] });
-    await send('Runtime.enable');
-    await send('Runtime.runIfWaitingForDebugger');
+    let command;
+    const send = (method, params) => {
+      if (!this.workers.has(sessionId)) return;
+      command = method;
+      return pipe.send(method, params, sessionId);
+    };
+    try {
+      await send('Network.enable');
+      try {
+        await send('Fetch.enable', { patterns: [{ urlPattern: '*' }] });
+      } catch (error) {
+        // Some dedicated worker targets lack Fetch. These self-contained
+        // workers need no subrequests. Block all before releasing the debugger.
+        if (error.code !== -32601 && error.code !== -32000) throw error;
+        await send('Network.setBlockedURLs', { urls: ['*'] });
+      }
+      await send('Runtime.enable');
+      await send('Runtime.runIfWaitingForDebugger');
+    } catch (error) {
+      // A view can dispose its worker while a command is in flight.
+      if (!this.workers.has(sessionId)) return;
+      if (error.code === -32001) {
+        this.detach(sessionId);
+        return;
+      }
+      const reason = error.code ? 'ProtocolError ' + error.code :
+        error.message.includes('timeout after') ? 'TimeoutError' : error.name;
+      this.workerError(command, reason);
+    }
+  }
+
+  detach(sessionId) {
+    if (this.workers.delete(sessionId)) this.page.pipe.removeAllListeners(sessionId);
+  }
+
+  workerError(command, reason) {
+    if (this.incidents.size < 256) {
+      this.incidents.add({ type: 'worker-error', view: this.view, note: command + ' ' + reason });
+    }
   }
 
   collect(method, params, session = this.page.sessionId) {
@@ -367,14 +403,15 @@ class Guards {
     const flag = type => this.incidents.add(type);
     const send = (name, data) => pipe.send(name, data, session).catch(() => {});
     if (method === 'Target.attachedToTarget') {
-      this.attached(params).catch(() => flag('worker-error'));
+      this.attached(params).catch(() => this.workerError(method, 'AttachmentError'));
     } else if (method === 'Target.detachedFromTarget') {
-      if (this.workers.delete(params.sessionId)) pipe.removeAllListeners(params.sessionId);
+      this.detach(params.sessionId);
     } else if (method === 'Runtime.bindingCalled' && params.name === 'vxBlocked') {
       if (blockedEvents.has(params.payload)) flag(params.payload);
     } else if (method === 'Runtime.exceptionThrown' || method === 'Inspector.targetCrashed' ||
         (method === 'Runtime.consoleAPICalled' && params.type === 'error')) {
-      flag('page-error');
+      if (this.workers.has(session)) this.workerError(method, 'WorkerError');
+      else flag('page-error');
     } else if (method === 'Page.javascriptDialogOpening') {
       flag('dialog');
       send('Page.handleJavaScriptDialog', { accept: false });

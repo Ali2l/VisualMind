@@ -434,6 +434,7 @@ async function exercise(view) {
 }
 
 function finding(report, type, view = '', note = '', ids = []) {
+  if (type === 'worker-error') note = note.slice(0, 200) || 'error WorkerError';
   report.status = 'failed';
   report.reason ??= type;
   if (report.findings.length < maxFindings) report.findings.push({ type, view, ids, note });
@@ -458,8 +459,25 @@ function inventory({ views, flows, langs }) {
   return { views, flows, langs };
 }
 
-function collect(report, result, view, playback = false) {
-  if (result.errors !== 0) finding(report, 'vx-error', view, 'VX.errors is not empty.');
+async function collect(page, report, result, view, playback = false) {
+  if (result.errors !== 0) {
+    const { workers, other } = await read(page, () => {
+      const errors = window.VX.errors;
+      const workers = errors.filter(e => e?.source === 'worker');
+      return JSON.stringify({ other: errors.length !== workers.length,
+        workers: workers.slice(0, 128).map(e => ({
+          view: String(e.view ?? '').slice(0, 128), note: String(e.code ?? '').slice(0, 200)
+        })) });
+    });
+    for (const item of workers) {
+      const owner = isId(item.view) ? item.view : view;
+      const note = clean(item.note) || 'error WorkerError';
+      if (!report.findings.some(f => f.type === 'worker-error' && f.view === owner && f.note === note)) {
+        finding(report, 'worker-error', owner, note);
+      }
+    }
+    if (other || !workers.length) finding(report, 'vx-error', view, 'VX.errors is not empty.');
+  }
   if (!playback && result.match !== true) finding(report, 'state', view, 'Requested state was not reached.');
   if (!Array.isArray(result.findings) || result.findings.length > maxFindings) throw new Error('Invalid findings');
   for (const item of result.findings) {
@@ -480,7 +498,11 @@ function captureIncidents(page, report) {
   }
   if (page.externalRequests.length) page.guards.incidents.delete('external-request');
   page.externalRequests.length = 0;
-  for (const type of page.guards.incidents) finding(report, type);
+  for (const incident of page.guards.incidents) {
+    if (incident.type === 'worker-error') {
+      finding(report, incident.type, incident.view ?? page.guards.view, clean(incident.note));
+    } else finding(report, incident);
+  }
   page.guards.incidents.clear();
 }
 
@@ -502,11 +524,12 @@ async function checkViews(page, report, shots, signal) {
   const { views, flows, langs } = inventory(await read(page, catalog));
   const pending = new Set(flows);
   for (const view of views) {
+    page.guards.view = view;
     async function layouts(expanded) {
       for (const lang of langs) {
         for (const theme of ['light', 'dark']) {
           const result = await read(page, show, { view, lang, theme, layout: true, expanded });
-          collect(report, result, view);
+          await collect(page, report, result, view);
           if (shots && !expanded && theme === 'light' && result.match) {
             await savePng(page, join(shots, view + '-' + lang + '.png'), report, signal);
           }
@@ -519,8 +542,9 @@ async function checkViews(page, report, shots, signal) {
     if (graph) await layouts(true);
   }
   for (const view of views) {
+    page.guards.view = view;
     const result = await read(page, exercise, view);
-    collect(report, result, view, true);
+    await collect(page, report, result, view, true);
     if (!Array.isArray(result.tested) || result.tested.length > 40 || !result.tested.every(isId)) {
       throw new Error('Invalid flows');
     }
@@ -536,6 +560,7 @@ async function visit(browser, file, viewport, options, report, signal) {
   });
   try {
     await page.goto(file);
+    let ready = true;
     try {
       await page.waitFor(`(async () => {
         if (typeof window.VX?.ready?.then !== 'function') return false;
@@ -543,6 +568,13 @@ async function visit(browser, file, viewport, options, report, signal) {
         return true;
       })()`, { timeoutMs: 10000 });
     } catch {
+      ready = false;
+    }
+    // The first worker can attach during mount, before VX is published.
+    const initial = await page.evaluate(() => window.VX?.state?.()?.view ??
+      document.querySelector('[data-vx-view]')?.dataset.vxView);
+    if (isId(initial)) page.guards.view = initial;
+    if (!ready) {
       captureIncidents(page, report);
       finding(report, 'ready', '', 'VX.ready did not resolve within 10 seconds.');
       return;
@@ -550,8 +582,9 @@ async function visit(browser, file, viewport, options, report, signal) {
     if (page.guards.incidents.size) return;
     if (options.out) {
       const { view, lang, theme, scenario, pos } = options;
+      if (view) page.guards.view = view;
       await page.evaluate(() => { window.VX.configure({ motion: 'instant' }); });
-      collect(report, await read(page, show, { view, lang, theme, scenario, pos }), view);
+      await collect(page, report, await read(page, show, { view, lang, theme, scenario, pos }), page.guards.view);
       if (report.status === 'passed') await savePng(page, resolve(options.out), report, signal);
     } else {
       await checkViews(page, report, viewport.mobile ? null : options.shots, signal);

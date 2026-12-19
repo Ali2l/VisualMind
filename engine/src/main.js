@@ -59,7 +59,7 @@ async function boot() {
   const measure = createMeasure(() => shell?.stage.resize());
   await measure.ready;
   const sandbox = createSandbox({ files: codeFiles(doc), policy,
-    onError: error => errors.push({ source: 'worker', message: error.message, code: error.code, path: error.path }) });
+    onError: error => errors.push({ ...error, view: store.get().viewId }) });
   const runtime = { views: VIEWS, motion: createMotion(), sandbox, errors, prefs, measure };
   shell = mountShell(root, store, runtime);
   globalThis.VX = publicApi(store, { ...runtime, ...shell });
