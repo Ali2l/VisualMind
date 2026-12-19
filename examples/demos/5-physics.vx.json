@@ -1,0 +1,378 @@
+{
+  "vx": 1,
+  "meta": {
+    "title": { "ar": "أي رمية توصل أبعد؟", "en": "Which throw travels farthest?" },
+    "subtitle": { "ar": "محاكاة توضيحية لحركة المقذوفات", "en": "Illustrative projectile motion simulation" },
+    "project": "demos",
+    "lang": "ar",
+    "langs": ["ar", "en"],
+    "basis": "illustrative",
+    "modes": ["interactive", "what-if"],
+    "frame": {
+      "what": {
+        "ar": "نرمي كرة من سطح مستوٍ ونراقب ارتفاعها والمسافة اللي تقطعها إلى أول ملامسة للأرض.",
+        "en": "Launch a ball from level ground. Follow its height and horizontal distance until first contact with the ground."
+      },
+      "does": {
+        "ar": "ثبّت السرعة والجاذبية. قارن رميتين بزاويتين مختلفتين وشوف كيف يتغيّر وقت الطيران.",
+        "en": "Keep speed and gravity fixed. Compare two launch angles and see how flight time changes."
+      }
+    },
+    "analogy": {
+      "text": {
+        "ar": "تخيّل كاميرتين، وحدة تتبع تقدّم الكرة على الأرض والثانية تراقب ارتفاعها. نطابق الصورتين بنفس اللحظة.",
+        "en": "Imagine one camera following ground distance and another tracking height. Match their readings at the same instant."
+      },
+      "limits": {
+        "ar": "الكاميرتين يفصلون طريقة القراءة بس. الكرة تتحرّك في الاتجاهين بنفس الوقت، والنموذج يهمل الهواء والدوران.",
+        "en": "The cameras separate observations. The ball moves in both directions at once, and the model ignores air resistance and spin."
+      }
+    },
+    "summary": {
+      "ar": "السرعة الأفقية ثابتة والجاذبية تغيّر السرعة الرأسية. المدى يساوي السرعة الأفقية مضروبة في وقت الطيران.",
+      "en": "Horizontal speed stays constant while gravity changes vertical speed. Range equals horizontal speed times flight time."
+    }
+  },
+  "views": [
+    {
+      "id": "prediction",
+      "type": "notes",
+      "level": 1,
+      "title": { "ar": "رمية أعلى أو رمية أبعد؟", "en": "Higher or farther?" },
+      "blocks": [
+        {
+          "ar": "جرّب تتوقّع قبل التشغيل. إذا رمينا بنفس السرعة عند `30°` ثم `60°`، أي كرة تلمس الأرض أبعد؟",
+          "en": "Predict before pressing play. At the same speed, which launch lands farther away, `30°` or `60°`?"
+        },
+        {
+          "t": "callout",
+          "tone": "info",
+          "text": {
+            "ar": "كل الأرقام توضيحية ومحسوبة من نموذج مثالي. نبدأ بسرعة `20 m/s` وجاذبية `10 m/s²` عشان يسهل التحقق بالحساب.",
+            "en": "All numbers are illustrative model calculations. Start at `20 m/s` with gravity of `10 m/s²` for easy arithmetic."
+          }
+        },
+        {
+          "t": "steps",
+          "items": [
+            {
+              "ar": "افتح [المحاكاة](#view:flight) واختر الرمية المنخفضة.",
+              "en": "Open the [simulation](#view:flight) and choose the low throw."
+            },
+            {
+              "ar": "شغّل الرمية. لاحظ زمن الطيران ومكان الحلقة الخضراء عند الهبوط.",
+              "en": "Play the throw. Note the flight time and the green landing ring."
+            },
+            {
+              "ar": "أعد الضبط وجرّب الرمية العالية. قارن النتيجتين.",
+              "en": "Reset and try the high throw. Compare both results."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "flight",
+      "type": "simulation",
+      "level": 2,
+      "title": { "ar": "الكرة ومسارها المتوقع", "en": "The ball and its predicted path" },
+      "intro": {
+        "ar": "المسار المتقطّع توقّع، والخط المتصل يبيّن وين وصلت الكرة. النقاط الزرقاء تفصلها أزمنة متساوية.",
+        "en": "The dashed arc predicts the flight and the solid line traces progress. Blue dots mark equal time intervals."
+      },
+      "model": { "file": "projectile.js" },
+      "world": { "width": 600, "height": 350 },
+      "dt": 0.01,
+      "params": [
+        {
+          "id": "angle",
+          "label": { "ar": "زاوية الإطلاق", "en": "Launch angle" },
+          "type": "range",
+          "value": 45,
+          "min": 15,
+          "max": 75,
+          "step": 5,
+          "unit": "°",
+          "help": { "ar": "قارن `30°` و`60°`، ثم جرّب `45°`.", "en": "Compare `30°` and `60°`, then try `45°`." },
+          "apply": "live"
+        },
+        {
+          "id": "speed",
+          "label": { "ar": "السرعة الابتدائية", "en": "Launch speed" },
+          "type": "range",
+          "value": 20,
+          "min": 8,
+          "max": 20,
+          "step": 1,
+          "unit": "m/s",
+          "help": { "ar": "جرّب `10 m/s` ثم ضاعف السرعة.", "en": "Try `10 m/s`, then double it." },
+          "apply": "live"
+        },
+        {
+          "id": "gravity",
+          "label": { "ar": "تسارع الجاذبية", "en": "Gravity" },
+          "type": "range",
+          "value": 10,
+          "min": 8,
+          "max": 16,
+          "step": 0.5,
+          "unit": "m/s²",
+          "help": { "ar": "قارن زمن الطيران عند `8 m/s²` و`16 m/s²`.", "en": "Compare flight times at `8 m/s²` and `16 m/s²`." },
+          "apply": "live"
+        }
+      ],
+      "presets": [
+        {
+          "label": { "ar": "رمية منخفضة", "en": "Low throw" },
+          "values": { "angle": 30, "speed": 20, "gravity": 10 }
+        },
+        {
+          "label": { "ar": "أبعد رمية", "en": "Maximum range" },
+          "values": { "angle": 45, "speed": 20, "gravity": 10 }
+        },
+        {
+          "label": { "ar": "رمية عالية", "en": "High throw" },
+          "values": { "angle": 60, "speed": 20, "gravity": 10 }
+        }
+      ],
+      "readouts": [
+        {
+          "id": "x",
+          "label": { "ar": "المسافة الأفقية", "en": "Horizontal distance" },
+          "unit": "m",
+          "digits": 2
+        },
+        {
+          "id": "y",
+          "label": { "ar": "الارتفاع الحالي", "en": "Current height" },
+          "unit": "m",
+          "digits": 2
+        },
+        {
+          "id": "peak",
+          "label": { "ar": "أقصى ارتفاع", "en": "Peak height" },
+          "unit": "m",
+          "digits": 2
+        },
+        {
+          "id": "range",
+          "label": { "ar": "مدى الرمية", "en": "Range" },
+          "unit": "m",
+          "digits": 2
+        },
+        {
+          "id": "flight",
+          "label": { "ar": "وقت الطيران", "en": "Flight time" },
+          "unit": "s",
+          "digits": 2
+        }
+      ],
+      "plots": [
+        {
+          "id": "height",
+          "label": { "ar": "الارتفاع أثناء التشغيل", "en": "Height during playback" },
+          "y": "y",
+          "window": 360
+        }
+      ],
+      "assumptions": [
+        {
+          "ar": "ارتفاع البداية والنهاية متساوي. الجاذبية ثابتة والهواء مهمل.",
+          "en": "Launch and landing heights match. Gravity is uniform and drag is ignored."
+        },
+        {
+          "ar": "نوقف الكرة عند أول ملامسة للأرض، حتى لو استمرت ساعة المحاكاة.",
+          "en": "The ball stops at first contact even if the simulation clock keeps running."
+        },
+        {
+          "ar": "تغيير المدخلات يعيد حساب الرمية عند نفس اللحظة. أعد الضبط عشان تتابع المسار الجديد من البداية.",
+          "en": "Changing a parameter recomputes the throw at the same instant. Reset to follow the new flight from the start."
+        }
+      ]
+    },
+    {
+      "id": "path",
+      "type": "chart",
+      "level": 3,
+      "title": { "ar": "الارتفاع مقابل المسافة", "en": "Height versus distance" },
+      "intro": {
+        "ar": "المحور الأفقي مسافة بالمتر. لهذا الرسم مدخلات مستقلة. عند `45°` بالإعدادات الأصلية، توصل الكرة لارتفاع `10 m` في منتصف المدى `40 m`.",
+        "en": "The horizontal axis measures metres. This chart has separate controls. At the default `45°` launch, the ball peaks at `10 m` halfway through its `40 m` range."
+      },
+      "kind": "function",
+      "x": {
+        "label": { "ar": "المسافة الأفقية", "en": "Horizontal distance" },
+        "unit": "m",
+        "domain": [0, 50]
+      },
+      "y": {
+        "label": { "ar": "الارتفاع", "en": "Height" },
+        "unit": "m",
+        "min": 0,
+        "max": 25
+      },
+      "params": [
+        {
+          "id": "angle",
+          "label": { "ar": "زاوية الإطلاق", "en": "Launch angle" },
+          "type": "range",
+          "value": 45,
+          "min": 15,
+          "max": 75,
+          "step": 5,
+          "unit": "°"
+        },
+        {
+          "id": "speed",
+          "label": { "ar": "السرعة الابتدائية", "en": "Launch speed" },
+          "type": "range",
+          "value": 20,
+          "min": 8,
+          "max": 20,
+          "step": 1,
+          "unit": "m/s"
+        },
+        {
+          "id": "gravity",
+          "label": { "ar": "تسارع الجاذبية", "en": "Gravity" },
+          "type": "range",
+          "value": 10,
+          "min": 8,
+          "max": 16,
+          "step": 0.5,
+          "unit": "m/s²"
+        }
+      ],
+      "series": [
+        {
+          "id": "arc",
+          "name": { "ar": "المسار حتى الهبوط", "en": "Path to landing" },
+          "hue": "blue",
+          "fn": "x <= speed * speed * sin(2 * (angle * PI / 180)) / gravity ? max(0, x * tan((angle * PI / 180)) - gravity * x * x / (2 * pow(speed * cos((angle * PI / 180)), 2))) : null"
+        }
+      ],
+      "source": {
+        "status": "illustrative",
+        "note": { "ar": "قيم محسوبة من معادلة الحركة بدون مقاومة الهواء.", "en": "Computed from the drag-free equation of motion." }
+      }
+    },
+    {
+      "id": "math",
+      "type": "notes",
+      "level": 4,
+      "title": { "ar": "ليش توصل الرميتين لنفس المكان؟", "en": "Why do the throws land at the same spot?" },
+      "blocks": [
+        {
+          "ar": "راقب المسافة الأفقية بين النقاط الزرقاء. في كل فترة زمنية متساوية تتقدّم الكرة نفس المسافة. رأسيًا تقل السرعة وهي طالعة إلى أن تصير صفر عند القمة، وبعدين تبدأ تنزل.",
+          "en": "Look at the horizontal gaps between the blue dots. The ball advances the same distance in equal time intervals. Its vertical speed falls to zero at the peak, then it starts descending."
+        },
+        {
+          "t": "formula",
+          "tex": "{y(x)=x\\tan\\theta-\\frac{gx^2}{2(v\\cos\\theta)^2}}",
+          "text": {
+            "ar": "لكل مسافة أفقية `x` نحسب الارتفاع `y`. الحد الأول يعطي مسار مستقيم لو غابت الجاذبية، والثاني يبيّن كم تنزل الكرة عن هالخط.",
+            "en": "For each horizontal distance `x`, compute height `y`. The first term traces a straight line without gravity. The second gives the drop below it."
+          }
+        },
+        {
+          "t": "formula",
+          "tex": "{R=\\frac{v^2\\sin(2\\theta)}{g}}",
+          "text": {
+            "ar": "المدى `R` يعتمد على سرعة البداية `v` والزاوية `θ` والجاذبية `g`.",
+            "en": "Range `R` depends on initial speed `v`, angle `θ` and gravity `g`."
+          }
+        },
+        {
+          "t": "formula",
+          "tex": "{t=\\frac{2v\\sin\\theta}{g}}",
+          "text": {
+            "ar": "وقت الطيران يزيد مع الزاوية في النطاق اللي نجربه.",
+            "en": "Flight time increases with angle over this range."
+          }
+        },
+        {
+          "ar": "عند `30°` و`60°` تتساوى قيمة `sin(2θ)`. الرمية العالية تبقى أطول في الجو لكن سرعتها الأفقية أقل.",
+          "en": "The angles `30°` and `60°` have equal `sin(2θ)`. The higher throw stays airborne longer but moves more slowly horizontally."
+        },
+        {
+          "t": "table",
+          "head": [
+            { "ar": "الزاوية", "en": "Angle" },
+            { "ar": "وقت الطيران", "en": "Flight time" },
+            { "ar": "أقصى ارتفاع", "en": "Peak" },
+            { "ar": "المدى", "en": "Range" }
+          ],
+          "rows": [
+            [
+              { "ar": "`30°`", "en": "`30°`" },
+              { "ar": "`2.00 s`", "en": "`2.00 s`" },
+              { "ar": "`5 m`", "en": "`5 m`" },
+              { "ar": "`34.64 m`", "en": "`34.64 m`" }
+            ],
+            [
+              { "ar": "`45°`", "en": "`45°`" },
+              { "ar": "`2.83 s`", "en": "`2.83 s`" },
+              { "ar": "`10 m`", "en": "`10 m`" },
+              { "ar": "`40 m`", "en": "`40 m`" }
+            ],
+            [
+              { "ar": "`60°`", "en": "`60°`" },
+              { "ar": "`3.46 s`", "en": "`3.46 s`" },
+              { "ar": "`15 m`", "en": "`15 m`" },
+              { "ar": "`34.64 m`", "en": "`34.64 m`" }
+            ]
+          ]
+        },
+        { "ar": "نتائج توضيحية مقربة عند `20 m/s` و`10 m/s²`.", "en": "Rounded illustrative results at `20 m/s` and `10 m/s²`." }
+      ]
+    },
+    {
+      "id": "check",
+      "type": "notes",
+      "level": 5,
+      "title": { "ar": "غيّر عامل واحد", "en": "Change one factor" },
+      "blocks": [
+        {
+          "t": "table",
+          "head": [
+            { "ar": "مع ثبات الباقي", "en": "Hold the others fixed" },
+            { "ar": "وش يتغيّر؟", "en": "What changes?" }
+          ],
+          "rows": [
+            [
+              { "ar": "ارفع الزاوية", "en": "Increase angle" },
+              { "ar": "يزيد الارتفاع ويكبر المدى إلى `45°` ثم ينقص.", "en": "Height rises. Range peaks at `45°` then falls." }
+            ],
+            [
+              { "ar": "ضاعف السرعة من `10` إلى `20 m/s`", "en": "Double speed from `10` to `20 m/s`" },
+              {
+                "ar": "تصير السرعة الأفقية ووقت الطيران الضعف، فيصير المدى أربعة أضعاف.",
+                "en": "Horizontal speed doubles and so does flight time, so range quadruples."
+              }
+            ],
+            [
+              { "ar": "ضاعف الجاذبية من `8` إلى `16 m/s²`", "en": "Double gravity from `8` to `16 m/s²`" },
+              {
+                "ar": "الجاذبية ترجع الكرة للأرض أسرع. المدى وأقصى ارتفاع ووقت الطيران تنخفض للنصف.",
+                "en": "Gravity brings the ball back sooner. Range, peak height and flight time all halve."
+              }
+            ]
+          ]
+        },
+        {
+          "t": "quiz",
+          "q": { "ar": "أي قراءة تكشف اختلاف رميتي `30°` و`60°`؟", "en": "Which readout distinguishes the `30°` and `60°` launches?" },
+          "options": [
+            { "ar": "المدى", "en": "Range" },
+            { "ar": "وقت الطيران", "en": "Flight time" }
+          ],
+          "answer": 1,
+          "why": {
+            "ar": "تطابق نقطة النهاية ما يعني إن المسارين متطابقين.",
+            "en": "The same endpoint can hide different trajectories."
+          }
+        }
+      ]
+    }
+  ]
+}

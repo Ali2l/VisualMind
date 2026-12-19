@@ -104,3 +104,14 @@ test('shipped examples validate and skill commands exist in the CLI', t => {
   assert.ok(calls.length, 'Expected vx.mjs commands in SKILL.md');
   for (const [, name] of calls) assert.ok(commands.has(name), 'Unknown skill command: ' + name);
 });
+
+test('every showcase document validates without errors', t => {
+  const { cli } = fixture(t);
+  const dir = join(root, 'examples', 'demos');
+  const names = readdirSync(dir).filter(name => name.endsWith('.vx.json'));
+  assert.ok(names.length, 'Expected demo documents');
+  for (const name of names) {
+    const { findings } = cli(0, 'validate', join(dir, name), '--all');
+    assert.deepEqual(findings.filter(f => f.code.startsWith('E')), [], name);
+  }
+});

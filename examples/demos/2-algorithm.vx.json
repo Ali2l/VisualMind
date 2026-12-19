@@ -1,0 +1,188 @@
+{
+  "vx": 1,
+  "meta": {
+    "title": { "ar": "كيف نلقى التذكرة `23`؟", "en": "How do we find ticket 23?" },
+    "subtitle": { "ar": "مثال توضيحي على `Insertion Sort` و`Binary Search`", "en": "Illustrative Insertion Sort and Binary Search" },
+    "project": "demos",
+    "lang": "ar",
+    "langs": ["ar", "en"],
+    "basis": "illustrative",
+    "modes": ["algorithm", "interactive"],
+    "frame": {
+      "what": {
+        "ar": "عندنا سبع تذاكر مبعثرة. نرتّب الأرقام مرة ثم نبحث عن رقم محدد.",
+        "en": "Seven tickets arrive out of order. Sort them once and look up a particular number."
+      },
+      "does": {
+        "ar": "راقب مكان كل رقم وعدّاد المقارنات. بعدين جرّب رقم مفقود وتوقّع وين يتوقف البحث.",
+        "en": "Watch the positions and comparison count. Then try a missing number and predict when search stops."
+      },
+      "why": {
+        "ar": "لو تحتاج تبحث كثير في قائمة ثابتة، تقدر تستفيد من ترتيب واحد لكل عمليات البحث. لبحث واحد احسب تكلفة الترتيب قبل ما تختار.",
+        "en": "Repeated lookups on a stable list can share one sort. For a single lookup, account for sorting cost first."
+      }
+    },
+    "analogy": {
+      "text": {
+        "ar": "مثل فهرس كتاب مرتب. إذا فتحت صفحة بعد الكلمة اللي تبيها تقدر تستبعد كل الصفحات اللي بعدها.",
+        "en": "In a sorted book index, landing past your word lets you discard every page that follows."
+      },
+      "limits": {
+        "ar": "الوصول للوسط في `array` مباشر. في الكتاب لازم تحدد مكان الصفحة وتفتحها بيدك.",
+        "en": "An array supports direct access by index. With a book you still have to find and open the page."
+      }
+    },
+    "summary": {
+      "ar": "الترتيب يضمن إن كل الأرقام على يسار الوسط أصغر منه أو تساويه. عشان كذا مقارنة وحدة تكفي لاستبعاد نصف نطاق البحث تقريبًا.",
+      "en": "Sorting ensures every value to the left of the middle is at most the middle value. That lets one comparison eliminate roughly half the search range."
+    }
+  },
+  "views": [
+    {
+      "id": "idea",
+      "type": "notes",
+      "level": 1,
+      "title": { "ar": "وش نستفيد من ترتيب الأرقام؟", "en": "Why sort the tickets?" },
+      "blocks": [
+        {
+          "ar": "شوف القائمة الأولى. `23` على يسار `2` رغم إنه أكبر منه. بعد الترتيب يصير `12` في الوسط، ونقدر نستبعده وكل اللي قبله وإحنا نبحث عن `23`.",
+          "en": "In the first list `23` sits to the left of the smaller `2`. Once sorted, `12` is in the middle. Looking for `23`, we can discard `12` and every earlier ticket."
+        },
+        {
+          "t": "json",
+          "format": "vector",
+          "title": { "ar": "قبل الترتيب", "en": "Before sorting" },
+          "value": [16, 5, 23, 2, 38, 12, 8]
+        },
+        {
+          "t": "json",
+          "format": "vector",
+          "title": { "ar": "بعد الترتيب", "en": "After sorting" },
+          "value": [2, 5, 8, 12, 16, 23, 38]
+        },
+        {
+          "t": "callout",
+          "tone": "tip",
+          "text": {
+            "ar": "شغّل الترتيب خطوة خطوة، ثم افتح البحث. كل عرض له مدخلاته. لو غيّرت الأرقام انسخ النتيجة المرتبة إلى البحث.",
+            "en": "Step through the sort, then open search. Inputs are independent. If you edit the list, copy the sorted result into search."
+          }
+        }
+      ]
+    },
+    {
+      "id": "sort",
+      "type": "algorithm",
+      "level": 2,
+      "title": { "ar": "ترتيب التذاكر بـ `Insertion Sort`", "en": "Insertion Sort, one ticket at a time" },
+      "intro": {
+        "ar": "ابدأ بـ `16` و`5`. نحتفظ بـ `5` في `key`، ننقل `16` خانة، ثم نكتب `5` في أول خانة. راقب عدّاد الكتابات.",
+        "en": "Start with `16` and `5`. Hold `5` in `key`, shift `16` one place, then write `5` at the front. Watch the write count."
+      },
+      "algo": "insertion-sort",
+      "inputs": [
+        {
+          "id": "array",
+          "type": "list",
+          "label": { "ar": "أرقام التذاكر", "en": "Ticket numbers" },
+          "value": [16, 5, 23, 2, 38, 12, 8],
+          "min": 1,
+          "max": 99,
+          "maxItems": 12,
+          "help": { "ar": "اكتب من رقمين إلى `12` رقم صحيح، وافصل بينها بفاصلة.", "en": "Enter 2 to 12 comma-separated integers." }
+        }
+      ]
+    },
+    {
+      "id": "search",
+      "type": "algorithm",
+      "level": 3,
+      "title": { "ar": "البحث من المنتصف بـ `Binary Search`", "en": "Binary Search from the middle" },
+      "intro": {
+        "ar": "شغّل البحث عن `23`. راقب `lo` و`hi` بعد أول مقارنة، ثم غيّر الهدف إلى `17` وأعد التشغيل.",
+        "en": "Find `23`. Watch `lo` and `hi` after the first comparison. Change the target to `17` and replay."
+      },
+      "algo": "binary-search",
+      "inputs": [
+        {
+          "id": "array",
+          "type": "list",
+          "label": { "ar": "التذاكر بالترتيب التصاعدي", "en": "Tickets in ascending order" },
+          "value": [2, 5, 8, 12, 16, 23, 38],
+          "min": 1,
+          "max": 99,
+          "maxItems": 12,
+          "help": {
+            "ar": "رتّب الأرقام من الأصغر للأكبر. التكرار مسموح.",
+            "en": "Enter integers in ascending order. Duplicates are allowed."
+          }
+        },
+        {
+          "id": "target",
+          "label": { "ar": "رقم التذكرة المطلوب", "en": "Target ticket number" },
+          "type": "number",
+          "value": 23,
+          "min": 1,
+          "max": 99
+        }
+      ]
+    },
+    {
+      "id": "model",
+      "type": "notes",
+      "level": 4,
+      "title": { "ar": "النموذج الذهني", "en": "Mental model" },
+      "blocks": [
+        {
+          "t": "callout",
+          "tone": "model",
+          "text": {
+            "ar": "كل إدراج يوسّع الجزء المرتّب بخانة. بعد الترتيب، لو الهدف موجود لازم يبقى بين `lo` و`hi` إلى أن نلقاه. تقاطع الحدّين بحيث `lo > hi` يعني إن النطاق فاضي.",
+            "en": "Each insertion grows the sorted prefix by one. Once sorted, a present target stays between `lo` and `hi` until found. When `lo > hi`, no candidates remain."
+          }
+        },
+        {
+          "ar": "جرّب هالحالتين على القائمة الأصلية بعد ترتيبها. نعدّ الخانات من `0`.",
+          "en": "Replay these cases on the original sorted list. Indices start at `0`."
+        },
+        {
+          "t": "table",
+          "head": [
+            { "ar": "الهدف", "en": "Target" },
+            { "ar": "القيم اللي نقارنها", "en": "Values compared" },
+            { "ar": "النتيجة", "en": "Result" }
+          ],
+          "rows": [
+            [
+              { "ar": "`23`", "en": "`23`" },
+              { "ar": "`12, 23`", "en": "`12, 23`" },
+              { "ar": "الخانة `5`", "en": "Index `5`" }
+            ],
+            [
+              { "ar": "`17`", "en": "`17`" },
+              { "ar": "`12, 23, 16`", "en": "`12, 23, 16`" },
+              { "ar": "`-1`", "en": "`-1`" }
+            ]
+          ]
+        },
+        {
+          "ar": "كل زيارة للمنتصف تحسب مقارنة وحدة. في الترتيب نحسب مقارنات القيم وكل كتابة بالمصفوفة، حتى لو رجع الرقم لنفس مكانه.",
+          "en": "Count one comparison per midpoint. Sorting counts comparisons of values and every array write, even a write back to the same position."
+        },
+        {
+          "t": "quiz",
+          "q": { "ar": "لو تكرر الرقم، وش يضمن هالبحث؟", "en": "With duplicates, what does this search guarantee?" },
+          "options": [
+            { "ar": "أول ظهور", "en": "First occurrence" },
+            { "ar": "خانة فيها الرقم", "en": "A matching index" }
+          ],
+          "answer": 1,
+          "why": {
+            "ar": "نوقف عند أول تطابق نصادفه في المنتصف. ممكن يكون فيه تطابق أسبق.",
+            "en": "We stop at the first midpoint match. An earlier match may exist."
+          }
+        }
+      ]
+    }
+  ]
+}

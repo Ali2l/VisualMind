@@ -1,0 +1,516 @@
+{
+  "vx": 1,
+  "meta": {
+    "title": { "ar": "حجزنا المقعد. وين التذكرة؟", "en": "Seat booked. Where is the ticket?" },
+    "subtitle": { "ar": "مثال توضيحي لنظام حجز قطار", "en": "Illustrative train booking system" },
+    "project": "demos",
+    "lang": "ar",
+    "langs": ["ar", "en"],
+    "basis": "illustrative",
+    "modes": ["architecture", "deep", "flow", "teach"],
+    "frame": {
+      "what": {
+        "ar": "تختار المقعد `7A` وتوصلك رسالة التأكيد بعد ما يظهر رقم الحجز. وش اللي صار بين الاثنين؟",
+        "en": "You choose seat `7A`. The booking number appears before the confirmation message. What happens in between?"
+      },
+      "does": {
+        "ar": "نتتبّع حجز واحد من الواجهة إلى سجل الحجوزات، ثم نشوف كيف يتولى الـ `worker` الإرسال بدون ما يطوّل انتظارك.",
+        "en": "Follow one booking from the frontend to storage, then see how a worker handles delivery off the response path."
+      },
+      "why": {
+        "ar": "افصل في اختباراتك بين تثبيت المقعد وقبول الإرسال ووصول الرسالة. كل نتيجة لها دليل مختلف.",
+        "en": "Test the reservation, provider acceptance and actual delivery separately. Each needs its own evidence."
+      }
+    },
+    "analogy": {
+      "text": {
+        "ar": "تخيّل شباك المحطة يثبّت اسمك في السجل ويترك ورقة بقائمة التذاكر المطلوب إرسالها.",
+        "en": "Imagine the station clerk entering your reservation in a ledger and adding a slip to the dispatch tray."
+      },
+      "limits": {
+        "ar": "الورقة ممكن تضيع لحالها. هنا سجل الحجز ومهمة الإرسال ينحفظون مع بعض في `transaction` وحدة.",
+        "en": "A loose slip can go missing. Here the booking and dispatch job are written in one transaction."
+      }
+    },
+    "summary": {
+      "ar": "رقم الحجز يعني إن المقعد تثبّت. إرسال التذكرة مهمة مستقلة نقدر نعيدها بدون حجز جديد.",
+      "en": "A booking number means the seat is reserved. Ticket delivery is a separate job that can be retried without booking again."
+    }
+  },
+  "entities": {
+    "app": {
+      "name": { "ar": "واجهة الحجز", "en": "Booking frontend" },
+      "kind": "ui",
+      "summary": { "ar": "تعرض رقم الحجز فور وصول الرد.", "en": "Displays the booking number as soon as the response arrives." }
+    },
+    "api": {
+      "name": { "ar": "خدمة الحجز", "en": "Booking backend" },
+      "kind": "service",
+      "summary": { "ar": "تربط المستخدم بالمقعد وتطلب حفظ التغيير.", "en": "Associates the rider with a seat and requests a write." }
+    },
+    "auth": {
+      "name": { "ar": "التحقق من الهوية", "en": "Authentication" },
+      "kind": "auth",
+      "summary": { "ar": "تفحص الجلسة وتحدد صاحب الطلب.", "en": "Checks the session and identifies the rider." }
+    },
+    "db": {
+      "name": { "ar": "قاعدة البيانات", "en": "Database" },
+      "kind": "store",
+      "summary": {
+        "ar": "تمنع تكرار المقعد في نفس الرحلة وتحفظ مهمة الإرسال.",
+        "en": "Enforces uniqueness per trip and seat and stores the delivery job."
+      },
+      "details": [
+        {
+          "t": "kv",
+          "rows": [
+            [
+              { "ar": "قيد فريد على الحجز", "en": "Unique booking key" },
+              { "ar": "`(trip, seat)`", "en": "`(trip, seat)`" }
+            ],
+            [
+              { "ar": "مفتاح مهمة الإرسال", "en": "Dispatch key" },
+              { "ar": "`job`", "en": "`job`" }
+            ]
+          ]
+        }
+      ]
+    },
+    "worker": {
+      "name": { "ar": "الـ `worker`", "en": "Delivery worker" },
+      "kind": "worker",
+      "summary": { "ar": "يسحب مهمة معلّقة ويرسل التذكرة بالخلفية.", "en": "Claims a pending job and sends the ticket in the background." }
+    },
+    "mail": {
+      "name": { "ar": "مزوّد الرسائل", "en": "Messaging provider" },
+      "kind": "external",
+      "summary": {
+        "ar": "خدمة خارجية تقبل طلب الإرسال. القبول ما يثبت إن الرسالة وصلت.",
+        "en": "An external service accepts a send request. Acceptance alone cannot prove delivery."
+      }
+    }
+  },
+  "flows": {
+    "booking": {
+      "watch": [
+        {
+          "id": "reserved",
+          "label": { "ar": "ثبت المقعد", "en": "Seat reserved" },
+          "init": false
+        },
+        {
+          "id": "accepted",
+          "label": { "ar": "قبل المزوّد", "en": "Provider accepted" },
+          "init": false
+        }
+      ],
+      "scenarios": [
+        {
+          "id": "success",
+          "title": { "ar": "تثبيت الحجز وقبول الإرسال", "en": "Reservation committed and delivery accepted" },
+          "outcome": "success",
+          "steps": [
+            {
+              "id": "reserve",
+              "from": "app",
+              "to": "api",
+              "label": { "ar": "حجز المقعد `7A`", "en": "Reserve seat `7A`" },
+              "text": { "ar": "الواجهة ترسل رقم الرحلة والمقعد.", "en": "The frontend sends the trip and seat." },
+              "data": { "trip": "R12", "seat": "7A" }
+            },
+            {
+              "id": "identify",
+              "from": "api",
+              "to": "auth",
+              "label": { "ar": "فحص الجلسة", "en": "Check the session" },
+              "text": { "ar": "الخدمة تحتاج تعرف صاحب الحجز قبل الكتابة.", "en": "The backend needs the rider identity before writing." }
+            },
+            {
+              "id": "allow",
+              "from": "auth",
+              "to": "api",
+              "label": { "ar": "الجلسة صالحة", "en": "Valid session" },
+              "text": { "ar": "نقدر نكمل الحجز للحساب المرتبط بالجلسة.", "en": "The booking can proceed under the session account." },
+              "kind": "response"
+            },
+            {
+              "id": "write",
+              "from": "api",
+              "to": "db",
+              "label": { "ar": "حفظ الحجز والمهمة", "en": "Save booking and job" },
+              "text": {
+                "ar": "نحفظ الحجز ونضيف مهمة في `outbox`، وهو جدول للرسائل اللي تنتظر الإرسال. الاثنين في `transaction` وحدة.",
+                "en": "Write the booking and a job in the outbox, a table of pending deliveries. Both writes share one transaction."
+              },
+              "kind": "store",
+              "data": { "booking": "B42", "trip": "R12", "seat": "7A", "job": "J9" }
+            },
+            {
+              "id": "commit",
+              "from": "db",
+              "to": "api",
+              "label": { "ar": "تثبيت التغيير", "en": "Commit the change" },
+              "text": {
+                "ar": "الحين صار الحجز محفوظ ومهمة الإرسال جاهزة.",
+                "en": "The reservation is durable and the delivery job is ready."
+              },
+              "kind": "response",
+              "set": { "reserved": true },
+              "data": { "booking": "B42", "job": "J9", "state": "pending" },
+              "channel": "outbox"
+            },
+            {
+              "id": "respond",
+              "from": "api",
+              "to": "app",
+              "label": { "ar": "عرض رقم الحجز", "en": "Show the booking number" },
+              "text": {
+                "ar": "يظهر `B42` حتى لو المزوّد ما استلم طلب الإرسال للحين.",
+                "en": "The rider sees `B42` even if the provider has yet to receive a request."
+              },
+              "kind": "response",
+              "data": { "status": 201, "booking": "B42" }
+            },
+            {
+              "id": "claim",
+              "from": "worker",
+              "to": "db",
+              "label": { "ar": "سحب المهمة", "en": "Claim the job" },
+              "text": {
+                "ar": "في هالمسار بدأ الـ `worker` بعد الرد. يقدر يبدأ بأي وقت بعد تثبيت التغيير.",
+                "en": "In this run the worker starts after the response. It can start any time after commit."
+              },
+              "kind": "query",
+              "data": { "state": "pending", "limit": 1 }
+            },
+            {
+              "id": "claimed",
+              "from": "db",
+              "to": "worker",
+              "kind": "response",
+              "label": { "ar": "استلام مهمة `J9`", "en": "Receive job `J9`" },
+              "text": {
+                "ar": "يرجع السجل معرّف المهمة ورقم الحجز. كذا يعرف الـ `worker` أي تذكرة يرسل.",
+                "en": "The database returns the job and booking IDs so the worker knows which ticket to send."
+              },
+              "data": { "job": "J9", "booking": "B42", "state": "processing" },
+              "channel": "outbox"
+            },
+            {
+              "id": "dispatch",
+              "from": "worker",
+              "to": "mail",
+              "label": { "ar": "طلب إرسال التذكرة", "en": "Request delivery" },
+              "text": {
+                "ar": "نرسل معرّف المهمة عشان المزوّد يميّز المحاولة المكررة.",
+                "en": "Send the job id so the provider can recognize a duplicate attempt."
+              },
+              "data": { "job": "J9", "booking": "B42" },
+              "async": true
+            },
+            {
+              "id": "accept",
+              "from": "mail",
+              "to": "worker",
+              "label": { "ar": "المزوّد قبل الطلب", "en": "Provider accepts" },
+              "text": {
+                "ar": "المزوّد قبل الطلب. وصول الرسالة لجهاز المسافر يحتاج دليل ثاني.",
+                "en": "The provider accepted the request. Delivery to the rider requires separate evidence."
+              },
+              "kind": "response",
+              "set": { "accepted": true }
+            },
+            {
+              "id": "finish",
+              "from": "worker",
+              "to": "db",
+              "label": { "ar": "إغلاق المهمة", "en": "Complete the job" },
+              "text": { "ar": "نحدّث المهمة نفسها ويظل الحجز مثل ما هو.", "en": "Update the same job and leave the booking intact." },
+              "kind": "store",
+              "data": { "job": "J9", "state": "accepted" },
+              "channel": "outbox"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "views": [
+    {
+      "id": "map",
+      "type": "graph",
+      "level": 1,
+      "title": { "ar": "من يثبّت الحجز؟", "en": "Who secures the seat?" },
+      "intro": {
+        "ar": "مثال توضيحي. ابدأ بالواجهة، وتتبّع وين ينفصل الإرسال عن الحجز.",
+        "en": "Illustrative example. Start at the frontend and find where delivery branches off."
+      },
+      "nodes": [
+        "app",
+        { "id": "api", "drill": "parts" },
+        "db",
+        "worker",
+        "mail"
+      ],
+      "edges": [
+        {
+          "from": "app",
+          "to": "api",
+          "label": { "ar": "يحجز", "en": "Book" }
+        },
+        {
+          "from": "api",
+          "to": "db",
+          "label": { "ar": "يثبّت", "en": "Commit" }
+        },
+        {
+          "from": "db",
+          "to": "worker",
+          "label": { "ar": "مهمة جاهزة", "en": "Job ready" },
+          "kind": "async"
+        },
+        {
+          "from": "worker",
+          "to": "mail",
+          "label": { "ar": "يرسل", "en": "Send" }
+        }
+      ]
+    },
+    {
+      "id": "parts",
+      "type": "graph",
+      "level": 2,
+      "title": { "ar": "افتح حدود كل مجموعة", "en": "Expand the boundaries" },
+      "flow": "booking",
+      "intro": {
+        "ar": "وسّع المجموعتين وشغّل الرحلة. لاحظ إن مسار الرد يمر بالخدمة، ومسار الإرسال يمر بالـ `worker`.",
+        "en": "Expand both groups and play. The response travels through the backend and delivery through the worker."
+      },
+      "nodes": ["app", "api", "auth", "db", "worker", "mail"],
+      "groups": [
+        {
+          "id": "front",
+          "label": { "ar": "معالجة الطلب", "en": "Request handling" },
+          "nodes": ["api", "auth"],
+          "collapsed": true,
+          "summary": {
+            "ar": "افتح المجموعة وشوف كيف تتأكد الخدمة من هوية صاحب الجلسة.",
+            "en": "Expand to see how the backend identifies the rider."
+          }
+        },
+        {
+          "id": "jobs",
+          "label": { "ar": "الحفظ والتنفيذ", "en": "Storage and execution" },
+          "nodes": ["db", "worker"],
+          "collapsed": true,
+          "summary": { "ar": "افتح المجموعة عشان تشوف مين يسحب المهام المعلّقة.", "en": "Expand to see who claims pending jobs." }
+        }
+      ],
+      "edges": [
+        {
+          "from": "app",
+          "to": "api",
+          "label": { "ar": "طلب الحجز", "en": "Reserve" }
+        },
+        {
+          "from": "api",
+          "to": "auth",
+          "label": { "ar": "فحص الجلسة", "en": "Check session" }
+        },
+        {
+          "from": "api",
+          "to": "db",
+          "kind": "data",
+          "label": { "ar": "حفظ الاثنين", "en": "Store both" }
+        },
+        {
+          "from": "worker",
+          "to": "db",
+          "kind": "data",
+          "label": { "ar": "سحب وتحديث", "en": "Claim and update" }
+        },
+        {
+          "from": "worker",
+          "to": "mail",
+          "label": { "ar": "إرسال التذكرة", "en": "Send ticket" }
+        }
+      ]
+    },
+    {
+      "id": "messages",
+      "type": "sequence",
+      "level": 3,
+      "title": { "ar": "متى يقدر المسافر يقفل التطبيق؟", "en": "When can the rider close the app?" },
+      "flow": "booking",
+      "intro": {
+        "ar": "وقف عند رد `201`. كم خطوة باقي للمزوّد؟",
+        "en": "Pause at `201`. How many steps remain before the provider accepts?"
+      },
+      "participants": ["app", "api", "auth", "db", "worker", "mail"],
+      "frames": [
+        {
+          "kind": "critical",
+          "label": { "ar": "عملية واحدة", "en": "One transaction" },
+          "from": "write",
+          "to": "commit"
+        }
+      ]
+    },
+    {
+      "id": "records",
+      "type": "data",
+      "level": 4,
+      "title": { "ar": "حجز واحد ومهمة وحدة", "en": "One booking and one job" },
+      "flow": "booking",
+      "intro": { "ar": "تتبّع `B42` و`J9`. كل واحد له حالة مستقلة.", "en": "Trace `B42` and `J9`. They have independent states." },
+      "lineage": [
+        {
+          "from": "write:booking",
+          "to": "respond:booking",
+          "op": { "ar": "نرجّع الرقم", "en": "Return the id" }
+        },
+        {
+          "from": "write:job",
+          "to": "finish:job",
+          "op": { "ar": "نقفل نفس المهمة", "en": "Complete the same job" }
+        },
+        {
+          "from": "write:job",
+          "to": "claimed:job",
+          "op": { "ar": "سحب المهمة", "en": "Claim the job" }
+        },
+        {
+          "from": "claimed:job",
+          "to": "dispatch:job",
+          "op": { "ar": "إعادة استخدام المعرّف", "en": "Reuse the ID" }
+        }
+      ]
+    },
+    {
+      "id": "qa",
+      "type": "notes",
+      "level": 5,
+      "title": { "ar": "لو توقّف الـ `worker` فجأة", "en": "If the worker stops suddenly" },
+      "blocks": [
+        {
+          "t": "table",
+          "head": [
+            { "ar": "نقطة التوقف", "en": "Interruption" },
+            { "ar": "وش تختبر؟", "en": "What to test" }
+          ],
+          "rows": [
+            [
+              { "ar": "قبل التثبيت", "en": "Before commit" },
+              { "ar": "تأكد إن الحجز والمهمة تراجعوا مع بعض.", "en": "Check that both writes rolled back." }
+            ],
+            [
+              { "ar": "بعد التثبيت وقبل السحب", "en": "After commit, before claim" },
+              { "ar": "أعد تشغيل العامل وتحقق من معالجة `J9`.", "en": "Restart the worker and verify that it picks up `J9`." }
+            ],
+            [
+              { "ar": "بعد قبول الإرسال وقبل إغلاق المهمة", "en": "After acceptance, before completion" },
+              {
+                "ar": "أعد المحاولة بنفس `J9` وافحص سجل المزوّد بحثًا عن تكرار.",
+                "en": "Retry with `J9` and check provider records for duplicates."
+              }
+            ]
+          ]
+        },
+        {
+          "t": "callout",
+          "tone": "warn",
+          "text": {
+            "ar": "الـ `outbox` يحمي المهمة من الضياع. منع تكرار الإرسال يعتمد على تعامل المزوّد مع معرّف المهمة.",
+            "en": "An outbox keeps the job durable. Deduplication depends on the provider honoring the job id."
+          }
+        },
+        {
+          "t": "quiz",
+          "q": { "ar": "وش يثبت رد `201` هنا؟", "en": "What does `201` establish here?" },
+          "options": [
+            { "ar": "الحجز محفوظ", "en": "The booking is stored" },
+            { "ar": "التذكرة وصلت للمسافر", "en": "The ticket reached the rider" }
+          ],
+          "answer": 0,
+          "why": {
+            "ar": "الحجز تثبّت قبل استدعاء المزوّد في هالمسار.",
+            "en": "This trace commits the booking before contacting the provider."
+          }
+        },
+        {
+          "t": "callout",
+          "tone": "model",
+          "text": {
+            "ar": "رقم الحجز يعني إن المقعد تثبّت. إرسال التذكرة مهمة مستقلة نقدر نعيدها بدون حجز جديد.",
+            "en": "A booking number means the seat is reserved. Ticket delivery is a separate job that can be retried without booking again."
+          }
+        }
+      ]
+    }
+  ],
+  "tour": {
+    "stops": [
+      {
+        "view": "map",
+        "title": { "ar": "ابدأ من المقعد", "en": "Start with the seat" },
+        "text": { "ar": "دور على مكان حفظ الحجز.", "en": "Locate the durable booking." },
+        "focus": ["db"]
+      },
+      {
+        "view": "parts",
+        "title": { "ar": "داخل الخدمة", "en": "Inside the backend" },
+        "text": { "ar": "افتح مجموعة معالجة الطلب وشوف وين نفحص الجلسة.", "en": "Expand request handling to locate authentication." },
+        "at": { "scenario": "success", "step": "identify" }
+      },
+      {
+        "view": "messages",
+        "title": { "ar": "توقّع قبل الرد", "en": "Predict the response" },
+        "text": { "ar": "تثبّت التغيير. وش يقدر التطبيق يعرض الحين؟", "en": "The write committed. What can the app show now?" },
+        "at": { "step": "commit" },
+        "predict": {
+          "q": { "ar": "لو وقف الـ `worker` الحين، وش حالة المقعد؟", "en": "If the worker stops now, what happens to the seat?" },
+          "options": [
+            { "ar": "يرجع متاح", "en": "It becomes available" },
+            { "ar": "يظل محجوز", "en": "It stays reserved" }
+          ],
+          "answer": 1,
+          "why": {
+            "ar": "الحجز ومهمة الإرسال تثبّتوا مع بعض. يقدر الـ `worker` يكمل المهمة بعد ما يشتغل.",
+            "en": "The booking and delivery job committed together. The worker can resume after it restarts."
+          }
+        }
+      },
+      {
+        "view": "records",
+        "title": { "ar": "تتبّع المهمّة", "en": "Trace the job" },
+        "text": { "ar": "قارن المعرّف وقت الحفظ ووقت الإغلاق.", "en": "Compare the job id at creation and completion." },
+        "at": { "step": "finish" }
+      },
+      {
+        "view": "qa",
+        "title": { "ar": "اختبر الانقطاع", "en": "Test interruption" },
+        "text": { "ar": "اختر نقطة توقف وحدد الدليل اللي تحتاجه.", "en": "Pick one interruption and name the evidence you need." }
+      }
+    ]
+  },
+  "glossary": [
+    {
+      "term": "transaction",
+      "def": {
+        "ar": "مجموعة تغييرات تثبت كلها مع بعض أو نتراجع عنها كلها.",
+        "en": "A group of writes that commit or roll back together."
+      }
+    },
+    {
+      "term": "outbox",
+      "def": {
+        "ar": "جدول يحفظ مهام الإرسال مع التغيير اللي سبّبها.",
+        "en": "A table of delivery jobs committed alongside the changes that produced them."
+      }
+    },
+    {
+      "term": "worker",
+      "def": { "ar": "برنامج ينفّذ المهام بالخلفية بعيد عن انتظار المستخدم.", "en": "A process that handles work in the background." }
+    }
+  ]
+}
