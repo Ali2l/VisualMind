@@ -42,6 +42,17 @@ async function clean(page, assert) {
   assert.deepEqual(await page.evaluate(() => globalThis.VX?.errors ?? []), []);
 }
 
+// The driver normally centres its target by scrolling the document. Click
+// the control at its pinned position so this does not imitate a reader scroll.
+async function pressPinned(page, name) {
+  const point = await page.evaluate(selector => {
+    const box = document.querySelector('[data-vx-playback] ' + selector).getBoundingClientRect();
+    if (!box.width || box.top < 0 || box.bottom > innerHeight) throw new Error('Unreachable ' + selector);
+    return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  }, control(name));
+  await page.click(point);
+}
+
 async function physicalRestart(page) {
   await page.evaluate(() => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {
     code: 'KeyR', key: 'ق', bubbles: true, cancelable: true
@@ -51,31 +62,25 @@ async function physicalRestart(page) {
 function guidedCase(mobile, lang) {
   const size = mobile ? '390x844' : '1440x900';
   return {
-    name: 'shell landing, inspector, search, help, tour and what-if ' + lang + ' ' + size,
+    name: 'shell hero, item details, search, help, tour and what-if ' + lang + ' ' + size,
     async run(env) {
       const { assert } = env;
       const page = await open(env, lang + '-' + size, { mobile, hash: 'motion=instant&lang=' + lang, guided: true });
       const visible = selector => page.evaluate(s => !!document.querySelector(s)?.getClientRects().length, selector);
-      const details = async () => {
-        if (!mobile) return;
-        assert.equal(await visible('.vx-inspector'), false);
-        await page.tap('.vx-peek ' + control('details'));
-      };
       assert.equal((await state(page)).tour, null);
       assert.equal(await visible('[data-vx-prediction]'), false);
-      if (mobile) await page.tap(control('inspector'));
       assert.ok(await visible('[data-vx-landing]'));
       await page.click(control('start-play'));
       await page.waitFor('VX.state().playing && VX.state().position === 0');
       await page.click('.vx-notes ' + control('entity'));
       assert.equal((await state(page)).selection.id, 'api');
-      await details();
       assert.equal((await state(page)).tab, 'item');
-      assert.ok(await visible('[data-vx-tab="item"][aria-selected="true"]'));
-      assert.ok(await visible('.vx-inspector [data-vx-code="inline"] [data-vx-line="2"]'));
-      assert.match(await page.evaluate(() => document.querySelector('.vx-inspector').innerText),
+      assert.ok(await visible('.vx-details[data-vx-details="item"]'));
+      assert.ok(await visible('.vx-details [data-vx-code="inline"] [data-vx-line="2"]'));
+      assert.match(await page.evaluate(() => document.querySelector('.vx-details').innerText),
         lang === 'ar' ? /خدمة الحجز/ : /Booking service/);
-      if (mobile) await page.press('Escape');
+      await page.press('Escape');
+      assert.equal(await visible('.vx-details'), false);
       await page.press('?', { shift: true });
       assert.ok(await visible('dialog[open] ' + control('keys')));
       await page.press('Escape');
@@ -85,21 +90,18 @@ function guidedCase(mobile, lang) {
       assert.ok(await visible('dialog mark'));
       await page.press('Enter');
       assert.equal((await state(page)).selection.id, 'db');
-      await details();
-      await page.click('.vx-inspector [data-vx-input="offline"]');
+      await page.click('.vx-details [data-vx-input="offline"]');
       await page.waitFor('VX.state().flow.scenario === "down"');
       assert.equal((await state(page)).flow.inputs.offline, true);
-      await page.click('.vx-inspector ' + control('inputs-reset'));
+      await page.click('.vx-details ' + control('inputs-reset'));
       await page.waitFor('VX.state().flow.scenario === "ok"');
-      if (mobile) await page.click(control('inspector-close'));
-      if (mobile) await page.tap(control('options'));
-      await page.click('.vx-strip ' + control('inputs'));
-      await page.click('.vx-strip [data-vx-input="offline"]');
+      await page.click(control('close-details'));
+      await page.click('.vx-setup ' + control('inputs'));
+      await page.click('.vx-setup [data-vx-input="offline"]');
       await page.waitFor('VX.state().flow.scenario === "down"');
-      await page.click('.vx-strip ' + control('inputs-reset'));
+      await page.click('.vx-setup ' + control('inputs-reset'));
       await page.waitFor('VX.state().flow.scenario === "ok"');
-      await page.click('.vx-strip ' + control('inputs'));
-      if (mobile) await page.tap(control('options'));
+      await page.click('.vx-setup ' + control('inputs'));
       await page.press('k', { ctrl: true });
       await page.type(control('query'), 'Failure cases');
       await page.click('dialog [data-vx-type="view"]');
@@ -125,7 +127,7 @@ function guidedCase(mobile, lang) {
       // §2.6.1 preserves the current view and cursor. The final stop is
       // deliberately in the same view as the pre-tour state.
       assert.deepEqual(await state(page), before);
-      assert.ok(await visible('[data-vx-caption]'));
+      assert.ok(await visible('[data-vx-card]'));
       assert.equal(await visible('[data-vx-tour]'), false);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await clean(page, assert);
@@ -144,18 +146,19 @@ export const tests = [
         location.protocol, Boolean(document.querySelector('#vx-root > p')), document.documentElement.dir
       ]), ['file:', false, 'rtl']);
       assert.equal((await state(page)).position, -1);
-      await page.click(control('next'));
+      await page.click(control('start-pick'));
+      await pressPinned(page, 'next');
       assert.equal((await state(page)).position, 0);
-      await page.click(control('prev'));
+      await pressPinned(page, 'prev');
       assert.equal((await state(page)).position, -1);
-      await page.click('[data-vx-playback] ' + control('steps'));
+      await pressPinned(page, 'steps');
       await page.click('[data-vx-action="seek-step"][data-vx-step="2"]');
       assert.equal((await state(page)).position, 2);
-      await page.click(control('restart'));
+      await pressPinned(page, 'restart');
       assert.equal((await state(page)).position, -1);
-      await page.click(control('play'));
+      await pressPinned(page, 'play');
       await page.waitFor('VX.state().playing && VX.state().position === 0');
-      await page.click(control('pause'));
+      await pressPinned(page, 'pause');
       assert.equal((await state(page)).playing, false);
       await page.evaluate(() => document.activeElement.blur());
       await page.press('ArrowRight');
@@ -178,6 +181,66 @@ export const tests = [
       await physicalRestart(page);
       assert.equal((await state(page)).position, 0);
       await clean(page, assert);
+    }
+  },
+  {
+    name: 'shell document scroll and VX.seek follow the same card',
+    async run(env) {
+      const page = await open(env, 'scroll', { hash: 'lang=en&motion=instant' });
+      await page.evaluate(() => document.querySelector('[data-vx-card="2"]').scrollIntoView({ block: 'start' }));
+      await page.waitFor('VX.state().position === 2');
+      env.assert.equal((await state(page)).flow.position, 2);
+      await page.evaluate(() => VX.seek(0));
+      await settle(page);
+      env.assert.ok(await page.evaluate(() => {
+        const card = document.querySelector('[data-vx-card="0"][aria-current="step"]');
+        const { top, bottom } = card.querySelector('h2').getBoundingClientRect();
+        return top >= document.querySelector('.vx-header').getBoundingClientRect().bottom && bottom <= innerHeight;
+      }));
+      await clean(page, env.assert);
+    }
+  },
+  {
+    name: 'shell playback follows cards until a reader scrolls',
+    async run(env) {
+      const page = await open(env, 'play-scroll', { hash: 'motion=instant' });
+      await page.evaluate(() => {
+        const speed = document.querySelector('[data-vx-action="speed"]');
+        speed.value = '4';
+        speed.dispatchEvent(new Event('change'));
+        VX.play();
+      });
+      await page.waitFor('VX.state().position === 1 && VX.state().playing');
+      const point = await page.evaluate(() => {
+        const box = document.querySelector('[data-vx-card="1"]').getBoundingClientRect();
+        return { x: box.left + box.width / 2, y: box.top + 100 };
+      });
+      env.assert.ok(point.y > 0 && point.y < 300);
+      await page.wheel(point, { deltaY: 90 });
+      await page.waitFor('!VX.state().playing');
+      env.assert.equal((await state(page)).position, 1);
+      await clean(page, env.assert);
+    }
+  },
+  {
+    name: 'shell phone figure stays above the scrolling cards',
+    async run(env) {
+      const page = await open(env, 'pin', { mobile: true, hash: 'motion=instant' });
+      const geometry = () => page.evaluate(() => {
+        const figure = document.querySelector('.vx-figure').getBoundingClientRect();
+        const card = document.querySelector('[data-vx-card="1"] h2').getBoundingClientRect();
+        return { top: figure.top, height: figure.height, bottom: figure.bottom, title: card.top, y: scrollY };
+      });
+      await page.evaluate(() => VX.seek(0));
+      await settle(page);
+      const first = await geometry();
+      await page.evaluate(() => document.querySelector('[data-vx-card="1"]').scrollIntoView({ block: 'start' }));
+      await page.waitFor('VX.state().position === 1');
+      const second = await geometry();
+      env.assert.ok(second.y > first.y && Math.abs(first.top - second.top) < 2);
+      env.assert.ok(second.top >= 0 && second.top < 100 && second.height > 330 && second.height < 420);
+      env.assert.ok(second.title >= second.bottom && second.title < 844);
+      await clean(page, env.assert);
     }
   },
   {
@@ -218,7 +281,7 @@ export const tests = [
       assert.equal(edited.position, 1);
       assert.equal(edited.flow.fork, 2);
       assert.match(await page.evaluate(() => document.querySelector('[data-vx-why]').textContent), /Scenario: Empty request/);
-      assert.match(await page.evaluate(() => document.querySelector('[data-vx-caption]').textContent), /after step 2/);
+      assert.match(await page.evaluate(() => document.querySelector('.vx-caption-note').textContent), /after step 2/);
       await page.click(control('inputs'));
       await page.click('[data-vx-action="scenario"][data-vx-scenario="down"]');
       assert.equal((await state(page)).flow.pick, 'manual');
@@ -234,6 +297,7 @@ export const tests = [
     async run(env) {
       const { assert } = env;
       const page = await open(env, 'preferences');
+      await page.click(control('more'));
       await page.click(control('lang'));
       await page.click(control('more'));
       await page.click(control('theme'));
@@ -268,21 +332,22 @@ export const tests = [
     }
   },
   {
-    name: 'shell phone dock fits at 390 by 844',
+    name: 'shell phone figure controls fit at 390 by 844',
     async run(env) {
       const { assert } = env;
       const page = await open(env, 'phone', { mobile: true });
       const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
         document.body.scrollWidth <= innerWidth && innerWidth === 390 && innerHeight === 844);
       assert.ok(await fits());
-      await page.click(control('next'));
+      await page.click(control('start-pick'));
+      await pressPinned(page, 'next');
       assert.equal((await state(page)).position, 0);
-      await page.click(control('prev'));
-      await page.click(control('play'));
+      await pressPinned(page, 'prev');
+      await pressPinned(page, 'play');
       await page.waitFor('VX.state().playing && VX.state().position === 0');
-      await page.click(control('options'));
+      await pressPinned(page, 'options');
       assert.equal((await state(page)).playing, true);
-      await page.click(control('restart'));
+      await pressPinned(page, 'restart');
       assert.equal((await state(page)).position, -1);
       assert.ok(await fits());
       await clean(page, assert);

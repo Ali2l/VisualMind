@@ -1,7 +1,7 @@
 import { on } from './dom.js';
 
 /**
- * Use a dedicated text node in the caption strip for announcements.
+ * Announce manual position changes independently of the scrolling story.
  * @param {HTMLElement} el
  */
 export function liveRegion(el) {

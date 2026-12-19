@@ -20,12 +20,12 @@ Terms used in this file:
 
 ## 1. Principles
 
-1. **The subject gets the screen.** The stage (main visualization) takes at least 60% of the
-   width on desktop and the full width on a phone. Chrome is thin and quiet.
+1. **The reader sets the pace.** The page scrolls in document order. The active figure
+   stays in sight as the reader moves from one step to the next.
 2. **Geometry does not depend on language.** Switching Arabic and English never moves a node,
    an edge, a lane, a bar or a panel. Every box is sized for the larger of its two labels
    (section 5.5.4). Only text, text direction and the mirroring of chrome rows change.
-3. **Playback reads left to right in both languages.** The playback bar, scrubber, timeline
+3. **Playback reads left to right in both languages.** The figure controls, scrubber, timeline
    axis and lane headers, sequence columns, array indices and charts keep left-to-right
    geometry. The physical right-arrow key always means "next".
 4. **One state per cursor, many projections.** Views that read the same cursor share its
@@ -38,59 +38,34 @@ Terms used in this file:
    changes happen at once with no travel and no pulse. The motion mode comes from the URL
    hash, then from the stored preference, then from the reduced-motion setting of the
    operating system (section 2.9.4).
-7. **One narration slot.** The text that explains the current position appears in the caption
-   strip (section 2.11) and nowhere else. The inspector holds depth: data, code, the selected
-   item, the document.
+7. **Narration belongs to the step.** Each card explains one playback position. The figure
+   shows the corresponding state. Details such as code, data and sources open on demand.
 
 ## 2. Shell
 
-```
-+--------------------------------------------------------------------------------------+
-| TopBar    title, subtitle       1 2 3 4 5 levels      search  tour  language  more   |
-+--------------------------------------------------------------------------------------+
-| ViewBar   breadcrumbs, tabs of the current level     status line, basis badge        |
-+-----------------------------------------------------------+--------------------------+
-| Stage                                                     | Inspector                |
-|   scenario strip (top, inline start)   legend, focus chip |   tabs: step, item, doc  |
-|                                                           |                          |
-|   visualization                              stage tools  |                          |
-|   caption strip (bottom edge of the stage)                |                          |
-+-----------------------------------------------------------+--------------------------+
-| PlaybackBar  restart previous play next   speed  predict   scrubber   3 / 12         |
-+--------------------------------------------------------------------------------------+
-```
+Generated pages follow Story mode, option 2 in [the design comparison](../poc/design-options.html).
+The document owns vertical scrolling. From top to bottom the reader encounters
 
-The drawing shows the English arrangement. In Arabic each chrome row is mirrored; the
-inspector side and the PlaybackBar are not (rules below).
+- A slim sticky header with the title, numbered chapter navigation and a … menu. Each
+  non-hidden view is a chapter, in document order across all levels. The current chapter
+  has `aria-current="page"`. The navigation scrolls horizontally when needed. The menu
+  groups language, theme, search, tour, full screen, help and export when available.
+- A hero with the introduction and starting actions (section 2.0).
+- The current chapter. Changing chapter mounts its view, restores its cursor and brings
+  its active card or opening into view. Hidden views remain reachable by direct links.
+- A closing mental model card with `meta.summary` when supplied.
 
-- **TopBar.** Title and subtitle. Level stepper: five numbered pills with the names of
-  section 7 (`level.1` to `level.5`); a level with no non-hidden view is not shown. Buttons:
-  search, guided tour, language (rendered only when the document has both languages), and one
-  overflow menu that holds theme (`auto`, `light`, `dark`), fullscreen, help and export.
-- **ViewBar.** Tabs for the non-hidden views of the current level, in document order.
-  Breadcrumbs when the view has a `parent`. At the inline end: the status line and the basis
-  badge (section 2.1.4).
-- **Stage.** The visualization and four fixed regions: the scenario strip at the top
-  inline-start corner (section 2.5); the legend button and the focus chip (section 5.7) at
-  the top inline-end corner; the stage tools (zoom out, zoom in, fit) at the bottom
-  inline-end corner above the caption strip; the caption strip along the bottom edge
-  (section 2.11).
-- **Legend.** Collapsed by default. It lists only the encodings present in the current view:
-  node kinds, edge kinds, status words, outcome glyphs, change marks. Its entries are the
-  filter controls of section 3.1.9.
-- **Inspector.** 380 px wide, not resizable, with a collapse button. Its side is fixed for
-  the session from the language at load: left when the page loads in Arabic, right when it
-  loads in English. The language toggle never moves it.
-- **PlaybackBar.** Present when the current view has a player (section 2.4.1). Absent
-  otherwise, so the stage grows.
+At 700 px and wider, chapters with positions put the story at inline-start (41% of
+the content width), leave a gap of 4vw and give the remainder
+to the figure at inline-end. Margins and gaps narrow below 1100 px. The figure sticks
+below the header and fills the available height, with a small margin above and below.
+Its heading identifies the chapter and basis. View tools and transport stay with it.
+The story and figure exchange sides in Arabic. Diagram geometry stays fixed.
 
-Breakpoints:
-
-| viewport width | layout |
-|---|---|
-| 1100 px and wider | stage and inspector side by side; every level pill shows number and name |
-| 700 to 1099 px | the inspector is an overlay drawer over the stage, closed by default; only the current level pill shows its name; selecting an element shows a peek row (section 2.12.3), and the drawer opens from the peek row or from the inspector button |
-| under 700 px | the phone layout of section 2.12 |
+Chapters without positions use the full content width. Notes flow with the page.
+Compare, changes, charts, simulations and custom views keep their own interactions.
+Any view with a discrete player uses the card layout, including a comparison with steps.
+Section 2.12 covers phones.
 
 ### 2.0 Landing state
 
@@ -99,16 +74,16 @@ hash (section 2.9.3).
 
 - View: the first non-hidden view, in document order, of the lowest level that has one.
 - Selection: none. Every cursor at its starting scenario and its minimum position.
-- Inspector: the `doc` tab, with the start card at its top.
+- The hero is visible and the details card is closed.
 - Legend collapsed. Inputs disclosure in its default state (section 2.5.4).
 - Guided mode off, unless `tour.autostart` is `true` or the hash has a `g` key.
 
-The start card (heading «ابدأ من هنا») contains, in this order:
+The hero (heading «ابدأ من هنا») contains, in this order:
 
-1. The document title.
+1. The document title and optional subtitle.
 2. Up to five labelled rows from `meta.frame`, in the order `what`, `does`, `solves`, `why`,
    `fits`, with the labels `frame.what` to `frame.fits` of section 7. An absent key gives no
-   row. When `meta.frame` is absent the card shows `meta.summary` as one paragraph.
+   row. When `meta.frame` is absent the hero shows `meta.summary` as one paragraph.
 3. The analogy callout from `meta.analogy`, with its `limits` text under the visible label
    «وين يوقف التشبيه». Omitted when the document has no analogy.
 4. One filled button «شغّل: TITLE». Its target is the first non-hidden view in document order
@@ -119,34 +94,24 @@ The start card (heading «ابدأ من هنا») contains, in this order:
    the target is the first non-hidden view that has a player, TITLE is the view title, and
    pressing it opens the view and starts playback from its minimum position. When no view
    has a player the button is not rendered.
-5. Two text links: «جولة مع شرح (N)», where N is the number of tour stops, starts guided mode
-   at stop 1; «اختر أي مكوّن» moves keyboard focus to the first focusable element of the
-   stage and opens the `item` tab.
+5. The tour link starts at stop 1 when a tour is available. «اختر أي مكوّن» takes the reader
+   to the figure and focuses its first interactive element. Overview opens the document
+   details of section 2.1.3.
 
-Below the start card the `doc` tab continues with its collapsed sections (section 2.1.3).
+### 2.1 Details
 
-### 2.1 Inspector
+Selecting an item opens one card beside it on the best-fitting side, within the viewport.
+On phones this is a bottom sheet. The close button, Escape or a click outside dismisses
+the card. Keyboard focus returns to the opener when possible. Dismissing details keeps
+the selection. Navigating to a chapter closes details.
 
-The inspector has three tabs, one per scope. The ids are fixed and are used by `VX.state()`,
-by tests and by views that contribute panels.
+The existing scope ids remain available through `VX.state().tab` and view panel definitions.
+`item` shows the selection, `step` opens from the figure's Step details button and follows
+the cursor, and `doc` opens from Overview. A position change leaves the scope alone.
+In compare and changes, step details begin with the pane switcher. The most recently
+focused pane supplies the details, defaulting to the first.
 
-| id | Arabic | English | scope | shown when |
-|---|---|---|---|---|
-| `step` | «الآن» | Now | the current position of the current view's player | the view has a player |
-| `item` | «العنصر» | Item | the selected element | always |
-| `doc` | «نظرة عامة» | Overview | the current view and the document | always |
-
-Rules:
-
-1. The inspector changes tab only when the reader clicks a tab or selects an element
-   (selection opens `item`). A change of position never changes the tab.
-2. Under 1100 px a selection shows the peek row first (section 2.12.3).
-3. The explanation text of a position is never repeated in the inspector (principle 7).
-4. In compare and changes views the `step` tab starts with a pane switcher (one button per
-   pane with the pane title and hue). It follows the focused pane: the pane the reader
-   clicked last, the first pane by default.
-
-#### 2.1.1 Tab `step`
+#### 2.1.1 Step details (`step`)
 
 Each view type contributes these panels, in this order. A panel with no content is omitted.
 
@@ -156,9 +121,9 @@ Each view type contributes these panels, in this order. A panel with no content 
 | algorithm | variables; counters; calculations; code with the current line |
 | timeline | one card per span under the playhead: `label`, lane, start and end as left-to-right isolates, outcome glyph, status badge, `text`, code |
 | data with explicit stages | the current stage in the JSON viewer with change marks against the stage before it; lineage list |
-| simulation | simulated time; readouts with units; strip plots |
+| simulation | readouts and plots appear in the figure itself |
 | compare, changes | pane switcher, then the panels of the focused pane's view type |
-| chart, notes, custom | none (the tab is hidden) |
+| chart, notes, custom | none |
 
 Panels of a flow-bound view:
 
@@ -168,7 +133,7 @@ Panels of a flow-bound view:
 - **Condition.** When the step has `when`: one line with the expression and the same
   expression with input values substituted, both as left-to-right isolates.
 - **Data.** `data` of a `from`/`to` step, or `in` and `out` of an `at` step, in the JSON
-  viewer (section 2.2). `in` and `out` sit side by side when the inspector is at least 480 px
+  viewer (section 2.2). `in` and `out` sit side by side when the card is at least 480 px
   wide and `in` above `out` otherwise. When the snapshot has a diff base, a line above it
   names the base, «مقارنة مع الخطوة 8: LABEL», and is a link that seeks there. Which snapshot
   is the base is defined in `format.md` section 5.9.
@@ -187,11 +152,10 @@ Panels of an algorithm view: variables from `Frame.vars` (a changed value is hig
 shows the earlier value struck through), `Frame.counters` as running totals, `Frame.calc`
 groups as above, and the code with `Frame.line` highlighted and scrolled into view.
 
-#### 2.1.2 Tab `item`
+#### 2.1.2 Item details (`item`)
 
 Shows the selected element. Selection types are `entity`, `edge`, `group`, `span`, `stage`,
-`cell`, `file` and `point` (`engine.md` section 3.1). With no selection the tab shows the empty
-state «اختر أي مكوّن».
+`cell`, `file` and `point` (`engine.md` section 3.1). Clearing the selection closes the card.
 
 For an entity, in this order (a section with no content is omitted):
 
@@ -221,25 +185,24 @@ For an entity, in this order (a section with no content is omitted):
 12. «وين في الكود»: one excerpt per ref of the entity (section 2.3), the first expanded and the
     others collapsed to their path line.
 
-For the other selection types the tab shows: edge (label, kind word, status badge, `from` and
+Other selection types include edge (label, kind word, status badge, `from` and
 `to` chips with the direction icon of section 5.5.3, text, refs); group (label, kind, summary,
 member chips); span (label, lane, start, end, outcome, status, text, refs); stage (label, `op`,
 the value, refs); cell (structure name, index or key, value, cell-state words); file (path,
 change status, added and removed counts, the nodes that list it); point (series name, x and y
 values with units, `text`).
 
-#### 2.1.3 Tab `doc`
+#### 2.1.3 Overview (`doc`)
 
 In this order (a section with no content is omitted):
 
-1. The start card (section 2.0).
-2. The current view: title, `intro`, `notes` blocks.
-3. View-specific sections. Compare: the Criteria table (one row per criterion, one column
+1. The current view: title, `intro`, `notes` blocks.
+2. View-specific sections. Compare: the Criteria table (one row per criterion, one column
    per pane, the best cell marked with a ribbon glyph and the word of `compare.best`), the
    verdict, and the "choose this when" cards. Changes: Summary (what changed, why, behaviour
    before and after), Impact (affected dependencies with risk, regression areas), Verify
    (checklist rendered as a `steps` block).
-4. Collapsed by default: objectives; caveats; evidence summary (number of elements per
+3. Collapsed by default: objectives; caveats; evidence summary (number of elements per
    status); glossary; embedded content (each embedded source path with its line range and
    byte count, the diff file list, the number of code files, as the resolved document lists
    them); document facts (created, repository commit, generator, read only from the key
@@ -247,17 +210,11 @@ In this order (a section with no content is omitted):
 
 #### 2.1.4 Status and basis marks
 
-- The basis badge in the ViewBar shows the effective basis of the scenario on screen and
-  changes with it. The precedence (scenario, flow, view, document) and the default status of
-  each basis are defined in `format.md` section 1.3. With no effective basis no badge and no
-  status line are shown. Each compare pane carries its own badge.
-- The status line beside the badge states the default once, for example «كل شي هنا مؤكَّد من
-  الكود ما عدا المعلَّم: 3», where the number counts the elements of the view whose status
-  differs from the default. With no such element the line ends after the default.
-- On the stage, in the steps list and in the caption, a status badge (glyph plus word) is
-  drawn only on an element whose effective status differs from that default. The `item` tab
-  always shows the status.
-- Status and basis words are in section 7. Each status has its own glyph:
+- The figure heading carries the active basis badge. It follows scenario, flow, view and
+  document precedence as defined in `format.md` section 1.3. The tooltip gives the default
+  and counts step status exceptions. A pane can carry its own basis.
+- Each story card shows the status with a glyph and word. The figure and steps list
+  highlight exceptions to the default. Item details include the status and sources.
 
 | status | glyph |
 |---|---|
@@ -274,7 +231,7 @@ In this order (a section with no content is omitted):
 
 #### 2.1.5 Steps list
 
-Clicking the counter in the PlaybackBar or in the caption opens the steps list as a popover.
+Clicking the figure counter opens the steps list in a dialog.
 It is the text alternative of the stage.
 
 - Heading: `Flow.title` and the scenario title.
@@ -407,11 +364,11 @@ it sets `Prism.manual = true`.
 
 8. Invisible and direction-control characters are drawn as visible tokens (section 5.5.6).
 
-### 2.4 Playback bar
+### 2.4 Figure controls
 
-Controls, in left-to-right order in both languages: restart, previous, play or pause, next,
-speed, the predict toggle «خمّن قبل» (section 2.6.4), the scrubber, the counter. Scenario
-choice and inputs are not in this bar (section 2.5).
+The figure carries its own controls along its lower edge. In both languages their order
+from left to right is Restart, Previous, Play or Pause, Next, prediction when available,
+scrubber, counter and speed. On a phone, options groups Restart and prediction.
 
 #### 2.4.1 Players and positions
 
@@ -426,7 +383,7 @@ choice and inputs are not in this bar (section 2.5).
 | chart, notes, custom, changes in Overlay or Files mode | none | none | none |
 
 Positions are numbered from 0. Position -1 is a real position of a flow: nothing is active,
-no step has run, and the caption shows the invitation. `pos` runs from the minimum position
+no step has run, and the active card shows the invitation. `pos` runs from the minimum position
 to the number of positions minus 1. A data view bound to a flow reads the flow cursor, and
 its Next and Previous buttons jump to the nearest later or earlier beat that has a stage.
 
@@ -478,13 +435,13 @@ readMs     = clamp(60 × C, 1200, 12000)      // when the table says "reading ti
   selection. Scrubber drags are coalesced to one render per animation frame.
 - An animation in flight is cancelled, never queued, when the position, the scenario or the
   inputs change.
-- The playback bar and its keyboard shortcuts are the transport. Section 2.4.4 says what a
+- The figure controls and their keyboard shortcuts are the transport. Section 2.4.4 says what a
   reader action outside the transport does to playback.
 
 #### 2.4.4 Reader actions during playback
 
 Any reader action outside the transport pauses automatic playback. The transport is the
-playback bar of section 2.4 and its keyboard shortcuts (section 2.8). Automatic playback is
+figure controls of section 2.4 and their keyboard shortcuts (section 2.8). Automatic playback is
 the automatic advance of a player that has positions: flow beats, frames, moments, stages
 and the global position of a compare or changes view. A simulation has no positions: its
 run follows section 3.6.2 (inputs are live, pointer actions on its stage reach the model,
@@ -495,39 +452,36 @@ the run continues). A chart has no player.
 | select an item, or clear the selection | pauses |
 | change view or level | pauses |
 | change language or theme | pauses |
-| pick a scenario (chip, menu row, decision option, link, start-card button) | pauses, except the start-card button, which then plays |
+| pick a scenario (segment, decision option, link, hero play button) | pauses, except the hero play button, which then plays |
 | a valid edit of a flow input, or Apply on algorithm inputs | pauses |
 | seek, Next, Previous, Restart | pauses |
 | pan, zoom or fit by hand | pauses |
 | collapse or expand a group | pauses |
 | use the legend | pauses |
-| open the search palette, help, the export menu, the steps list, the inspector drawer or the sheet | pauses |
+| open the search palette, help, the export menu, the steps list, details or the sheet | pauses |
 | a pending prediction (section 2.6.4) | pauses until answered or revealed |
 | the browser tab becomes hidden; the URL hash is edited outside the page | pauses |
 | change speed; switch the predict toggle | continues (transport controls) |
 | hover, or move keyboard focus without activating anything | continues |
-| use the docked inspector on wide screens (switch its tab, open a section, scroll) | continues |
-| open the scenario menu without choosing | continues |
+| scroll the document by hand | pauses |
+| scroll to follow a timed advance | continues |
 
 - Every other reader action outside the transport pauses as well. The one exception is an
   input edit that is not applied: an invalid value, and an edit of an algorithm input before
   Apply (section 2.5.4), leave playback as it is.
 - A selection is a reader action only when the reader makes it: a pointer or key action on
-  an item, a search result, a chip of the inspector, or `VX.select`. A selection made by
+  an item, a search result, a link in details, or `VX.select`. A selection made by
   playback itself, by a tour stop or by a link is not a reader action and does not pause by
   itself.
 - A pan or a zoom that the engine makes (to follow playback, through `reveal` of `engine.md`
   section 5.2, or after a relayout) is not a reader action.
 - An action whose own effect is to start playback pauses first and then plays: the
-  start-card button, a tour stop with `play: true` (section 2.6.2), the answer or the reveal
+  hero play button, a tour stop with `play: true` (section 2.6.2), the answer or the reveal
   of a prediction (sections 2.6.3 and 2.6.4) and «أعد» at the end of a path (section 2.11.5).
-- The inspector is docked at 1100 px and wider. Below that width it is the drawer or the
-  sheet (the breakpoints of section 2). Collapsing or expanding the docked inspector is a
-  use of the docked inspector and does not pause. Changing the focused pane, by a click on
-  a pane or by the pane switcher of section 2.1, pauses.
+- Changing the focused pane through the figure or the pane switcher pauses playback.
 
 When playback is paused by any row above other than Next, Previous, Restart or the pause
-button itself, the caption shows «متوقف · Space يكمل» until playback resumes or the position
+button itself, the active card shows «متوقف · Space يكمل» until playback resumes or the position
 changes. The effect of each action on scenario, position and inputs is the state table of
 `engine.md` section 3.3, which lists the same actions.
 
@@ -566,34 +520,19 @@ For a simulation view the bar shows play or pause, single step (one `dt`), reset
 the simulated time as a left-to-right isolate such as `t = 3.20 s`. It has no scrubber and
 no counter.
 
-### 2.5 Scenario strip and inputs
-
-Scenario choice and inputs live in one place: the scenario strip at the top inline-start
-corner of the stage. It is rendered when the current view's cursor has scenarios or inputs.
-Its parts, in order: the flow title, the scenario chips or menu, the why-line, the action
-buttons, the inputs disclosure.
+### 2.5 Scenarios and inputs
 
 #### 2.5.1 Flow title and scenarios
 
-- `Flow.title` is the first element of the strip. It is also the heading of the steps list.
-- With four scenarios or fewer, each scenario is a chip: outcome glyph plus `title`. The chip
-  of the scenario on screen is pressed. `Scenario.desc` is the chip's tooltip (hover, keyboard
-  focus, or first tap).
-- With more than four scenarios the strip shows one button (outcome glyph and title of the
-  scenario on screen) that opens a menu. Each menu row shows the title, the outcome glyph and
-  word, the basis badge and `desc`.
-- Scenario outcome glyphs: `success` check, `failure` cross, `partial` half-filled circle,
-  `neutral` dot. The words are in section 7.
-- `Scenario.desc` also appears in the caption at position -1 (section 2.11.2).
-- A flow with one scenario and no inputs shows the flow title and the scenario title only.
-- When the cursor mode is `fixed` (a view, a compare pane or a side of a changes view that
-  names a `scenario`, and both panes of a split) the strip shows the scenario title with its
-  outcome glyph and no chips or menu. Which cursors are `fixed` is defined in `engine.md`
-  section 3.2.
+The story opens with the flow title when present and a segmented control in authored
+order. Each segment has an outcome glyph, title and pressed state. Segments wrap when
+needed. A single or fixed scenario has a static label. The active description, selection
+reason and any actions follow. Choosing a scenario rebuilds the cards and brings the
+nearest shared position into view (section 2.5.3).
 
 #### 2.5.2 Why-line
 
-One line under the scenario chips says why this scenario is on screen. The pick rule itself
+One line under the segmented control says why this scenario is on screen. The pick rule itself
 (modes `auto`, `manual`, `fixed`) is defined in `format.md` section 5.5.
 
 | cursor mode | line |
@@ -605,9 +544,9 @@ One line under the scenario chips says why this scenario is on screen. The pick 
 
 #### 2.5.3 Picking a scenario
 
-These reader actions are the same event, "pick by hand": a scenario chip, a menu row, a
+These reader actions are the same event, "pick by hand": a scenario segment, a
 decision option that has `to` (section 2.11.3), a `#scenario:` or `#step:` link, a tour stop
-with `at.scenario`, the start-card button, and `VX.scenario(id)`. The hash key `sc` is not a
+with `at.scenario`, the hero play button, and `VX.scenario(id)`. The hash key `sc` is not a
 pick by hand; it follows section 2.9.3. Picking the scenario that is already on screen
 changes neither the scenario, the mode, the inputs nor the position (`format.md` section
 5.5). It still pauses automatic playback (section 2.4.4).
@@ -621,7 +560,7 @@ reader sees:
 - When the two paths differ, the scrubber shows the fork mark on beat `k` (section 2.4.5).
 - When the position did not move, nothing else changes.
 - When the position moved back, the cursor is on beat `k - 1`, the last beat that both paths
-  share. The caption shows «المسار يتغيّر بعد الخطوة K», where K is the counter value of that
+  share. The active card shows «المسار يتغيّر بعد الخطوة K», where K is the counter value of that
   beat, which equals `k`. Pressing Next plays beat `k`. When the two paths share no beat,
   `k` is 0, the cursor is at -1 and the note is «المسار يختلف من أول خطوة».
 
@@ -639,8 +578,8 @@ Action buttons:
 
 #### 2.5.4 Inputs
 
-The disclosure «غيّر المدخلات (N)», where N is the number of inputs, opens the inputs under
-the strip. It is closed by default on graph, sequence and data views bound to a flow, and open
+The disclosure «غيّر المدخلات (N)», where N is the number of inputs, opens a card of inputs at
+the top of the story. It is closed by default on graph, sequence and data views bound to a flow, and open
 by default on simulation views, algorithm views and chart views that have
 inputs.
 
@@ -675,14 +614,14 @@ When edits take effect:
   control drives every pane whose flow or view declares that input. A value that a pane fixes
   in `values` is shown read-only in that pane's header and is not changed by the control.
 - **`Input.target`.** The node of the target entity shows the control state: for a `toggle`
-  that is off, the badge of `input.down` and a dashed outline. The `item` tab of that entity
-  repeats the control (section 2.1.2).
+  that is off, the badge of `input.down` and a dashed outline. Item details for that entity
+  repeat the control (section 2.1.2).
 
 ### 2.6 Guided mode
 
 #### 2.6.1 Entering and leaving
 
-Guided mode starts from the TopBar button, the start-card link, the key `KeyG`,
+Guided mode starts from the header menu, the hero link, the key `KeyG`,
 `tour.autostart: true`, the hash key `g`, or `VX.tour(true)`. It ends with the «خروج» button,
 `KeyG`, Escape when nothing else is open (section 2.8), or `VX.tour(false)`. Leaving keeps
 the view, selection and cursors as they are.
@@ -697,8 +636,7 @@ Starting again in the same session after leaving at stop N greater than 1 offers
 
 #### 2.6.2 Tour card
 
-The tour card occupies the caption strip; while guided mode is on the step caption is not
-shown. Contents, in order:
+Guided mode replaces the step cards with a tour card. Its contents follow this order.
 
 1. Progress: `7 / 15` as a left-to-right isolate and a bar segmented by chapter. Chapters of
    a generated tour are the six groups of section 2.6.5; an authored tour is one chapter per
@@ -709,7 +647,7 @@ shown. Contents, in order:
 5. The prediction, when the stop has `predict` (section 2.6.3).
 6. Buttons with words and no arrow glyph: «السابق», «التالي», «خروج».
 
-The card grows to at most 45% of the stage height and scrolls inside. Elements in `focus`
+The tour card scrolls with the page. Elements in `focus`
 become the tour focus (section 5.7). Free exploration stays available: everything outside the
 card works as usual, and the arrow keys still step the player. The keys for the tour are in
 section 2.8.
@@ -735,7 +673,7 @@ option, and shows `why`.
 
 #### 2.6.4 Predictions outside the tour
 
-The toggle «خمّن قبل» in the PlaybackBar is off by default. Its state is remembered for
+The toggle «خمّن قبل» in the figure controls is off by default. Its state is remembered for
 every document (the field `predict` of section 2.9.4). Switching it is a transport control
 and does not pause playback (section 2.4.4). While it is on, Play and Next stop before
 entering:
@@ -745,8 +683,8 @@ entering:
 | a step with `predict` | `predict.q` | `predict.options` | `predict.answer` |
 | a step with `decision` that has `options` | `decision.q` | the option labels | the option equal to `decision.a` |
 
-The question takes the place of the caption, with the options as buttons and the button
-«اكشف الجواب». Answering or revealing plays the beat; the caption then shows right or wrong
+The question follows the last revealed card, with the options as buttons and the button
+«اكشف الجواب». Answering or revealing plays the beat; the revealed card then shows right or wrong
 with icon and word and `predict.why` when there is one.
 
 While any prediction is pending (in the tour or outside it) nothing ahead is shown: the rows
@@ -788,7 +726,7 @@ When the document has no `tour`, the viewer builds one. Stops, in order:
 - **Help** (Shift with `Slash`, or a key event whose `key` is `?` or `؟`). Shortcuts with
   keycaps drawn by physical position, the status and basis words with their glyphs, edge
   styles, how playback works, and the switch «اختصارات بمفتاح واحد» (section 2.8).
-- **Export** (in the TopBar overflow menu). A control whose capability is missing is not
+- **Export** (in the header menu). A control whose capability is missing is not
   rendered.
 
 | entry | offered when | result |
@@ -847,7 +785,7 @@ Rules:
    every document (the field `keys` of section 2.9.4). When it is off only `Space`, the
    arrow keys, `Escape` and the Ctrl or Cmd with `KeyK` chord remain.
 6. `Escape` closes exactly one thing per press, the first that applies: an open popover,
-   menu, palette or help panel; the drawer or the open sheet; the split opened by «قارن مع…»;
+   menu, palette or help panel; an open details card or sheet; the split opened by «قارن مع…»;
    the selection; guided mode.
 7. Tab order inside the stage is layout rank first (the layer index in `layered` and `lanes`
    layouts, the ring in `radial`, the row in `grid`, the `y` coordinate in `manual`), then
@@ -859,8 +797,8 @@ Rules:
 
 Kept in memory for the session, never stored and never written to the URL:
 `viewport[viewId]` (pan and zoom of each view), `collapsed[viewId]` (the set of collapsed
-groups of each graph view), `lastView[level]` (the view a level pill opens), the inspector
-tab, the inspector's collapsed state, the legend state, the inputs disclosure state, the
+groups of each graph view), `lastView[level]` (the view a level shortcut opens), the details
+scope and visibility, the legend state, the inputs disclosure state, the
 speed, the focused pane, the last guided stop, and any split opened by «قارن مع…». Cursors
 are kept for the session as `engine.md` section 3.2 specifies. The only values that outlive
 the session are the stored preferences of section 2.9.4.
@@ -869,12 +807,12 @@ Moving between views:
 
 - The entity selection is kept (principle 4). When the selected entity has no node in the
   new view, nothing is ringed on the stage except its outermost collapsed ancestor group
-  (the one that is on screen) or its covering node, when one exists, and the `item` tab
-  shows the chip of section 2.1.2 item 2.
+  (the one that is on screen) or its covering node, when one exists, and item details
+  show the chip of section 2.1.2 item 2.
   Selections of every other type belong to one view and are cleared on leaving it.
 - After every view change the stage pans the selected node, or else the active node of the
   current position, into view and rings it once (no ring animation when motion is instant).
-- A level pill opens `lastView[level]`, or the level's first non-hidden view when the level
+- A level shortcut opens `lastView[level]`, or the level's first non-hidden view when the level
   was not visited.
 
 #### 2.9.2 History
@@ -951,10 +889,10 @@ title or the subject.
 
 | field | key | meaning | validation on read |
 |---|---|---|---|
-| `lang` | `vx:prefs` | the interface and content language that the reader chose (the language button of the TopBar, `KeyL`) | `ar` or `en`; used only when it is a language of the document |
-| `theme` | `vx:prefs` | the theme that the reader chose (the overflow menu of the TopBar, `KeyT`) | `auto`, `light` or `dark` |
+| `lang` | `vx:prefs` | the interface and content language that the reader chose (the language button of the header menu, `KeyL`) | `ar` or `en`; used only when it is a language of the document |
+| `theme` | `vx:prefs` | the theme that the reader chose (the header menu, `KeyT`) | `auto`, `light` or `dark` |
 | `keys` | `vx:prefs` | the single-key shortcuts switch of Help (section 2.8, rule 5); on when the field is absent | boolean |
-| `predict` | `vx:prefs` | the «خمّن قبل» toggle of the PlaybackBar (section 2.6.4); off when the field is absent | boolean |
+| `predict` | `vx:prefs` | the «خمّن قبل» toggle of the figure controls (section 2.6.4); off when the field is absent | boolean |
 | `motion` | `vx:prefs` | the motion mode (principle 6 and section 5.4) | `instant` or `full` |
 | `checks` | `vx:doc:<docId>` | `{ BLOCKPATH: number[] }`: the ticked item indexes of each `steps` block (section 2.10.1), keyed by the JSON path of the block in the document | each path names a `steps` block; each index is an integer below the item count |
 
@@ -1026,7 +964,7 @@ most 72 characters wide. Text direction inside every block follows section 5.5.
 | `hypotheses` | one card per item: the `claim`; a state chip with icon and word (`confirmed` check, `suspected` question mark in a triangle, `ruled-out` struck circle, `untested` empty circle); the `for` and `against` lists under the headings of section 7; `refs` as buttons that expand the code excerpt in place |
 | `quiz` | the question and one button per option. Choosing an option marks it right or wrong with icon and word and shows `why`. The other options stay enabled, so the reader can try again. Nothing is scored, nothing is stored, and a quiz never blocks navigation or playback. |
 | `formula` | MathML, left to right, built with `createElementNS` from the JSON tree that the resolved document carries (`format.md` section 10.11), with `text` under it. Without a tree the block shows the `tex` source as left-to-right monospace text and the note of `formula.failed`. |
-| `figure` | the referenced view in compact mode (no scenario strip, no caption, no stage tools) at `height`, default 320 px, showing that view's current cursor state, with the button «افتح» that opens the view. It works for hidden views. |
+| `figure` | the referenced view in compact mode (no story or figure controls) at `height`, default 320 px, showing that view's current cursor state, with the button «افتح» that opens the view. It works for hidden views. |
 
 #### 2.10.2 Links and terms
 
@@ -1046,35 +984,28 @@ most 72 characters wide. Text direction inside every block follows section 5.5.
   1.4 is rendered as plain text, and so is every external link when
   `rendered.externalLinks` is `false`.
 
-### 2.11 Caption strip
+### 2.11 Story cards and progress
 
-The caption strip is docked on the bottom edge of the stage, directly above the PlaybackBar,
-at every breakpoint. It is the only place where the explanation of the current position is
-shown. It is rendered when the view has a player with positions, and on a simulation view,
-where it holds the assumptions line (section 3.6.4).
+#### 2.11.1 Reading a position
 
-#### 2.11.1 On a position
+The rail connects numbered buttons along the inline-start edge of the story. Earlier
+positions have a check mark. The active card has `aria-current="step"`, a filled number
+and a ring. A failure adds a pin and an accessible failure label. Each card shows the
+title, authored narration, status and outcome, with a short data sample when available.
+An attempt shows its number. Endpoint buttons select entities, including those outside
+the view. Parallel steps share a numbered position and keep their own text, badges and
+values in written order. A comparison groups the corresponding pane content together.
 
-- **Line 1.** The outcome glyph when the outcome is not `ok`; the status badge when section
-  2.1.4 calls for it; the counter in words, «الخطوة 3 من 12» (`counter.stage` for a data
-  stage, `counter.moment` for a timeline moment); the label. On viewports of 700 px and
-  wider line 1 ends with the endpoint chips: `from` chip, the direction icon of section
-  5.5.3, `to` chip, or one `at` chip. A chip selects its entity; pressing it is a reader
-  action and pauses automatic playback (section 2.4.4). An endpoint that the current view
-  cannot show carries the chip «خارج هذا العرض».
-- **Lines 2 and 3.** The text (`Step.text`, `Frame.text`, the span or stage text), clamped to
-  three lines. When it is clamped the button «المزيد» expands the strip upward to at most 45%
-  of the stage height with scrolling inside; «أقل» collapses it; a change of position
-  collapses it.
-- **A beat with several steps.** The counter appears once. Each step has its own line 1 row
-  in written order, and the text shown is that of the focused step (section 2.1.1).
-- **Attempt.** A step with `attempt` shows «المحاولة N» after its label.
-- **Clicking the counter** opens the steps list (section 2.1.5).
+Scrolling makes the last card whose top passed 35% of the unobstructed reading area
+active. This pauses playback and seeks through the action dispatcher without moving
+the reader's scroll position. Clicking a card or its number seeks and aligns it below
+the sticky content. Direct links, Next, Previous, Play and `VX.seek` use the same
+alignment. A timed advance follows the original playback clock. Programmatic scrolling
+does not interrupt playback. A reader scroll takes precedence immediately.
 
 #### 2.11.2 At position -1
 
-The strip shows the invitation «اضغط تشغيل وتابع: TITLE» with the scenario title, and
-`Scenario.desc` under it.
+The figure shows its initial state, the scenario is visible and no step is active.
 
 #### 2.11.3 Decisions
 
@@ -1087,14 +1018,14 @@ With a `fixed` cursor every option is a plain label.
 
 #### 2.11.4 Notes
 
-At most one note line is shown above line 1, the first that applies: the paused hint
+At most one note line is shown above the card title, the first that applies: the paused hint
 «متوقف · Space يكمل» (section 2.4.4); the fork note (section 2.5.3); the placeholder of
 `template.failed` when a template of the position failed at run time (the failure is also
 pushed to `VX.errors`).
 
 #### 2.11.5 End of the path
 
-On the last position, outside guided mode, the strip adds the line «انتهى المسار: OUTCOME»
+On the last position, outside guided mode, the final card adds the line «انتهى المسار: OUTCOME»
 with the scenario outcome glyph and word, and at most three buttons, in this order, each
 only when it applies:
 
@@ -1105,64 +1036,26 @@ only when it applies:
 
 #### 2.11.6 Other rules
 
-- In guided mode the tour card takes the strip (section 2.6.2). While a prediction is
-  pending the question takes it (section 2.6.4).
-- Compare and changes views have no stage-level strip. Each pane has its own caption under
-  the pane: line 1, and the text clamped to one line with «المزيد».
-- The strip is a polite live region. It announces a position only when the position was
-  reached while paused or by Next, Previous or a seek. It never announces during continuous
-  playback.
-- Text in the strip is at most 72 characters per line wide.
+A polite live region announces manual position changes and stays quiet during playback.
+Guided mode uses the tour card (section 2.6.2). A pending prediction hides later cards,
+future labels and outcome marks until the question is resolved (section 2.6.4).
+The mental model card follows the final step when the document has a summary.
 
 ### 2.12 Phone and narrow layouts
 
 #### 2.12.1 Under 700 px
 
-- The shell is `height: 100dvh` and the page never scrolls. Panels scroll inside themselves.
-- **TopBar.** Title on one line with an ellipsis, level pills with numbers only, and one
-  overflow button that holds search, guided tour, language, theme, help and export.
-- **ViewBar.** View tabs scroll horizontally. The basis badge shows its glyph only; the word
-  is in the `doc` tab.
-- **Bottom dock.** Fixed to the bottom with `padding-bottom: env(safe-area-inset-bottom)`.
-  - Top edge: the scrubber as a 4 px progress line. Touch-and-hold for 300 ms turns it into
-    a drag track 44 px tall that snaps to positions and shows a bubble with the position
-    number and the label cut to 18 characters. Ticks are marks, not touch targets.
-  - Row A, always visible, 56 px tall: an options button at the inline start; previous, play
-    or pause and next in the centre, each 48 by 48 px; the counter at the inline end. The
-    options button opens a panel with restart, speed, «خمّن قبل» and the whole scenario strip
-    of section 2.5 including inputs. The options button and the restart, speed and «خمّن قبل»
-    controls of its panel belong to the transport: opening the panel does not pause
-    playback. The scenario strip inside the panel follows section 2.4.4 like the strip on
-    the stage.
-  - Row B: the caption, two lines (line 1 and one line of text). Tapping it opens the sheet.
-- **Sheet.** The inspector is a bottom sheet with two states and no dragging:
-  - `peek`: the dock alone, plus the peek row of section 2.12.3 when something is selected.
-  - `open`: the sheet covers the stage from the bottom of the ViewBar to the top of the
-    dock and shows the three inspector tabs. It opens on the `step` tab from Row B and on
-    the `item` tab from the peek row. A close button, Escape, or tapping Row B again returns
-    to `peek`.
-- **Stage.** `touch-action: none`: one finger pans, two fingers pinch to zoom. A notes view
-  is a text column and scrolls vertically (`touch-action: pan-y`). Stage tools: Fit only.
-- **Tap.** The first tap on an element gives its hover state: tooltip, edge emphasis,
-  lineage highlight, chart crosshair, vector value. The tooltip contains the button
-  «تفاصيل». A second tap on the same element, or «تفاصيل», selects it, shows the peek row
-  and pans the element clear of the dock. For section 2.4.4 the first tap is a hover, and
-  the second tap or «تفاصيل» is a selection made by the reader, which pauses automatic
-  playback. The pan that follows is made by the engine.
-- **Compare.** Two panes stack vertically. Three or four panes become tabs.
+The header keeps the title, numbered chapters with accessible names and the … menu.
+The figure comes first and sticks just below the header, occupying about 45% of the
+viewport height. Scenario choices, inputs and step cards scroll under it. The reading
+zone and scroll targets account for both sticky elements. Views without steps stay
+full width. A single tap selects an item and opens its details in a scrollable bottom
+sheet. Its close button and Escape dismiss it.
 
 #### 2.12.2 Touch targets
 
-Under 700 px every interactive target is at least 44 by 44 px, and the three transport
-buttons are 48 by 48 px. At 700 px and wider every target is at least 32 by 32 px.
-
-#### 2.12.3 Peek row
-
-Under 1100 px a selection does not open the inspector. It shows a peek row: the element's
-icon, name and kind chip, and the button «تفاصيل». Between 700 and 1099 px the row sits on
-the top edge of the caption strip and «تفاصيل» opens the drawer on the `item` tab. Under
-700 px the row sits above Row B and tapping anywhere on it opens the sheet on the `item`
-tab. Clearing the selection removes the row.
+The numbered rail buttons and figure tools have at least 36 px targets on phones.
+Keep a visible focus ring and an accessible name even when only the icon is shown.
 
 ## 3. Views
 
@@ -1178,7 +1071,7 @@ transform.
   and struct). Minimum size 120 by 44 px, maximum width 240 px.
 - The name wraps to two lines. A Latin identifier may break anywhere (`overflow-wrap:
   anywhere`). Arabic text is cut only at a word boundary found with `Intl.Segmenter`, never
-  inside a word, and ends with an ellipsis. The full name is in the tooltip and the `item` tab.
+  inside a word, and ends with an ellipsis. The full name is in the tooltip and item details.
 - `rows` show 12 entries, then one row «+N أخرى» that expands the rest.
 - Shapes by kind: `decision` is a diamond-cut card; `store` has a cylinder cap; `queue` shows
   stacked edges; `external` has a dashed border; `actor` is a rounded pill with a person
@@ -1277,7 +1170,7 @@ What a node shows depends on the current scale `s`. Positions never change betwe
 
 - Hover (or first tap): after 300 ms a tooltip with the name and summary; the node's edges
   and neighbours are drawn with a heavier stroke. Hover never dims anything.
-- Click selects a node, an edge or a group, rings it, and opens the `item` tab. The
+- Click selects a node, an edge or a group, rings it, and opens item details. The
   selection becomes the focus owner with the element and its direct neighbours in focus
   (section 5.7). A click on the background clears the selection.
 - Selecting an element and clearing the selection pause automatic playback. Hovering does
@@ -1293,8 +1186,8 @@ which is the one on screen. What the reader sees:
 |---|---|
 | two different visible elements | the packet travels between them on the resolved edge |
 | the same element (a covering node or a collapsed group) | the step is drawn as work on that element, like a step with `at` |
-| one visible element, the other off-view | the visible element gets its ring; nothing travels; the caption carries the chip «خارج هذا العرض» for the other end |
-| nothing visible | nothing on the stage; the step appears in the caption and the steps list |
+| one visible element, the other off-view | the visible element gets its ring; nothing travels; the card carries the chip «خارج هذا العرض» for the other end |
+| nothing visible | nothing on the stage; the step appears on its card and in the steps list |
 
 - **Reverse edge.** A step that travels an edge against its direction moves the packet from
   the edge's head to its tail, in the arrow style of the step.
@@ -1307,7 +1200,7 @@ which is the one on screen. What the reader sees:
   (heavier stroke), the packet is docked at the `to` end, `to` has the active ring in the
   yellow hue, and `from` has a thin sender ring. A step with `at` gives its node the active
   ring and a static gear badge.
-- **Kind glyphs.** One glyph per kind, on the packet and in the caption: `request` arrow in
+- **Kind glyphs.** One glyph per kind on the packet: `request` arrow in
   a circle; `query` magnifier; `store` tray with a down arrow; `schedule` clock; `event`
   lightning; `response` hooked return arrow; `render` screen; `compute` gear; `decision`
   diamond. Arrow styles per kind are in `format.md` section 5.10.
@@ -1382,7 +1275,7 @@ Opening the legend and switching an entry are reader actions that pause automati
 - Stage cards in a row from left to right, joined by arrows that carry the `op` label. The
   row scrolls horizontally and keeps the current stage centred.
 - A view with explicit stages: positions are stages; clicking a card seeks to it and selects
-  the stage. The `step` tab shows its value with change marks against the stage before it.
+  the stage. Step details show its value with change marks against the stage before it.
 - A view bound to a flow: the cards are the snapshots of `DataView.channel`, or of every
   step that has a payload when no channel is named (`format.md` sections 5.9 and 6.4).
   Clicking a card seeks the flow cursor to that step's beat and selects nothing.
@@ -1390,9 +1283,9 @@ Opening the legend and switching an entry are reader actions that pause automati
 
 ### 3.5 Algorithm
 
-- Stage: the data structures, large and centred. The caption strip holds `Frame.text` and
-  the event word of the frame (`event.*` of section 7). The `step` tab holds variables,
-  counters, calculations and code (section 2.1.1). Inputs are in the scenario strip with
+- Stage: the data structures, large and centred. The step card holds `Frame.text` and
+  the event word of the frame (`event.*` of section 7). Step details hold variables,
+  counters, calculations and code (section 2.1.1). Inputs are in the input card with
   Apply, Random and Reset (section 2.5.4).
 - A view that runs a built-in `algo` titles its code panel «تطبيق مرجعي».
 - While author tracer code is running, the stage keeps the earlier frames and shows a busy
@@ -1439,7 +1332,7 @@ A canvas fills the stage. Its backing store is the CSS size times
 `min(devicePixelRatio, sqrt(4000000 / (width × height)))`. It is redrawn on resize, theme
 change and language change. `world` is fitted inside the canvas with its aspect ratio kept
 and is centred; without `world` one unit is one CSS pixel. Inputs and presets are in the
-scenario strip, open by default. Readouts with units and strip plots are in the `step` tab.
+input card, open by default. Readouts with units and strip plots accompany the canvas.
 The model's own code and what it may draw are defined in `format.md` section 6.11.
 
 #### 3.6.2 Running
@@ -1465,8 +1358,8 @@ What the reader sees:
 
 #### 3.6.4 Assumptions
 
-The caption strip of a simulation view holds one always-present line, «الافتراضات», with the
-first assumption after it. Activating it expands the full list in the strip.
+The simulation figure shows «الافتراضات» and the first assumption below its controls.
+Activating it expands the full list.
 
 ### 3.7 Chart
 
@@ -1482,13 +1375,13 @@ first assumption after it. Activating it expands the full list in the strip.
 - `heatmap` draws a labelled grid with a value scale and prints the value in a cell that is
   at least 28 px wide and 18 px tall.
 - The basis badge and the source name show where the numbers come from.
-- Inputs are in the scenario strip and apply live.
+- Inputs are in the input card and apply live.
 
 ### 3.8 Compare
 
 - Two to four panes side by side, each rendering its view in compact mode. Under 700 px see
   section 2.12.1.
-- **One global position.** The PlaybackBar drives a position `g` from -1 to G - 1, where G
+- **One global position.** The figure controls drive a position `g` from -1 to G - 1, where G
   is the largest number of positions among the panes. Each pane shows `min(g, its last
   position)`, and never less than its own minimum position. A pane that has reached its end
   shows its scenario outcome glyph and word in its header and waits.
@@ -1497,7 +1390,7 @@ first assumption after it. Activating it expands the full list in the strip.
 - **Pane header.** Pane title with its hue bar, scenario title with outcome glyph, basis
   badge, and the values the pane fixes in `values`, read-only.
 - **Pane footer.** The pane's own counter and, for an algorithm pane, its counters.
-- **Pane caption.** Section 2.11.6.
+- **Pane caption.** The footer identifies the current position or outcome of that pane.
 - A pane has no scenario menu and no transport of its own. Inputs: section 2.5.4.
 - **Aligned graphs.** With `align` on, graph panes share one layout of the union of their
   graphs. An element that only some panes have carries the glyph and word of `compare.only`
@@ -1505,7 +1398,7 @@ first assumption after it. Activating it expands the full list in the strip.
 - **Overlay.** With exactly two graph panes a switch offers Side by side and Overlay. Overlay
   draws both graphs in one, with the marks of the changes Overlay (section 3.9), the first
   pane as before and the second as after. Overlay has no playback.
-- Criteria and verdict are in the `doc` tab (section 2.1.3).
+- Criteria and verdict are in Overview (section 2.1.3).
 
 ### 3.9 Changes
 
@@ -1528,14 +1421,14 @@ A mode switch offers Side by side, Overlay and Files.
   (`format.md` section 13). A file flagged `withheld`, `untracked`, `binary` or `truncated`
   shows the matching word of section 7; a withheld file shows no lines. Selecting a node
   filters the list to its `files`; selecting a file highlights its nodes.
-- Summary, Impact and Verify are in the `doc` tab (section 2.1.3).
+- Summary, Impact and Verify are in Overview (section 2.1.3).
 
 ### 3.10 Notes and custom
 
 - A `notes` view renders its blocks (section 2.10) in a readable column at most 72
   characters wide.
 - A `custom` view shows the element tree that its code returns. The engine builds the DOM
-  from that tree; author code never touches the page. Inputs are in the scenario strip.
+  from that tree; author code never touches the page. Inputs are in the input card.
 
 ### 3.11 Author code
 
@@ -1573,24 +1466,24 @@ every group expanded (`overview.md` section 7.5).
 
 ### 5.1 Character
 
-An engineering atlas, not a dashboard: calm surfaces, hairline borders, restrained shadows,
-generous spacing, one accent at a time. Colour is reserved for meaning.
+Story mode uses warm paper colours, hairline borders, generous spacing and one accent
+for the current chapter, position and primary action. Semantic hues still identify states.
 
 ### 5.2 Tokens
 
-Spacing scale 4, 8, 12, 16, 24, 32, 48. Radii 6 (controls), 10 (cards and nodes), 14 (panels).
-Borders 1 px. Shadows: none on the stage; one soft level for floating panels.
+The base spacing scale is 4, 8, 12, 16, 24, 32 and 48 px. The figure has a 24 px radius
+on desktop and 18 px on phones. Floating cards have a soft shadow and a 1 px border.
 
 | token | light | dark |
 |---|---|---|
-| `--bg` | `#FAFAF7` | `#0F1318` |
-| `--surface` | `#FFFFFF` | `#161B22` |
-| `--surface-2` | `#F3F2EE` | `#1C222B` |
-| `--border` | `#E2E0D9` | `#2A313C` |
-| `--text` | `#1C1B19` | `#E8ECF1` |
-| `--text-2` | `#55524C` | `#A7B0BC` |
-| `--text-3` | `#7A766E` | `#7D8794` |
-| `--focus` | `#1D4ED8` | `#8AB4FF` |
+| `--bg` | `#fbf8f1` | `#1c1d1b` |
+| `--surface` | `#fffdf9` | `#262825` |
+| `--surface-2` | `#eeeae0` | `#353632` |
+| `--border` | `#ddd9ca` | `#41433c` |
+| `--text` | `#282e29` | `#fff8eb` |
+| `--text-2`, `--text-3` | `#696a5f` | `#bdb9ac` |
+| `--focus` | `#bc421f` | `#ffa27c` |
+| `--grid` | `#e8e2d5` | `#30312d` |
 
 Semantic hues, each with `solid` (strokes, icons), `soft` (fills) and `ink` (text on soft):
 
@@ -1612,13 +1505,15 @@ to reach 4.5:1 on `soft`. Body text reaches 7:1 on `--bg`; secondary text 4.5:1.
 
 ### 5.3 Type
 
-Sizes: 12, 13, 14, 16, 20, 28 px.
+The hero heading scales from 38 to 80 px, card headings from 32 to 64 px and story
+prose from 18 to 24 px. On phones these become 32, 26 and 16 px respectively.
+Arabic headings have extra line height. The following sizes apply inside figures and details.
 
 | text | Latin | Arabic script |
 |---|---|---|
 | node name | 14 px, weight 600 | 15 px, weight 600 |
 | node `sub`, edge label | 12 px | 13 px |
-| inspector and caption body | 14 px, line height 1.65 | 15 px, line height 1.85 |
+| details body | 14 px, line height 1.65 | 15 px, line height 1.85 |
 | small chrome labels | 12 px, 13 px | 13 px, 14 px |
 | headings | 16 px and 20 px | 16 px and 20 px |
 
@@ -1627,7 +1522,10 @@ Sizes: 12, 13, 14, 16, 20, 28 px.
   readouts.
 - Arabic text is never letter-spaced. `*italic*` in Arabic-script text renders upright at
   weight 600.
-- Font stacks and the embedded font are defined in `overview.md` section 9.
+- Latin text keeps the system UI stack. Arabic uses any configured `font.arabic` families,
+  then locally installed Thmanyah Sans, Thmanyah Serif Text, Thmanyah Serif Display
+  and Thmanyah, followed by Vazirmatn and system Arabic fonts. Only the vendored
+  Vazirmatn can be embedded. Thmanyah files stay on the reader's machine.
 
 ### 5.4 Motion
 
@@ -1656,7 +1554,7 @@ section is how text is drawn.
    U+FB50 to U+FDFF and U+FE70 to U+FEFF. A string shown as a fallback for a missing
    language keeps the direction of its own key.
 3. `dir="auto"` is used only on fields the reader types into.
-4. A block of `Text` (paragraph, list item, callout body, caption text) is a block element
+4. A block of `Text` (paragraph, list item, callout body, card text) is a block element
    with the `dir` attribute of rule 2.
 5. Every `Label` (node name, `sub`, chip, tab, edge label, packet, table header, title) is a
    `<bdi>` element with the `dir` attribute of rule 2, inside a block that keeps the interface
@@ -1748,8 +1646,8 @@ characters are allowed in `Text` and `Label` is `format.md` section 10.10.
 
 #### 5.5.7 What never mirrors
 
-Stage geometry, the PlaybackBar and scrubber, time axes and lane headers, sequence columns,
-array and matrix order, charts, the side of the inspector, the kind bar on a node (left) and
+Stage geometry, the figure controls and scrubber, time axes and lane headers, sequence columns,
+array and matrix order, charts, the kind bar on a node (left) and
 the loop of a self-edge (right) are the same in both languages. Arabic text is never cut in
 the middle of a word (section 3.1.1).
 
@@ -1814,8 +1712,8 @@ produce, which a unit test can assert without a browser.
 - All controls are real buttons, inputs and selects with visible focus and an accessible
   name in the current language. Toggle chips expose `aria-pressed`.
 - Nodes are focusable in the Tab order of section 2.8.
-- The caption strip is the live region (section 2.11.6).
-- The stage has a text alternative: the steps list (section 2.1.5) and the `item` tab carry
+- Manual steps use a polite live region (section 2.11.6).
+- The stage has a text alternative: the steps list (section 2.1.5) and item details carry
   everything the animation shows.
 - Touch target sizes are in section 2.12.2.
 - The page works at 200% browser zoom.
@@ -1867,7 +1765,7 @@ Each visual channel carries one kind of information:
 | JSON depth | 3 levels | deeper nodes start collapsed |
 | JSON array | 50 items | "show more" row |
 | code line | 1000 characters | the excerpt is not coloured |
-| packet label | 18 characters | cut with an ellipsis; the caption has the full label |
+| packet label | 18 characters | cut with an ellipsis; the story card has the full label |
 | tour | 15 stops | section 2.6.5 |
 | live region | | announces only by the rule of section 2.11.6 |
 
@@ -1910,7 +1808,7 @@ Words that come from the document (titles, labels, texts) are not interface word
 - The static line shown when scripts did not run belongs to the page template
   (`overview.md` section 6).
 
-**Levels and tabs**
+**Levels and details**
 
 | key | Arabic | English | max |
 |---|---|---|---|
@@ -1919,11 +1817,10 @@ Words that come from the document (titles, labels, texts) are not interface word
 | `level.3` | المسار | Flow | 16 |
 | `level.4` | الداخل | Internals | 16 |
 | `level.5` | متقدّم | Advanced | 16 |
-| `tab.step` | الآن | Now | 12 |
 | `tab.item` | العنصر | Item | 12 |
 | `tab.doc` | نظرة عامة | Overview | 12 |
 
-**TopBar, ViewBar and stage tools**
+**Header, chapters and figure tools**
 
 | key | Arabic | English | max |
 |---|---|---|---|
@@ -1938,7 +1835,9 @@ Words that come from the document (titles, labels, texts) are not interface word
 | `top.fullscreen` | ملء الشاشة | Full screen | 16 |
 | `top.help` | مساعدة | Help | 12 |
 | `top.export` | تصدير | Export | 12 |
-| `top.inspector` | اللوحة الجانبية | Side panel | 16 |
+| `story.chapters` | الفصول | Chapters | 16 |
+| `story.figure` | شكل {n} | Fig. {n} | 16 |
+| `story.step` | تفاصيل الخطوة | Step details | 24 |
 | `viewbar.all.code` | كل شي هنا مؤكَّد من الكود | Everything here is verified in the code | 48 |
 | `viewbar.all` | كل شي هنا: {basis} | Everything here: {basis} | 48 |
 | `viewbar.except` | ما عدا المعلَّم: {n} | except the marked: {n} | 32 |
@@ -1997,7 +1896,7 @@ Words that come from the document (titles, labels, texts) are not interface word
 | `scenario.partial` | نجاح جزئي | Partial | 16 |
 | `scenario.neutral` | محايد | Neutral | 16 |
 
-**Playback bar**
+**Figure controls**
 
 | key | Arabic | English | max |
 |---|---|---|---|
@@ -2017,7 +1916,7 @@ Words that come from the document (titles, labels, texts) are not interface word
 | `sim.diverged` | توقّف النموذج: قيمة غير منتهية | Model stopped: a value is not finite | 40 |
 | `sim.assumptions` | الافتراضات | Assumptions | 16 |
 
-**Caption strip**
+**Story cards**
 
 | key | Arabic | English | max |
 |---|---|---|---|
@@ -2025,8 +1924,6 @@ Words that come from the document (titles, labels, texts) are not interface word
 | `counter.stage` | المرحلة {i} من {n} | Stage {i} of {n} | 24 |
 | `counter.moment` | اللحظة {i} من {n} | Moment {i} of {n} | 24 |
 | `caption.invite` | اضغط تشغيل وتابع: {title} | Press play and follow: {title} | 40 |
-| `caption.more` | المزيد | More | 12 |
-| `caption.less` | أقل | Less | 12 |
 | `caption.paused` | متوقف · Space يكمل | Paused · Space resumes | 28 |
 | `caption.fork` | المسار يتغيّر بعد الخطوة {k} | The path changes after step {k} | 40 |
 | `caption.fork.start` | المسار يختلف من أول خطوة | The path differs from the first step | 40 |
@@ -2039,7 +1936,7 @@ Words that come from the document (titles, labels, texts) are not interface word
 | `recap.again` | أعد | Replay | 12 |
 | `template.failed` | تعذّر حساب القيمة | Value could not be computed | 32 |
 
-**Scenario strip and inputs**
+**Scenarios and inputs**
 
 | key | Arabic | English | max |
 |---|---|---|---|
@@ -2062,7 +1959,7 @@ Words that come from the document (titles, labels, texts) are not interface word
 | `failure.point` | نقطة الفشل | Failure point | 24 |
 | `failure.suspected` | نقطة فشل محتملة | Suspected failure point | 24 |
 
-**Inspector**
+**Item details**
 
 | key | Arabic | English | max |
 |---|---|---|---|
@@ -2111,7 +2008,7 @@ Words that come from the document (titles, labels, texts) are not interface word
 | `origin.missing` | الملف غير موجود | File not found | 40 |
 | `origin.approx` | تلوين تقريبي | Approximate colouring | 40 |
 
-**Overview tab and start card**
+**Overview and hero**
 
 | key | Arabic | English | max |
 |---|---|---|---|
@@ -2233,8 +2130,7 @@ Words that come from the document (titles, labels, texts) are not interface word
 - PNG export from inside the page for views built from HTML (graph, sequence, timeline,
   data, algorithm, notes, compare, changes). A canvas view exports PNG, a chart exports SVG,
   and the CLI `shot` command makes a PNG of any view.
-- A draggable bottom sheet and an inspector resized by dragging. The sheet has two states
-  and the inspector has a collapse button.
+- Dragging or resizing the bottom sheet.
 - Search over steps and over source files. Search covers entities, views and glossary terms.
 - Playback in the Overlay mode of a changes view or a compare view. Overlay has a switch
   for both, before and after.
@@ -2252,7 +2148,7 @@ Words that come from the document (titles, labels, texts) are not interface word
 - A hex-dump data format and an area chart.
 - Drawings of memory regions (stack and heap).
 - WebGL and 3D scenes. Depth is shown by 2D projection in a simulation or custom view.
-- A ghost of the earlier path's next edge after a fork. The fork mark and the caption note
+- A ghost of the earlier path's next edge after a fork. The fork mark and the card note
   show where the paths part.
 - Showing a step that happens inside a drill view as a count on the parent node.
 - A share copy of the page with the evidence removed.

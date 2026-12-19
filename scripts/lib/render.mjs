@@ -483,7 +483,7 @@ export async function render(file, options = {}) {
   const { warnings } = report;
   requireValid(warnings, strict);
   const font = Boolean(options.embedFont || config.embedFont);
-  const { html } = assemblePage({ doc, embedFont: font });
+  const { html } = assemblePage({ doc, embedFont: font, arabicFont: config['font.arabic'] });
   const contents = embedded(doc, formulas, font);
   const saved = saveHtml({ html, out, temp, config, docId: rendered.docId, date: rendered.created.slice(0, 10),
     project: doc.meta.project, subject: doc.meta.subject });

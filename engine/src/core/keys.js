@@ -44,7 +44,7 @@ export function createKeys(actions, { single = true, guided = () => false } = {}
     if ((action === 'nextStop' || action === 'prevStop') && !guided()) return false;
     if (action === 'escape') {
       // Each layer returns false when there is nothing to close.
-      for (const name of ['closeOverlay', 'closeDrawer', 'closeSplit', 'clearSelection', 'tourExit']) {
+      for (const name of ['closeOverlay', 'closeSplit', 'clearSelection', 'tourExit']) {
         if (actions[name] && actions[name]() !== false) {
           event.preventDefault();
           return true;

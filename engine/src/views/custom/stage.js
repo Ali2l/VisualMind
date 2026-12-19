@@ -1,4 +1,3 @@
-import { h } from '../../core/dom.js';
 import { viewError } from '../../ui/errors.js';
 
 /** The full shell supplies a component context. A pane can supply just
@@ -11,18 +10,6 @@ export function componentContext(host) {
     get lang() { return tx({ ar: 'ع', en: 'E' }).lang; },
     get dir() { return this.lang === 'ar' ? 'rtl' : 'ltr'; }
   };
-}
-
-/** The shell owns input editing, including drafts and presets. Views without
- * a beat transport need their own way to reach that strip on phones.
- * @param {object} host @param {object[]} list */
-export function inputToggle(host, list) {
-  if (!list?.length || host.mode !== 'full' || !host.actions.options) return null;
-  const label = host.t('inputs.open', { n: list.length });
-  return h('button', {
-    class: 'vx-code-inputs', type: 'button', dataset: { vxAction: 'toggle-inputs' },
-    onclick: () => host.actions.options()
-  }, h('span', null, label), h('span', null, host.t('custom.hide')));
 }
 
 /** @param {HTMLElement} el @param {object} ctx @param {object} [world] */

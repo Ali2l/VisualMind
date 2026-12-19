@@ -69,14 +69,14 @@ async function algorithm(page, assert) {
     });
     return { cut: cut.map(row => row.dataset.vxLine), lines: lines.length,
       fits: scroll.scrollWidth <= scroll.clientWidth + 1 && panel.scrollWidth <= panel.clientWidth + 1,
-      desktop: innerWidth === 1440, inspector: !!document.querySelector('.vx-inspector').offsetWidth,
+      desktop: innerWidth === 1440, story: !!document.querySelector('.vx-step-card').offsetWidth,
       share: panel.clientWidth / panel.parentElement.clientWidth };
   });
   assert.ok(code.lines > 0);
   assert.deepEqual(code.cut, []);
   assert.equal(code.fits, true);
   if (code.desktop) {
-    assert.equal(code.inspector, true);
+    assert.equal(code.story, true);
     assert.ok(code.share > 0.32);
   }
   const result = await page.evaluate(() => {
@@ -161,10 +161,8 @@ function scenario(lang, width, height) {
         await page.goto(writePage(env, lang, width), { waitFor: 'Boolean(globalThis.VX)' });
         const go = id => visit(page, assert, id, lang);
         await go('search');
-        if (width === 390) await page.click('[data-vx-action=options]');
         await algorithm(page, assert);
         await go('pendulum');
-        if (width === 390) await page.click('[data-vx-action=toggle-inputs]');
         await simulation(page, assert);
         for (const id of ['line', 'bar', 'scatter', 'curve', 'grid']) {
           await go(id);
@@ -184,7 +182,7 @@ function scenario(lang, width, height) {
             id === 'curve' ? 200 : id === 'grid' ? 4 : 6);
         }
         await go('author');
-        await page.evaluate(() => document.querySelector('[data-vx-view=author] [data-vx-action=next]').click());
+        await page.evaluate(() => document.querySelector('[data-vx-playback] [data-vx-action=next]').click());
         assert.equal(await page.evaluate(() => document.querySelectorAll('[data-vx-view=author] [data-vx-cell]').length), 2);
         await go('counter');
         await page.click('[data-vx-tree] button');

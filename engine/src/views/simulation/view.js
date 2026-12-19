@@ -5,7 +5,7 @@ import { dataText, renderLabel } from '../../core/rich.js';
 import { replay, worldTransform } from '../../core/replay.js';
 import { defaultsOf } from '../../shared/inputs.js';
 import { basisBadge } from '../../ui/status.js';
-import { componentContext, inputToggle, environment, errorCard, observeStage } from '../custom/stage.js';
+import { componentContext, environment, errorCard, observeStage } from '../custom/stage.js';
 import { advance, samples, stripPath } from './model.js';
 
 function readouts(el, host) {
@@ -112,8 +112,6 @@ function create(host) {
 
   function labels() {
     top.replaceChildren(basisBadge('illustrative', ctx));
-    const toggle = inputToggle(host, def.params);
-    if (toggle) top.append(toggle);
     const action = (name, fn) => h('button', {
       type: 'button', dataset: { vxAction: name }, onclick: fn
     }, t('sim.' + name));

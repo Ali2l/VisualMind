@@ -134,6 +134,20 @@ and render receipt before using a page. Local files can contain code and paths.
   `visual-explain/config.json` under `XDG_CONFIG_HOME` or `~/.config` on Unix,
   or under `%APPDATA%` on Windows.
 
+## Arabic fonts
+
+Get [Thmanyah from its publisher](https://font.thmanyah.com/) and install it on
+each machine that opens the HTML. Pages use local Thmanyah Sans, Serif Text,
+Serif Display or Thmanyah. The project ships no Thmanyah files. If those families
+are unavailable, the viewer tries Vazirmatn and then system Arabic fonts.
+Use the render flag `--embed-font` to include the vendored Vazirmatn Arabic
+subset for offline readers who do not have it installed.
+
+To prefer other locally installed Arabic families on future renders, run
+`node scripts/vx.mjs config set font.arabic "My Arabic, Noto Sans Arabic"`.
+Supply comma-separated family names. URLs, file paths and CSS expressions are rejected.
+The names travel with the HTML. Latin text keeps the system stack.
+
 ## Dependencies and licences
 
 The skill is [MIT licensed](LICENSE). Git is needed for repository-aware

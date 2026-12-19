@@ -120,6 +120,16 @@ test('config persists typed settings and reports allowed keys and values', t => 
   assert.equal(json(0, 'config', 'get', 'lang').value, 'en');
 });
 
+test('font.arabic accepts local families and refuses paths, URLs and CSS', t => {
+  const { json } = fixture(t);
+  const names = 'خط خاص, "My Font 2", Noto-Sans';
+  assert.equal(json(0, 'config', 'set', 'font.arabic', names).value, names);
+  for (const value of ['A,,B', 'https://example.org/f', 'url(foo)', '../font', 'C:\\fonts', 'a.woff2', 'A; color:red', '</style>']) {
+    assert.equal(json(1, 'config', 'set', 'font.arabic', value).error.code, 'E_CONFIG');
+  }
+  assert.equal(json(0, 'config', 'get', 'font.arabic').value, names);
+});
+
 test('extract prints indented JSON and refuses a page without a document', t => {
   const { cwd, cli } = fixture(t);
   const file = put(join(cwd, 'doc.html'), page('one'));

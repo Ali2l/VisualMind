@@ -4,8 +4,6 @@ import { inputCursors } from '../core/cursors.js';
 import { checkedValues } from '../core/hash.js';
 import { defaultsOf } from '../shared/inputs.js';
 import { beatOfStep, expandScenario } from '../shared/flow.js';
-import { effectiveBasis } from '../shared/evidence.js';
-import { basisBadge, outcomeBadge } from './status.js';
 import { renderInputs } from './inputs.js';
 import { button } from './topbar.js';
 
@@ -23,35 +21,25 @@ function scenarios(state, cursor, ui) {
   const { ctx, actions } = ui;
   const { flow, mode, scenarioId, key } = cursor;
   const current = flow.scenarios.find(s => s.id === scenarioId);
-  const choices = h('div', { class: 'vx-choices' });
-  const strip = h('div', { class: 'vx-path' },
+  const choices = h('div', { class: 'vx-segments', role: 'group', 'aria-label': ctx.tx(flow.title ?? current.title).s });
+  const setup = h('div', { class: 'vx-path' },
     flow.title && h('strong', null, renderLabel(flow.title, ctx)), choices);
+  if (current.desc) setup.append(renderRich(current.desc, ctx, cursor.inputs));
   const fixed = mode === 'fixed';
   const single = flow.scenarios.length === 1;
-  const menu = flow.scenarios.length > 4;
-  function chip(s, detailed) {
-    const view = state.doc.views.find(v => v.id === state.viewId);
-    const basis = effectiveBasis(state.doc, { view, flow, scenario: s });
+  function chip(s) {
     return button('scenario', ctx.tx(s.title).s, () => actions.pickScenario({ key, scenario: s.id }), {
       title: plainText(ctx.tx(s.desc ?? s.title).s), 'aria-pressed': scenarioId === s.id,
       dataset: { vxAction: 'scenario', vxScenario: s.id }
-    }, detailed ? outcomeBadge(s.outcome, ctx) : icon(s.outcome), renderLabel(s.title, ctx),
-    detailed && basisBadge(basis, ctx), detailed && s.desc && renderRich(s.desc, ctx));
+    }, icon(s.outcome), renderLabel(s.title, ctx));
   }
   if (fixed || single) {
     choices.append(icon(current.outcome), renderLabel(current.title, ctx));
-    if (single && !cursor.list.length) return strip;
-  } else if (menu) {
-    const list = h('div', { class: 'vx-menu', hidden: true }, ...flow.scenarios.map(s => chip(s, true)));
-    const toggle = button('scenarios', ctx.tx(current.title).s, () => {
-      list.hidden = !list.hidden;
-      toggle.setAttribute('aria-expanded', String(!list.hidden));
-    }, { 'aria-expanded': false }, icon(current.outcome), renderLabel(current.title, ctx));
-    choices.append(toggle, list);
-  } else choices.append(...flow.scenarios.map(s => chip(s, false)));
+    if (single && !cursor.list.length) return setup;
+  } else choices.append(...flow.scenarios.map(chip));
 
   const reason = why(cursor, ui);
-  if (reason) strip.append(h('div', { class: 'vx-why', dataset: { vxWhy: mode } }, reason));
+  if (reason) setup.append(h('div', { class: 'vx-why', dataset: { vxWhy: mode } }, reason));
   const controls = h('div', { class: 'vx-choices' });
   if (current.failure?.step) controls.append(button('failure', ctx.t('strip.failure'), () =>
     actions.seek(beatOfStep(cursor.resolution, expandScenario(flow, scenarioId), current.failure.step))));
@@ -66,8 +54,8 @@ function scenarios(state, cursor, ui) {
     }, { 'aria-expanded': false });
     controls.append(toggle, list);
   }
-  if (controls.childElementCount) strip.append(controls);
-  return strip;
+  if (controls.childElementCount) setup.append(controls);
+  return setup;
 }
 
 function values(state) {
@@ -106,18 +94,20 @@ function randomize(cursor, actions) {
 }
 
 /** @param {object} state @param {object} ui */
-export function scenarioStrip(state, ui) {
+export function storySetup(state, ui) {
   const { ctx, actions } = ui;
-  const strip = h('section', { class: 'vx-strip', dataset: { vxStrip: '' } });
+  const setup = h('section', { class: 'vx-setup' });
   const panes = inputCursors(state);
   const list = new Map();
   for (const cursor of panes) {
-    if (cursor.flow) strip.append(scenarios(state, cursor, ui));
+    if (cursor.flow) setup.append(scenarios(state, cursor, ui));
     for (const input of cursor.list) if (!Object.hasOwn(cursor.locked ?? {}, input.id)) list.set(input.id, input);
   }
-  if (state.split) strip.append(button('close-split', ctx.t('strip.close'), actions.closeSplit));
-  if (!list.size) return strip;
-  strip.append(button('inputs', ctx.t('inputs.open', { n: list.size }), actions.disclose,
+  if (state.split) setup.append(button('close-split', ctx.t('strip.close'), actions.closeSplit));
+  if (!list.size) return setup;
+  const card = h('div', { class: 'vx-whatif' });
+  setup.append(card);
+  card.append(button('inputs', ctx.t('inputs.open', { n: list.size }), actions.disclose,
     { 'aria-expanded': ui.inputsOpen }));
   if (ui.inputsOpen) {
     const cursor = panes[0];
@@ -139,7 +129,7 @@ export function scenarioStrip(state, ui) {
       panel.append(button('apply', ctx.t('inputs.apply'), () => actions.applyInputs(cursor.key),
         { disabled: Object.values(cursor.drafts).some(d => d.error) }));
     }
-    strip.append(panel);
+    card.append(panel);
   }
-  return strip;
+  return setup;
 }

@@ -25,7 +25,7 @@ export function snapshot(state, checks = {}) {
   const cursor = cursorAt(state);
   return plain({
     view: state.viewId, lang: state.lang, theme: state.theme, selection: state.selection, checks,
-    tab: !player && state.inspector.tab === 'step' ? 'doc' : state.inspector.tab,
+    tab: !player && state.details.tab === 'step' ? 'doc' : state.details.tab,
     playing: Boolean(state.playing), speed: state.speed,
     position: player?.pos ?? null, count: player?.count ?? null, flow: flowState(cursor),
     panes: cursor?.kind === 'compare' ? state.paneKeys.map(key => flowState(cursorAt(state, key))) : undefined,

@@ -66,6 +66,7 @@ async function checkChanges(env, dir, mobile, lang) {
     /^@@ -27,3 \+27,8 @@/);
   assert.match((await diff('side-by-side'))[2], /assert.equal\(createOrder/);
   await clean(page, assert);
+  await page.press('Escape');
   await page.click(action('mode-overlay'));
   assert.ok(await page.evaluate(() => !!document.querySelector('[data-vx-node="replay"][aria-pressed="true"]')));
   await page.click(action('mode-before'));
@@ -83,10 +84,10 @@ async function checkCompare(env, dir, mobile, lang) {
   });
   assert.deepEqual(result, [4, ['resource', 'invalid'], mobile,
     lang === 'ar' ? 'هنا يفترق المساران' : 'Paths diverge here']);
-  if (mobile) await page.tap(action('inspector'));
+  await page.click(action('overview'));
   assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('[data-vx-panel="criteria"] [data-vx-best="true"]')]
     .map(el => el.cellIndex)), [2, 1]);
-  if (mobile) await page.click(action('inspector-close'));
+  await page.click(action('close-details'));
   await page.click('[data-vx-pane="0"] button[data-vx-node="shop"]');
   assert.equal(await page.evaluate(() => document.querySelectorAll('[data-vx-pane] [data-vx-node="shop"][aria-pressed="true"]').length), 2);
   await page.evaluate(() => VX.seek(3));
@@ -94,6 +95,7 @@ async function checkCompare(env, dir, mobile, lang) {
   assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('[data-vx-ended="true"]')]
     .map(el => el.dataset.vxOutcome)), ['success', 'failure']);
   await clean(page, assert);
+  await page.press('Escape');
   await page.click(action('mode-overlay'));
   assert.equal(await page.evaluate(() => VX.state().count), null);
   assert.deepEqual(await page.evaluate(() => ['rest', 'graphql'].map(id =>

@@ -3,7 +3,7 @@ import { dataText, renderLabel, plainText } from '../../core/rich.js';
 import { effectiveBasis } from '../../shared/evidence.js';
 import { parseRef } from '../../shared/refs.js';
 import { basisBadge, statusBadge } from '../../ui/status.js';
-import { componentContext, inputToggle } from '../custom/stage.js';
+import { componentContext } from '../custom/stage.js';
 import { chartModel, tickLabel } from './model.js';
 import { legendKey, plot } from './plot.js';
 
@@ -16,7 +16,7 @@ function provenance(host) {
   const { doc, viewDef: def } = host;
   const ctx = componentContext(host);
   const basis = effectiveBasis(doc, { view: def }) ?? 'illustrative';
-  const row = h('header', null, basisBadge(basis, ctx), inputToggle(host, def.params));
+  const row = h('header', null, basisBadge(basis, ctx));
   const src = def.source;
   if (src) {
     row.append(host.t('chart.source'), statusBadge(src.status, ctx, src.refs));
@@ -56,7 +56,7 @@ function create(host) {
   const ctx = componentContext(host);
   const cursor = host.mode === 'figure' ? {} : host.cursor(def.id);
   let root, model, chart, area, tip, explore;
-  let index = 0, tapped;
+  let index = 0;
 
   function pointTitle(p) {
     const prefix = model.rows ? '' : host.tx(model.series[p.series].name).s;
@@ -72,7 +72,7 @@ function create(host) {
     const title = pointTitle(p);
     explore.dataset.vxPoint = p.id;
     explore.setAttribute('aria-label', t('chart.point') + ' · ' + plainText(title, true));
-    // Only annotated points have inspector details. For a numeric sample
+    // Only annotated points have item details. For a numeric sample
     // the explorer button discloses its value without changing selection.
     tip.hidden = !p.text && !expanded;
     if (p.text) explore.removeAttribute('aria-expanded');
@@ -105,10 +105,7 @@ function create(host) {
       if (d < min) { min = d; nearest = i; }
     });
     if (nearest !== index || tip.hidden) show(nearest);
-    if (event.type === 'click') {
-      if (event.pointerType !== 'touch' || tapped === nearest) select();
-      tapped = nearest;
-    }
+    if (event.type === 'click') select();
   }
 
   function key(event) {
@@ -135,7 +132,6 @@ function create(host) {
   }
 
   function draw() {
-    tapped = undefined;
     const focused = explore && root.ownerDocument.activeElement === explore;
     model = chartModel(def, cursor.inputs);
     const legend = h('div', { class: 'vx-chart-legend' });

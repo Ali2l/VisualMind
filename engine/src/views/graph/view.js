@@ -123,7 +123,7 @@ function create(host) {
   const cleanups = [];
   let stage, world, layer, overlay, decoration, toolbar, navigation, tooltip, pan, measure, outgoing;
   let natural, sizes, model, graph, base, cursor, context, lastPos, lastResolution, band = 'full';
-  let order = [], focused, selection = host.selection, spotlight = [], hovered, timer, tapped;
+  let order = [], focused, selection = host.selection, spotlight = [], hovered, timer;
   let legendOpen = false, suppressStep = false, fitting = false, fitted = false, reported = false;
   let transform = { x: 0, y: 0, k: 1 }, adjustment = { x: 0, y: 0, k: 1 };
   let firstScale = 1, firstView = true, syncing = false, manual = false, fittedArea;
@@ -494,7 +494,7 @@ function create(host) {
         navigation.append(button('graph-' + name, { 'aria-label': text, title: text }, icon(name)));
       }
     }
-    if (owner) {
+    if (owner && (!actions.clearFocus || owner === 'filter')) {
       const word = t('focus.' + owner, { n: (cursor?.pos ?? 0) + 1 });
       toolbar.append(button('graph-clear', { 'aria-label': t('focus.clear'), title: t('focus.clear'),
         dataset: { owner } }, sentence('focus.chip', { owner: word }, context), icon('close')));
@@ -792,17 +792,16 @@ function create(host) {
 
   function hideTip() {
     clearTimeout(timer);
-    hovered = tapped = null;
+    hovered = null;
     tooltip.hidden = true;
     for (const el of [...wrappers.values(), ...lines.values()]) delete el.dataset.neighbour;
   }
 
-  function showTip(id, touch) {
+  function showTip(id) {
     hideTip();
     const target = controls.get(id);
     if (!target) return;
     hovered = id;
-    if (touch) tapped = id;
     for (const key of neighbourhood(id)) {
       for (const el of [wrappers.get(key), lines.get(key)]) if (el) el.dataset.neighbour = 'true';
     }
@@ -810,7 +809,6 @@ function create(host) {
     tooltip.replaceChildren(label(item.name ?? item.label ?? edgeName(item), 'vg-name'));
     const summary = item.summary ?? item.text;
     if (summary) tooltip.append(host.renderRich(summary));
-    if (touch) tooltip.append(button('graph-details', {}, t('item.details')));
     tooltip.hidden = false;
     const box = target.getBoundingClientRect(), area = stage.getBoundingClientRect();
     position(tooltip, {
@@ -860,21 +858,9 @@ function create(host) {
         if (action.dataset.owner === 'filter') { filters.clear(); model = viewModel(); }
         draw(false);
         return;
-      case 'graph-details': {
-        const key = tapped;
-        hideTip();
-        select(key);
-        return;
-      }
       case 'graph-group-info': select(id); return;
     }
     if (!id && (toolbar.contains(event.target) || tooltip.contains(event.target))) return;
-    if (id && event.pointerType === 'touch' && tapped !== id) {
-      hideTip();
-      tapped = id;
-      timer = setTimeout(() => showTip(id, true), 300);
-      return;
-    }
     hideTip();
     select(id);
   }
@@ -989,7 +975,7 @@ function create(host) {
         const id = targetId(e.target);
         if (e.pointerType === 'touch' || !id || id === targetId(e.relatedTarget)) return;
         clearTimeout(timer);
-        timer = setTimeout(() => showTip(id, false), 300);
+        timer = setTimeout(() => showTip(id), 300);
       }),
       on(stage, 'pointerout', e => {
         if (e.pointerType !== 'touch' && targetId(e.target) !== targetId(e.relatedTarget)) hideTip();
@@ -1052,7 +1038,11 @@ function create(host) {
 
   return {
     mount, update, reveal, selfCheck, describe, unmount,
-    focus(ids) { spotlight = ids ?? []; draw(false); },
+    focus(ids = []) {
+      if (ids.length === spotlight.length && ids.every((id, i) => id === spotlight[i])) return;
+      spotlight = ids;
+      draw(false);
+    },
     focusOrder: () => [...order],
     player: () => beatPlayer(cursor, host),
     fit

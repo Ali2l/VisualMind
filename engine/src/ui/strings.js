@@ -7,17 +7,16 @@ function word(key, arabic, english) {
   en[key] = english;
 }
 
-// Levels and tabs
+// Levels and detail scopes
 word('level.1', 'الصورة الكبيرة', 'Big picture');
 word('level.2', 'المكوّنات', 'Components');
 word('level.3', 'المسار', 'Flow');
 word('level.4', 'الداخل', 'Internals');
 word('level.5', 'متقدّم', 'Advanced');
-word('tab.step', 'الآن', 'Now');
 word('tab.item', 'العنصر', 'Item');
 word('tab.doc', 'نظرة عامة', 'Overview');
 
-// TopBar, ViewBar and stage tools
+// Header and figure tools
 word('top.search', 'بحث', 'Search');
 word('top.tour', 'جولة مع شرح', 'Guided tour');
 word('top.lang', 'English', 'العربية');
@@ -29,7 +28,9 @@ word('theme.dark', 'داكن', 'Dark');
 word('top.fullscreen', 'ملء الشاشة', 'Full screen');
 word('top.help', 'مساعدة', 'Help');
 word('top.export', 'تصدير', 'Export');
-word('top.inspector', 'اللوحة الجانبية', 'Side panel');
+word('story.chapters', 'الفصول', 'Chapters');
+word('story.figure', 'شكل {n}', 'Fig. {n}');
+word('story.step', 'تفاصيل الخطوة', 'Step details');
 word('viewbar.all.code', 'كل شي هنا مؤكَّد من الكود', 'Everything here is verified in the code');
 word('viewbar.all', 'كل شي هنا: {basis}', 'Everything here: {basis}');
 word('viewbar.except', 'ما عدا المعلَّم: {n}', 'except the marked: {n}');
@@ -79,7 +80,7 @@ word('scenario.failure', 'فشل', 'Failure');
 word('scenario.partial', 'نجاح جزئي', 'Partial');
 word('scenario.neutral', 'محايد', 'Neutral');
 
-// Playback bar
+// Figure controls
 word('play.restart', 'إعادة من البداية', 'Restart');
 word('play.prev', 'السابق', 'Previous');
 word('play.play', 'تشغيل', 'Play');
@@ -96,13 +97,11 @@ word('sim.slow', 'أبطأ من الوقت الحقيقي', 'Slower than real ti
 word('sim.diverged', 'توقّف النموذج: قيمة غير منتهية', 'Model stopped: a value is not finite');
 word('sim.assumptions', 'الافتراضات', 'Assumptions');
 
-// Caption strip
+// Story cards
 word('counter.step', 'الخطوة {i} من {n}', 'Step {i} of {n}');
 word('counter.stage', 'المرحلة {i} من {n}', 'Stage {i} of {n}');
 word('counter.moment', 'اللحظة {i} من {n}', 'Moment {i} of {n}');
 word('caption.invite', 'اضغط تشغيل وتابع: {title}', 'Press play and follow: {title}');
-word('caption.more', 'المزيد', 'More');
-word('caption.less', 'أقل', 'Less');
 word('caption.paused', 'متوقف · Space يكمل', 'Paused · Space resumes');
 word('caption.fork', 'المسار يتغيّر بعد الخطوة {k}', 'The path changes after step {k}');
 word('caption.fork.start', 'المسار يختلف من أول خطوة', 'The path differs from the first step');
@@ -115,7 +114,7 @@ word('recap.inputs', 'غيّر المدخلات', 'Change the inputs');
 word('recap.again', 'أعد', 'Replay');
 word('template.failed', 'تعذّر حساب القيمة', 'Value could not be computed');
 
-// Scenario strip and inputs
+// Scenarios and inputs
 word('why.auto', 'السيناريو: {title}، لأن {because}', 'Scenario: {title}, because {because}');
 word('why.auto.plain', 'السيناريو: {title}', 'Scenario: {title}');
 word('why.manual', 'اختيارك أنت. بهذي المدخلات القواعد تختار: {title}', 'Picked by hand. With these inputs the rules choose: {title}');
@@ -135,7 +134,7 @@ word('input.down', 'متوقف', 'Down');
 word('failure.point', 'نقطة الفشل', 'Failure point');
 word('failure.suspected', 'نقطة فشل محتملة', 'Suspected failure point');
 
-// Inspector
+// Item details
 word('item.empty', 'اختر أي مكوّن', 'Pick any component');
 word('item.details', 'تفاصيل', 'Details');
 word('item.open', 'افتح من الداخل', 'Open inside');
@@ -182,7 +181,7 @@ word('origin.reference', 'تطبيق مرجعي', 'Reference implementation');
 word('origin.missing', 'الملف غير موجود', 'File not found');
 word('origin.approx', 'تلوين تقريبي', 'Approximate colouring');
 
-// Overview tab and start card
+// Overview and hero
 word('start.title', 'ابدأ من هنا', 'Start here');
 word('frame.what', 'وش هو', 'What it is');
 word('frame.does', 'وش يسوّي', 'What it does');

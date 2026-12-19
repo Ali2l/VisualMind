@@ -87,26 +87,23 @@ test('checklists change detached state and retain ticks in memory when file stor
   assert.deepEqual(read(), { [path]: [] });
 });
 
-test('selection opens a collapsed dock, while a narrow inspector waits for Details', () => {
+test('selection opens item details and closing them preserves the selection', () => {
   const initial = start();
-  const collapsed = a.toggleInspector(initial);
-  assert.deepEqual(collapsed.inspector, { open: false, tab: 'doc' });
-  const selected = a.select(a.play(collapsed), { sel: 'api' });
-  assert.deepEqual(selected.inspector, { open: true, tab: 'item' });
+  const selected = a.select(a.play(initial), { sel: 'api' });
+  assert.deepEqual(selected.details, { open: true, tab: 'item' });
   assert.equal(selected.playing, null);
-  const active = a.setTab(a.play(selected), 'step');
-  assert.equal(a.advance(active, 'booking').inspector.tab, 'step');
-  assert.equal(active.playing, 'booking');
-  assert.strictEqual(a.setTab(active, 'unknown'), active);
-  const narrow = a.select(a.setDocked(active, false), { sel: 'client' });
-  assert.deepEqual(narrow.inspector, { open: false, tab: 'item' });
-  const drawer = a.toggleInspector(a.play(narrow));
-  assert.equal(drawer.playing, null);
-  assert.equal(drawer.inspector.open, true);
-  const reached = a.showReach(drawer, false);
+  const active = a.openDetails(a.play(selected), 'step');
+  assert.equal(active.playing, null);
+  assert.equal(a.advance(a.play(active), 'booking').details.tab, 'step');
+  assert.strictEqual(a.openDetails(active, 'unknown'), active);
+  const client = a.select(active, { sel: 'client' });
+  const closed = a.closeDetails(client);
+  assert.deepEqual(closed.details, { open: false, tab: 'item' });
+  assert.equal(closed.selection.id, 'client');
+  const reached = a.showReach(closed, false);
   assert.deepEqual([...reached.reach], [['api', 1], ['db', 2]]);
   assert.equal(a.clearSelection(reached).reach, null);
-  assert.deepEqual(initial.inspector, { open: true, tab: 'doc' });
+  assert.deepEqual(initial.details, { open: false, tab: 'doc' });
 });
 
 test('palette matches original bilingual names, folded Arabic and terms, and lands on the result', () => {
@@ -124,7 +121,7 @@ test('palette matches original bilingual names, folded Arabic and terms, and lan
   const item = a.showEntity(moved, entity);
   assert.equal(item.viewId, 'errors');
   assert.equal(item.selection.id, 'api');
-  assert.equal(item.inspector.tab, 'item');
+  assert.equal(item.details.tab, 'item');
   assert.equal(cursorAt(item).pos, 2);
 });
 
@@ -231,7 +228,7 @@ test('transport clamps, reuses precomputed states in either direction, replays a
 test('reader interruptions pause while automatic selections, transport settings and drafts do not', () => {
   const state = a.play(a.next(start()));
   const auto = a.select(state, { sel: 'api', origin: 'auto' });
-  assert.equal(auto.inspector.tab, 'item');
+  assert.equal(auto.details.tab, 'item');
   assert.equal(auto.playing, 'booking');
   for (const [name, payload] of [
     ['select', { sel: 'api' }], ['clearSelection'], ['go', 'errors'], ['level', 2], ['setLang', 'en'],
@@ -241,15 +238,15 @@ test('reader interruptions pause while automatic selections, transport settings 
     ['interrupt'], ['applyHash', {}], ['tourStart']
   ]) assert.equal(a[name](auto, payload).playing, null, name);
   for (const [name, payload] of [
-    ['setSpeed', 4], ['setPredict', true], ['toggleInspector', true], ['setTab', 'doc'],
+    ['setSpeed', 4], ['setPredict', true], ['closeDetails'],
     ['setViewport', { origin: 'auto', transform: { k: 1 } }], ['input', seats(55)],
     ['input', { ...seats(4), draft: true }], ['pickScenario', { scenario: 'absent' }]
   ]) assert.equal(a[name](state, payload).playing, 'booking', name);
   assert.equal(cursorAt(a.input(state, seats(20))).drafts.seats.error, 'input.invalid');
   assert.equal(cursorAt(state).inputs.seats, 2);
-  assert.equal(a.next(auto).inspector.tab, 'item');
-  assert.equal(a.toggleInspector(auto, false).playing, 'booking');
-  assert.equal(a.toggleInspector(a.toggleInspector(auto, false), false).playing, null);
+  assert.equal(a.next(auto).details.tab, 'item');
+  assert.equal(a.closeDetails(auto).playing, 'booking');
+  assert.equal(a.openDetails(a.closeDetails(auto), 'doc').playing, null);
 });
 
 test('manual picks try current inputs, then defaults, then pin a scenario until Follow inputs', () => {

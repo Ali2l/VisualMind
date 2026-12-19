@@ -114,7 +114,7 @@ function evidence(block, ctx) {
   return h('section', { class: 'vx-code', dir: 'ltr' }, header, body);
 }
 
-// The enclosing inspector can pass its path directly. For a block rendered on
+// The enclosing details card can pass its path directly. For a block rendered on
 // its own, locate the very same object, including duplicate-looking checklists.
 function pathTo(value, target, path = '') {
   if (value === target) return path;

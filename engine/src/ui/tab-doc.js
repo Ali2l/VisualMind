@@ -3,7 +3,6 @@ import { renderLabel, renderRich, sentence, dataText } from '../core/rich.js';
 import { evidenceCounts } from '../shared/evidence.js';
 import { basisBadge, statusBadge } from './status.js';
 import { renderBlocks } from './blocks.js';
-import { landing } from './landing.js';
 import { button } from './topbar.js';
 
 function embedded(doc, ctx) {
@@ -34,7 +33,7 @@ export function tabDoc(el, state, ui, panels) {
   const { doc } = state;
   const { ctx, view, basis } = ui;
   const { meta, rendered } = doc;
-  el.append(landing(state, ui), h('section', null, h('h2', null, renderLabel(view.title, ctx)),
+  el.append(h('section', null, h('h2', null, renderLabel(view.title, ctx)),
     basisBadge(basis, ctx), view.intro && renderRich(view.intro, ctx),
     view.notes && renderBlocks(view.notes, ctx, 'views[' + doc.views.indexOf(view) + '].notes')));
   panels();

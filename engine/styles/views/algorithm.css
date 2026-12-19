@@ -113,7 +113,7 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.vx-algo-values, .vx-algo-strip { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); }
+.vx-algo-values { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); }
 .vx-algo-values > span {
   padding: var(--space-4) var(--space-8);
   background: var(--surface-2);
@@ -121,10 +121,7 @@
   font-variant-numeric: tabular-nums;
 }
 .vx-algo-values > span[data-vx-changed=true] { background: var(--yellow-soft); color: var(--yellow-ink); }
-.vx-algo-strip { justify-content: center; }
-.vx-algo-strip [role=status] { flex-basis: 100%; text-align: center; }
-.vx-algo-tip:not(:empty) { display: flex; align-items: center; justify-content: center; gap: var(--space-8); }
-.vx-canvas:has(.vx-algorithm[data-vx-busy=true]) [data-vx-action=apply]::after { content: " …"; }
+.vx-work:has(.vx-algorithm[data-vx-busy=true]) [data-vx-action=apply]::after { content: " …"; }
 @media (width < 700px) {
   .vx-algo-main { display: flex; flex-direction: column; flex: none; }
   .vx-algo-body { min-block-size: 12rem; max-block-size: 45vh; }

@@ -4,7 +4,8 @@
   inline-size: 100%;
   block-size: 100%;
   overflow: clip;
-  background: radial-gradient(circle, var(--border) 1px, transparent 1px) var(--bg);
+  background: linear-gradient(90deg, var(--grid) .7px, transparent .7px) center / 26px 26px,
+    linear-gradient(var(--grid) .7px, transparent .7px) center / 26px 26px, var(--surface);
   color: var(--text);
   font-family: var(--font-ui);
   user-select: none;
@@ -63,6 +64,7 @@
 
 .vg-stage .vg-node {
   --accent: var(--purple-solid);
+  box-shadow: 0 3px 0 var(--border);
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   justify-content: start;

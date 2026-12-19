@@ -5,25 +5,27 @@ import { applyTheme } from '../core/theme.js';
 import { createKeys } from '../core/keys.js';
 import { createHistory } from '../core/hash.js';
 import { themes } from '../core/prefs.js';
-import { cursorAt, inputCursors, beatItems } from '../core/cursors.js';
+import { cursorAt, inputCursors, beatItems, playerFor } from '../core/cursors.js';
 import { createActions } from '../core/actions.js';
 import { createPlayback } from '../core/playback.js';
 import { liveRegion, saveFocus } from '../core/a11y.js';
 import { strings } from './strings.js';
 import { button, topbar } from './topbar.js';
-import { viewbar } from './viewbar.js';
+import { figureTitle } from './figure-title.js';
+import { landing } from './landing.js';
+import { createStory } from './story.js';
 import { createStage } from './stage.js';
 import { legend } from './legend.js';
 import { caption } from './caption.js';
-import { scenarioStrip } from './scenario-strip.js';
+import { storySetup } from './story-setup.js';
 import { createTransport, stepsList } from './playback.js';
 import { renderCode } from './code-view.js';
-import { createInspector } from './inspector.js';
+import { createDetails } from './details.js';
 import { describeItem } from './tab-item.js';
 import { search } from './search.js';
 import { help } from './help.js';
 import { exportMenu } from './export.js';
-import { tourCard, resumeTour, predictionCard } from './tour.js';
+import { resumeTour } from './tour.js';
 import { createWhatIf } from './whatif.js';
 
 function dictionary(views) {
@@ -62,7 +64,7 @@ function shortcuts(ui) {
   const keymap = {
     playPause: actions.playPause, next: actions.next, prev: actions.prev, restart: actions.restart,
     level: actions.level, prevView: () => walk(-1), nextView: () => walk(1),
-    language: ui.language, theme: ui.theme, closeOverlay: ui.close, closeDrawer: ui.closeDrawer,
+    language: ui.language, theme: ui.theme, closeOverlay: ui.close,
     search: () => ui.openOverlay('search'), help: () => ui.openOverlay('help'),
     closeSplit: actions.closeSplit, clearSelection: () => get().selection ? actions.clearSelection() : false,
     tourExit: () => get().tour ? actions.tourExit() : false,
@@ -101,26 +103,25 @@ export function mountShell(root, store, runtime) {
   const { doc } = get();
   const { prefs, errors, motion } = runtime;
   const phone = matchMedia('(width < 700px)');
-  const wide = matchMedia('(width >= 1100px)');
   const header = h('div', { class: 'vx-header' });
-  const work = h('main', { class: 'vx-work' });
+  const hero = h('div');
+  const panel = h('div');
+  const cards = h('div', { class: 'vx-rail' });
+  const article = h('div', { class: 'vx-story' }, panel, cards);
   const stageEl = h('div', { class: 'vx-stage' });
-  const inspector = h('aside', { class: 'vx-inspector', hidden: true });
-  const peek = h('div', { class: 'vx-peek', hidden: true });
-  const panel = h('div', { class: 'vx-strip-panel' });
   const tools = h('div');
-  const zoom = h('div', { class: 'vx-zoom' });
-  const hud = h('div', { class: 'vx-hud' }, panel, tools);
-  const narration = h('div', { class: 'vx-narration-slot' });
+  const title = h('div');
+  const step = button('step-details', '', () => actions.openDetails('step'), {}, icon('info'));
+  const bar = h('div', { class: 'vx-controls', dir: 'ltr', dataset: { vxPlayback: '' } });
+  const figure = h('section', { class: 'vx-figure' },
+    h('div', { class: 'vx-figure-head' }, title, tools, step), stageEl, bar);
+  const work = h('section', { class: 'vx-work' }, article, figure);
+  const details = h('aside', { class: 'vx-details', role: 'dialog', hidden: true });
   const live = h('div', { class: 'vx-live' });
   const announce = liveRegion(live);
-  const bar = h('footer', { class: 'vx-player', dir: 'ltr', dataset: { vxPlayback: '' } });
   const modal = h('dialog', { class: 'vx-dialog' });
-  const canvas = h('div', { class: 'vx-canvas' }, hud, stageEl, zoom);
-  work.append(canvas, inspector);
   root.className = 'vx-shell';
-  root.dataset.vxSide = get().lang === 'ar' ? 'left' : 'right';
-  root.replaceChildren(header, work, peek, narration, bar, live, modal);
+  root.replaceChildren(header, h('main', null, hero, work), details, live, modal);
   const clock = createPlayback(key => actions.advance(key));
   const history = createHistory(store, hash => actions.applyHash(hash));
   const actions = createActions(store, commit);
@@ -132,10 +133,10 @@ export function mountShell(root, store, runtime) {
     ...createI18n({ strings: dictionary(runtime.views), getLang: () => get().lang }),
     mountFigure: (el, id) => stage.mountFigure(el, id),
     actions: {
-      openView(id) { leavePopup(); closeDrawer(); actions.go(id); },
+      openView(id) { leavePopup(); closeDetails(); actions.go(id); },
       select(sel) { leavePopup(); actions.showEntity({ id: sel.id, origin: 'auto' }); },
       pickScenario: (flow, scenario) => ctx.actions.seekStep(flow, scenario),
-      seekStep(flow, scenario, step) { leavePopup(); closeDrawer(); actions.seekStep({ flow, scenario, step }); },
+      seekStep(flow, scenario, step) { leavePopup(); closeDetails(); actions.seekStep({ flow, scenario, step }); },
       openSource: ref => popup(renderCode({ ref }, ctx), ctx.t('item.code')),
       showTerm(id) {
         const term = doc.glossary?.find(g => (g.id ?? g.term) === id);
@@ -148,7 +149,8 @@ export function mountShell(root, store, runtime) {
     views: shellViews(runtime.views, get, ctx, errors) });
   function playerForTransport() {
     const player = stage.player();
-    if (!player || !get().pending) return player;
+    if (!player?.count) return null;
+    if (!get().pending) return player;
     return { ...player, marks: player.marks.map((mark, i) =>
       i > player.pos ? { label: '', outcome: 'neutral' } : mark) };
   }
@@ -167,7 +169,7 @@ export function mountShell(root, store, runtime) {
   }
   const ui = {
     actions, get, ctx, stage, header, panel, whatif, edit: whatif.edit, close,
-    startTour, openOverlay, closeDrawer, toggleDrawer,
+    startTour, openOverlay, closeDetails, showChapter: () => story.show(),
     get phone() { return phone.matches; },
     more: false, options: false, legendOpen: false,
     get inputsOpen() {
@@ -181,40 +183,22 @@ export function mountShell(root, store, runtime) {
   }
   Object.assign(actions, {
     more() { ui.more = !ui.more; actions.interrupt(); refresh(); },
-    options() { closeDrawer(); ui.options = !ui.options; refresh(); },
+    options() { closeDetails(); ui.options = !ui.options; refresh(); },
     legend() { ui.legendOpen = !ui.legendOpen; actions.interrupt(); refresh(); },
     disclose() { actions.setInputsOpen(!ui.inputsOpen); },
-    openInputs() { closeDrawer(); ui.options = ui.phone; actions.setInputsOpen(true); },
+    openInputs() { closeDetails(); actions.setInputsOpen(true); story.show(panel); },
     steps() { openOverlay('steps'); },
     playPause() { return get().playing ? actions.pause() : actions.play(); }
   });
   const transport = createTransport(bar, { actions, ctx, panel, get, stage: { player: playerForTransport },
     get phone() { return phone.matches; }, get options() { return ui.options; } });
-  const inspect = createInspector(inspector, peek, ui);
+  const inspect = createDetails(details, ui);
+  const story = createStory(root, work, figure, cards, ui);
   const keys = shortcuts(ui);
-  let restoreFocus, drawerOpener;
+  let restoreFocus;
 
-  function closeDrawer() {
-    if (get().docked || !get().inspector.open) return false;
-    toggleDrawer();
-    return true;
-  }
-
-  function toggleDrawer(tab) {
-    const opening = !get().inspector.open;
-    const trigger = () => header.querySelector('[data-vx-action="inspector"]');
-    if (opening) {
-      drawerOpener = document.activeElement;
-      if (ui.options) { ui.options = false; refresh(); }
-      if (tab) actions.setTab(tab);
-    }
-    actions.toggleInspector();
-    if (opening) inspector.querySelector('[aria-selected="true"]')?.focus();
-    else {
-      const key = drawerOpener?.dataset.vxAction;
-      const opener = key === 'details' ? peek.firstElementChild : key === 'sheet' ? narration.firstElementChild : trigger();
-      (opener?.getClientRects().length ? opener : trigger())?.focus();
-    }
+  function closeDetails() {
+    return actions.closeDetails();
   }
 
   function openOverlay(name) {
@@ -223,12 +207,13 @@ export function mountShell(root, store, runtime) {
       refresh();
       header.querySelector('[data-vx-action="more"]').focus();
     }
+    closeDetails();
     actions.setOverlay(name);
   }
 
   function startTour(fromStart) {
     if (ui.more) { ui.more = false; refresh(); }
-    closeDrawer();
+    closeDetails();
     if (fromStart !== true && get().tour) return actions.tourExit();
     if (!get().stops.length) return false;
     if (fromStart !== true && get().lastTour?.stop > 1) return openOverlay('resume');
@@ -262,9 +247,12 @@ export function mountShell(root, store, runtime) {
     }
     else if (ui.legendOpen) ui.legendOpen = false;
     else if (panel.querySelector('.vx-menu:not([hidden])')) {
-      for (const menu of panel.querySelectorAll('.vx-menu')) menu.hidden = true;
+      for (const menu of panel.querySelectorAll('.vx-menu')) {
+        menu.hidden = true;
+        menu.previousElementSibling?.setAttribute('aria-expanded', 'false');
+      }
     } else if (ui.options) ui.options = false;
-    else if (!ui.phone && ui.inputsOpen && panel.querySelector('.vx-input-panel')) return actions.setInputsOpen(false);
+    else if (get().details.open) return closeDetails();
     else return false;
     refresh();
     return true;
@@ -281,91 +269,62 @@ export function mountShell(root, store, runtime) {
     }
     if (theme) applyTheme(state.theme);
     const cursor = cursorAt(state);
-    const rebuild = viewChanged || language || theme || name === 'ui' || name === 'input' || name === 'resetInputs' ||
-      Boolean(state.tour) !== Boolean(old?.tour) || state.disclosures !== old.disclosures ||
-      old.pending !== state.pending ||
-      inputCursors(state).some(c => {
-        const before = old.cursors.get(c.key);
-        return c.resolution !== before?.resolution || c.items !== before?.items || c.inputs !== before?.inputs;
-      });
+    const playerChanged = viewChanged || Boolean(playerFor(state)) !== Boolean(playerFor(old));
+    const path = playerChanged || language || name === 'restore' || inputCursors(state).some(c => {
+      const before = old.cursors.get(c.key);
+      return c.resolution !== before?.resolution || c.items !== before?.items || c.inputs !== before?.inputs;
+    });
+    const content = path || Boolean(state.tour) !== Boolean(old.tour) || old.pending !== state.pending;
+    const rebuild = content || theme || name === 'ui' || name === 'input' || name === 'resetInputs' ||
+      state.disclosures !== old.disclosures;
     if (viewChanged) {
       ui.options = false;
       ui.legendOpen = false;
       ui.more = false;
     }
-    if (name === 'setLang') ui.more = false;
-    if (rebuild) {
-      const views = viewbar(state, ui);
-      views.append(button('inspector', ctx.t('top.inspector'), () => toggleDrawer(), {}, icon('inspector')));
-      header.replaceChildren(topbar(state, ui), views);
-      panel.querySelector('.vx-strip')?.remove();
-      panel.append(scenarioStrip(state, ui));
-      if (cursor?.kind !== 'algorithm') whatif.bindReset(panel);
-      panel.hidden = ui.phone && !ui.options;
-      hud.classList.toggle('vx-options-open', ui.phone && ui.options);
+    if (language || theme) ui.more = false;
+    if (viewChanged || language || theme || name === 'ui' || Boolean(state.tour) !== Boolean(old.tour)) {
+      header.replaceChildren(topbar(state, ui));
+      const nav = header.querySelector('nav');
+      const current = nav.querySelector('[aria-current=page]');
+      if (current) nav.scrollLeft += current.getBoundingClientRect().left - nav.getBoundingClientRect().left
+        + (current.offsetWidth - nav.clientWidth) / 2;
     }
-    inspector.hidden = !state.inspector.open;
-    canvas.inert = !state.docked && state.inspector.open;
+    if (language || name === 'traceReady') hero.replaceChildren(landing(state, ui));
+    if (rebuild) {
+      title.replaceChildren(figureTitle(state, ui));
+      panel.replaceChildren(storySetup(state, ui));
+      if (cursor?.kind !== 'algorithm') whatif.bindReset(panel);
+      step.title = ctx.t('story.step');
+      step.setAttribute('aria-label', step.title);
+    }
     root.dataset.vxGuided = String(Boolean(state.tour));
+    work.classList.toggle('vx-reading', Boolean(playerFor(state)));
+    work.classList.toggle('vx-prose', !playerFor(state) && doc.views.find(v => v.id === state.viewId).type === 'notes');
     stage.update(state, old, name === 'showEntity' ? 'select' : name);
-    if (!viewChanged && state.docked && state.inspector.open !== old.inspector.open) stage.resize();
     if (Boolean(state.pending) !== Boolean(old?.pending) && !viewChanged) {
       for (const pane of stage.panes()) pane.invoke('update', new Set(['focus']));
     }
     if (state.selection && name === 'seekStep') {
       for (const pane of stage.panes()) pane.invoke('reveal', state.selection.id);
     }
-    tools.replaceChildren(legend(state, ui));
-    if (rebuild) {
-      zoom.replaceChildren();
-      for (const method of ui.phone ? ['fit'] : ['zoomOut', 'zoomIn', 'fit']) {
-        if (stage.supports(method)) zoom.append(button(method, ctx.t('tool.' + method.toLowerCase()), () => {
-          actions.interrupt();
-          stage.invoke(method);
-        }, {}, icon(method.toLowerCase())));
-      }
-    }
     const player = playerForTransport();
+    step.hidden = !player;
+    tools.replaceChildren(legend(state, ui));
     transport(state, player, rebuild);
     if (state.pending) {
       for (const pin of bar.querySelectorAll('.vx-marker')) pin.hidden = true;
     }
-    inspect(state, old, player);
-    if (state.tour) {
-      if (old?.tour !== state.tour || language || theme || old?.pending !== state.pending) {
-        narration.replaceChildren(tourCard(state, ui));
-        narration.scrollTop = 0;
-      }
-      for (const pane of stage.panes()) pane.caption.replaceChildren();
-    } else if (player && !state.paneKeys.length) {
-      const question = state.pending || state.feedback;
-      const line = state.pending ? h('section', { class: 'vx-caption', dataset: { vxCaption: '' } }) :
-        caption(question ? { ...state, feedback: null } : state, cursor, ui);
-      if (question) line.prepend(predictionCard(state, cursor, ui));
-      if (ui.phone) {
-        line.tabIndex = 0;
-        line.setAttribute('aria-label', ctx.t('tab.step'));
-        line.dataset.vxAction = 'sheet';
-        const activate = event => {
-          if (event.target.closest('button, a, input, select')) return;
-          if (event.type === 'keydown' && !['Enter', 'Space'].includes(event.code)) return;
-          event.preventDefault();
-          toggleDrawer('step');
-        };
-        on(line, 'click', activate);
-        on(line, 'keydown', activate);
-      }
-      narration.replaceChildren(line);
-      if (cursor.pos !== (old && cursorAt(old)?.pos) && name !== 'advance') {
-        const label = beatItems(cursor).map(item => ctx.tx(item.label ?? item.title ?? item.text).s).join(' · ');
-        announce((cursor.pos + 1) + ' / ' + player.count + ' ' + label, { playing: !!state.playing });
-      }
-    } else {
-      narration.replaceChildren();
-      if (state.split) for (const pane of stage.panes()) {
-        pane.caption.replaceChildren(caption(state, cursorAt(state, pane.key), ui));
-      }
+    story.update(state, old, name, player, content);
+    if (state.split) for (const pane of stage.panes()) {
+      pane.caption.replaceChildren();
+      if (!state.tour) pane.caption.append(caption(state, cursorAt(state, pane.key), ui));
     }
+    if (player && !state.paneKeys.length && cursor.pos !== (old && cursorAt(old)?.pos) && name !== 'advance') {
+      const label = beatItems(cursor).map(item => ctx.tx(item.label ?? item.title ?? item.text).s).join(' · ');
+      announce((cursor.pos + 1) + ' / ' + player.count + ' ' + label, { playing: !!state.playing });
+    }
+    inspect(state, old, player);
     if (state.overlay !== old?.overlay) {
       switch (state.overlay) {
         case 'steps': if (player) popup(stepsForOverlay(state, player), ctx.t('play.steps')); break;
@@ -382,6 +341,7 @@ export function mountShell(root, store, runtime) {
 
   function commit(state, old, name) {
     if (booting) return;
+    if (name === 'visit') story.saveScroll();
     const field = { setLang: 'lang', setTheme: 'theme', setPredict: 'predict', setKeys: 'keys' }[name];
     if (field) prefs.persist(field, state[field]);
     if (state.motion !== old?.motion) {
@@ -416,6 +376,11 @@ export function mountShell(root, store, runtime) {
       }
       return;
     }
+    if (event.code === 'Escape' && get().details.open) {
+      event.preventDefault();
+      closeDetails();
+      return;
+    }
     keys.dispatch(event);
   });
   on(stageEl, 'click', event => {
@@ -429,17 +394,15 @@ export function mountShell(root, store, runtime) {
   on(modal, 'close', () => {
     if (!modal.open) { modal.replaceChildren(); restoreFocus?.(); }
   });
+  on(document, 'click', event => {
+    if (modal.open) return;
+    if (get().details.open && !details.contains(event.target)) closeDetails();
+    if (ui.more && !header.contains(event.target)) actions.more();
+    if (ui.options && !bar.contains(event.target)) actions.options();
+  }, true);
   on(phone, 'change', refresh);
-  on(wide, 'change', () => actions.setDocked(wide.matches));
-  function sizeTour() {
-    const height = root.clientHeight - header.offsetHeight - peek.offsetHeight - bar.offsetHeight;
-    root.style.setProperty('--tour-height', Math.max(0, height * 0.45) + 'px');
-  }
-  const sizes = new ResizeObserver(sizeTour);
-  for (const region of [root, header, bar, peek]) sizes.observe(region);
   on(globalThis, 'resize', () => stage.resize());
-  if (!wide.matches) actions.setDocked(false);
   booting = false;
   commit(get(), null, 'boot');
-  return { actions, stage, inspector, ctx, describe: () => describeItem(get(), stage) };
+  return { actions, stage, ctx, describe: () => describeItem(get(), stage) };
 }

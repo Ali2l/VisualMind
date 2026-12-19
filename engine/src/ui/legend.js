@@ -26,7 +26,8 @@ export function legend(state, { ctx, actions, legendOpen, stage }) {
   if (owner) {
     const label = ctx.t('focus.' + owner, { n: cursorAt(state)?.pos + 1 });
     const name = ctx.t('focus.chip', { owner: label });
-    tools.append(button('clear-focus', name + ' · ' + ctx.t('focus.clear'), actions.clearFocus, {}, name, icon('close')));
+    tools.append(button('clear-focus', name + ' · ' + ctx.t('focus.clear'), actions.clearFocus, {},
+      h('span', null, name), icon('close')));
   }
   const entries = new Map();
   const view = state.doc.views.find(v => v.id === state.viewId);

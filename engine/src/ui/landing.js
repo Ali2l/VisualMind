@@ -21,33 +21,40 @@ export function playTarget(state) {
 }
 
 /** @param {object} state @param {object} ui */
-export function landing(state, { ctx, actions, stage, closeDrawer, startTour }) {
+export function landing(state, { ctx, actions, stage, startTour, showChapter }) {
   const { meta } = state.doc;
   const card = h('section', { class: 'vx-start', dataset: { vxLanding: '' } },
-    h('h2', null, ctx.t('start.title')), h('h3', null, renderLabel(meta.title, ctx)));
+    h('strong', { class: 'vx-eyebrow' }, ctx.t('start.title')),
+    h('h2', null, renderLabel(meta.title, ctx)), meta.subtitle && renderRich(meta.subtitle, ctx));
+  const frame = h('div', { class: 'vx-hero-frame' });
+  card.append(frame);
   if (meta.frame) {
     for (const key of ['what', 'does', 'solves', 'why', 'fits']) {
-      if (meta.frame[key]) card.append(h('strong', null, ctx.t('frame.' + key)), renderRich(meta.frame[key], ctx));
+      if (meta.frame[key]) frame.append(h('section', null, h('strong', null, ctx.t('frame.' + key)),
+        renderRich(meta.frame[key], ctx)));
     }
   } else if (meta.summary) card.append(renderRich(meta.summary, ctx));
   if (meta.analogy) card.append(renderBlock({ t: 'callout', tone: 'analogy', ...meta.analogy }, ctx));
+  const links = h('div', { class: 'vx-choices' });
   const target = playTarget(state);
   if (target) {
     const params = { title: ctx.tx(target.title).s };
-    card.append(button('start-play', ctx.t('start.play', params), () => {
-      closeDrawer();
+    links.append(button('start-play', ctx.t('start.play', params), () => {
       actions.startPlayback(target);
     }, { class: 'vx-button vx-primary' }, icon('play'), sentence('start.play', params, ctx)));
   }
   const n = state.stops.length;
-  card.append(h('div', { class: 'vx-choices' },
+  links.append(
     n > 0 && button('start-tour', ctx.t('start.tour', { n }), () => startTour(true),
       { class: 'vx-link' }, sentence('start.tour', { n }, ctx)),
     button('start-pick', ctx.t('start.pick'), () => {
-      actions.setTab('item');
-      closeDrawer();
+      showChapter();
       const items = stage.el.querySelectorAll('button:enabled, a[href], input:enabled, [tabindex="0"]');
-      [...items].find(el => el.tabIndex >= 0 && el.getClientRects().length)?.focus();
-    }, { class: 'vx-link' })));
+      const item = [...items].find(el => el.tabIndex >= 0 && !el.closest('[inert]') &&
+        el.getClientRects().length && getComputedStyle(el).visibility === 'visible');
+      (item ?? stage.el.firstElementChild).focus({ preventScroll: true });
+    }, { class: 'vx-link' }),
+    button('overview', ctx.t('tab.doc'), () => actions.openDetails('doc'), { class: 'vx-link' }));
+  card.append(links);
   return card;
 }

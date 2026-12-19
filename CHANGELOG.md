@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Switched generated pages to Story mode with chapter navigation, a pinned figure,
+  scroll-driven step cards, inline inputs and item details that open on demand.
+- Added local Thmanyah families for Arabic and the `font.arabic` preference.
+  Pages fall back to Vazirmatn and system Arabic fonts.
+
 - Added algorithm, simulation, chart, custom, compare and changes views, bringing
   the viewer to eleven view types.
 - Connected `render --check` and `render --open` to the browser commands.

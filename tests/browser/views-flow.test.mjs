@@ -80,7 +80,6 @@ function scenario(width, height) {
           assert.deepEqual(await page.evaluate(() => globalThis.fixture.log.at(-1)), action(second), label);
           const selector = '[data-vx-key="' + state.key + '"]';
           await page.click(selector);
-          if (width < 700 && type) await page.click('[data-vx-action="details"]');
           assert.deepEqual(await page.evaluate(() => globalThis.fixture.log.at(-1)), action(first), label);
           if (id === 'pipeline') {
             await page.click('[data-vx-action="lineage"]');

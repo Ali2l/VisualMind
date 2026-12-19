@@ -93,9 +93,9 @@ async function catalog() {
 
 async function show({ view, lang, theme, scenario, pos, layout, expanded }) {
   const vx = window.VX;
-  if (view !== undefined && !expanded) vx.go(view);
   if (lang !== undefined) vx.lang(lang);
   if (theme !== undefined) vx.theme(theme);
+  if (view !== undefined && !expanded) vx.go(view);
   await vx.settled();
   // Navigation may mount a new player. Pause it before the measurement pass.
   const player = typeof vx.player === 'function' ? vx.player() : vx.player;
@@ -108,6 +108,16 @@ async function show({ view, lang, theme, scenario, pos, layout, expanded }) {
     (theme === undefined || state.theme === theme) && (pos === undefined || state.position === pos) &&
     (scenario === undefined || state.flow?.scenario === scenario);
   const findings = match && layout ? await vx.selfCheck() : [];
+  const shell = document.querySelector('.vx-shell');
+  if (shell && match && layout) {
+    // The document scrolls vertically. Chapter navigation and view surfaces
+    // can scroll independently, but the page and its controls must fit.
+    const clipped = [...shell.querySelectorAll('.vx-top, .vx-setup, .vx-rail, .vx-figure-head, .vx-transport')]
+      .filter(el => el.clientWidth && el.scrollWidth > el.clientWidth + 1);
+    if (document.documentElement.scrollWidth > innerWidth + 1 || clipped.length) {
+      findings.push({ type: 'clipped', view, ids: clipped.map(el => el.className), note: 'Story exceeds its column.' });
+    }
+  }
   return JSON.stringify({ match, findings, errors: vx.errors.length });
 }
 
@@ -317,20 +327,23 @@ async function exercise(view) {
     const enabled = el => el.getClientRects().length && getComputedStyle(el).visibility === 'visible' &&
       !el.matches(':disabled') && !el.closest('[inert], [aria-disabled="true"]');
     const actions = () => [...document.querySelectorAll('[data-vx-action]')];
-    // Include disabled siblings in the ordinal. Rebuilding the strip or disabling
+    // Include disabled siblings in the ordinal. Rebuilding a chapter or disabling
     // a neighbour must not redirect a probe to a different control.
     const initial = actions();
     const probes = initial.filter(enabled);
-    if (probes.length > 1000) throw new Error('Too many controls');
+    const inCard = el => !!el.closest('[data-vx-card]');
+    if (probes.length > 20000 || probes.filter(el => !inCard(el)).length > 1000) throw new Error('Too many controls');
     // Previous is initially enabled on a started path. Restart disables it.
     const previous = el => el.dataset.vxAction === 'prev';
-    probes.sort((a, b) => Number(previous(b)) - Number(previous(a)));
+    probes.sort((a, b) => Number(previous(b)) - Number(previous(a)) || Number(inCard(a)) - Number(inCard(b)));
 
     function live(original) {
       if (original.isConnected) return original;
-      const { vxAction, vxScenario, vxInput, vxKey } = original.dataset;
+      const { vxAction, vxScenario, vxInput, vxKey, vxTarget } = original.dataset;
+      const card = original.closest('[data-vx-card]')?.dataset.vxCard;
       const same = el => el.localName === original.localName && el.dataset.vxAction === vxAction &&
-        el.dataset.vxScenario === vxScenario && el.dataset.vxInput === vxInput && el.dataset.vxKey === vxKey;
+        el.dataset.vxScenario === vxScenario && el.dataset.vxInput === vxInput && el.dataset.vxKey === vxKey &&
+        el.dataset.vxTarget === vxTarget && el.closest('[data-vx-card]')?.dataset.vxCard === card;
       const index = initial.filter(same).indexOf(original);
       return actions().filter(same)[index];
     }
@@ -340,6 +353,7 @@ async function exercise(view) {
     function pauseOnly(el, state) {
       const { vxAction, vxScenario } = el.dataset;
       if (state.playing) return false;
+      if (vxAction === 'read') return state.position === Number(el.dataset.vxBeat);
       if (vxAction === 'scenario') {
         if (state.flow && vxScenario !== undefined) return vxScenario === state.flow.scenario;
         return el.getAttribute('aria-pressed') === 'true';
@@ -359,6 +373,13 @@ async function exercise(view) {
           !item.matches(':disabled') && !item.closest('[hidden]'));
         if (!option) return false;
         el.selectedIndex = option.index;
+      } else if (el.matches('input[type="number"]')) {
+        const value = el.value;
+        el.stepUp();
+        if (el.value === value) el.stepDown();
+        if (el.value === value) return false;
+      } else if (el.matches('input[type="text"]')) {
+        el.value = el.value === '1' ? '2' : '1';
       } else if (el.matches('input[type="range"]')) {
         const value = el.value;
         el.value = el.max || '100';
@@ -408,7 +429,9 @@ async function exercise(view) {
       const before = snapshot(state);
       const errors = vx.errors.length;
       if (!prepare(el)) continue;
-      const target = seek && el.matches('input[type="range"]') ? el.valueAsNumber : beat;
+      const target = name === 'read' ? Number(el.dataset.vxBeat) :
+        seek && el.matches('input[type="range"]') ? el.valueAsNumber : beat;
+      const focus = document.activeElement, offset = scrollY;
       let changed = false;
       let failed = false;
       const failure = () => { failed = true; };
@@ -417,13 +440,16 @@ async function exercise(view) {
       window.addEventListener('error', failure, true);
       window.addEventListener('unhandledrejection', failure);
       try {
-        if (el.matches('select, input[type="range"]')) {
+        if (el.matches('select, input[type="range"], input[type="number"], input[type="text"]')) {
           el.dispatchEvent(new Event('input', { bubbles: true }));
           el.dispatchEvent(new Event('change', { bubbles: true }));
         } else if (el.click) el.click();
         else el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
         if (name === 'play' && definition.type === 'simulation' && !playerOf()?.running) failed = true;
-        await settle();
+        // Card seeks and endpoint selections commit synchronously. Flush the
+        // mutation observer without waiting two display frames per card.
+        if (name === 'read' || name === 'endpoint') await Promise.resolve();
+        else await settle();
       } catch (error) {
         if (error instanceof StepTimeout) throw error;
         failed = true;
@@ -433,13 +459,20 @@ async function exercise(view) {
         window.removeEventListener('unhandledrejection', failure);
       }
       const after = vx.state();
+      const picked = name === 'start-pick' && (document.activeElement !== focus || scrollY !== offset);
       const selected = name === 'copy-path' && document.getSelection()?.toString() === el.previousElementSibling?.textContent;
+      const chapter = name === 'view' && el.closest('.vx-chapters') && el.dataset.vxTarget;
       if (failed || vx.errors.length !== errors || (target !== null && after.position !== target) ||
+          (chapter && after.view !== chapter) ||
           (seek && el.matches('.vx-time-axis') && after.position === state.position) ||
           (graph && transform() === displaced) ||
-          (expectChange && !changed && !selected && after.view === view && snapshot(after) === before)) {
+          (expectChange && !changed && !selected && !picked && after.view === view && snapshot(after) === before)) {
         issue('dead-control', 'Action failed or had no effect.', [name]);
       }
+      if (after.tour && !state.tour) vx.tour(false);
+      if (after.playing && !state.playing) vx.pause();
+      document.querySelector('.vx-dialog[open] [data-vx-action="close"]')?.click();
+      document.querySelector('.vx-details:not([hidden]) [data-vx-action="close-details"]')?.click();
       // A prediction pauses Next before a decision but never pauses Seek.
       // Restore the preference after probing it, before testing another view.
       if (name === 'predict' && after.predict?.on !== state.predict?.on) {

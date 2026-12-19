@@ -161,7 +161,7 @@ const paths = new Map(Object.entries({
   entity: 'M4 4h16v16H4ZM8 9h8m-8 5h5', view: screen,
   term: 'M12 6Q7 3 2 5v15q5-2 10 1 5-3 10-1V5q-5-2-10 1v15',
   theme: circle + 'M12 2v20', lang: circle + 'M2 12h20M12 2q-9 10 0 20q9-10 0-20',
-  export: 'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5', inspector: 'M3 4h18v16H3ZM15 4v16',
+  export: 'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5', book: 'M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5Q16 3 12 6v14',
 
   // Status, basis, changes and outcomes.
   verified: circle + 'M7 12l4 4 6-7', inferred: circle, illustrative: pencil,

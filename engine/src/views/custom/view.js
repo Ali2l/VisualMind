@@ -1,6 +1,6 @@
 import { h } from '../../core/dom.js';
 import { createTreeRenderer } from '../../core/tree.js';
-import { componentContext, inputToggle, environment, observeStage, errorCard } from './stage.js';
+import { componentContext, environment, observeStage, errorCard } from './stage.js';
 
 function create(host) {
   const { viewDef: def, sandbox } = host;
@@ -58,7 +58,7 @@ function create(host) {
       style: def.height ? { blockSize: def.height + 'px', flex: 'none' } : {}
     }, host.t('custom.loading'));
     root = h('section', { class: 'vx-scroll-stage vx-code-stage vx-custom' },
-      inputToggle(host, def.inputs), stage);
+      stage);
     el.replaceChildren(root);
     tree = createTreeRenderer(stage, event => session?.event(event).catch(fail));
     stop = observeStage(host, stage, refresh);
@@ -70,7 +70,6 @@ function create(host) {
     update(changed) {
       if (changed.has('lang')) {
         stage.setAttribute('aria-label', host.tx(def.title).s);
-        root.querySelector('.vx-code-inputs')?.replaceWith(inputToggle(host, def.inputs));
       }
       refresh();
     },

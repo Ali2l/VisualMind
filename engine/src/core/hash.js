@@ -94,7 +94,7 @@ export function decodeHash(hash, doc, state = {}) {
     if (fields.get('pk') === 'm') out.pk = 'm';
   }
   const i = fields.get('i');
-  if (/^(?:-1|\d+)$/.test(i) && target && playerFor(target)) out.i = Math.min(Number(i), Number.MAX_SAFE_INTEGER);
+  if (/^(?:-1|\d+)$/.test(i) && target && (playerFor(target) || cursor?.view?.tracer)) out.i = Math.min(Number(i), Number.MAX_SAFE_INTEGER);
   const sel = selectionFor(doc, view, fields.get('sel'));
   if (sel) out.sel = sel;
   const g = fields.get('g');

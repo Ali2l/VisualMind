@@ -98,7 +98,7 @@ export function createTransport(bar, ui) {
   const track = scrubber(ui);
   const row = h('div', { class: 'vx-transport', dir: 'ltr' });
   const group = h('div', { class: 'vx-transport-group' });
-  const options = h('div', { class: 'vx-options' });
+  const options = h('div', { class: 'vx-menu vx-options' });
   const control = (name, fn) => button(name, t('play.' + name), fn, {}, icon(name));
   const prev = control('prev', actions.prev);
   const play = control('play', actions.playPause);
@@ -111,7 +111,7 @@ export function createTransport(bar, ui) {
   ...speeds.map(x => h('option', { value: x }, x + '×')));
   const predict = button('predict', t('play.predict'), () => actions.setPredict(!ui.get().predict));
   group.append(prev, play, next);
-  row.append(open, group, counter);
+  row.append(open, group, track.track, counter, speed, options);
   bar.append(row);
 
   return function update(state, player, rebuild) {
@@ -119,12 +119,10 @@ export function createTransport(bar, ui) {
     if (!player) return;
     if (rebuild) {
       if (ui.phone) {
-        bar.prepend(track.track);
-        options.replaceChildren(restart, speed, predict);
-        ui.panel.prepend(options);
+        options.replaceChildren(restart, predict);
       } else {
         row.prepend(restart);
-        counter.before(speed, predict, track.track);
+        group.after(predict);
       }
       for (const el of [prev, next, open, restart, counter, speed, predict]) {
         const label = t('play.' + el.dataset.vxAction);
@@ -135,6 +133,7 @@ export function createTransport(bar, ui) {
       predict.hidden = state.paneKeys.length > 0 || !cursorAt(state)?.resolution?.steps.some(s =>
         s.predict || s.decision?.options?.length);
     }
+    options.hidden = !ui.phone || !ui.options;
     open.hidden = !ui.phone;
     open.setAttribute('aria-expanded', String(ui.options));
     const single = player.count - 1 <= player.minPos;

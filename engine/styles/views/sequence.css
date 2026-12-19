@@ -26,7 +26,7 @@
     transform: scale(var(--vx-magnification, 1));
   }
 }
-.vx-flow-tools, .vx-flow-preview {
+.vx-flow-tools {
   display: flex;
   align-items: center;
   justify-content: end;
@@ -62,7 +62,7 @@
   box-shadow: inset 0 0 0 var(--focus-width) var(--yellow-solid);
   font-weight: var(--weight-semibold);
 }
-.vx-flow-view :is([data-vx-selected="true"], [data-vx-preview]) {
+.vx-flow-view [data-vx-selected="true"] {
   outline: var(--focus-width) solid var(--focus);
   outline-offset: var(--focus-width);
 }

@@ -105,7 +105,7 @@ function excerpts(refs, ctx) {
 }
 
 function appearances(usage, views, state, ui) {
-  const { ctx, actions, closeDrawer } = ui;
+  const { ctx, actions, closeDetails } = ui;
   const { doc } = ctx;
   const links = [];
   const paths = new Map();
@@ -128,7 +128,7 @@ function appearances(usage, views, state, ui) {
       label && ' · ', label && dataText(label, ctx));
     if (!path) return content;
     return button('appearance', title, () => {
-      closeDrawer();
+      closeDetails();
       actions.seekStep({ flow: flowId, scenario: scenarioId, step: stepId });
     }, {}, content);
   }
@@ -170,13 +170,13 @@ function renderSection(section, state, ui) {
 
 /** @param {HTMLElement} el @param {object} state @param {object} ui @param {object} desc */
 export function tabItem(el, state, ui, desc) {
-  const { ctx, actions, cursor, closeDrawer } = ui;
+  const { ctx, actions, cursor, closeDetails } = ui;
   if (!desc) return el.append(h('p', null, ctx.t('item.empty')));
   const { doc, selection, reach } = state;
   const { id, type } = selection;
   const entity = type === 'entity' && doc.entities?.[id];
   const usage = state.usage.get(id);
-  const jump = view => { closeDrawer(); actions.go(view); };
+  const jump = view => { closeDetails(); actions.go(view); };
   const views = () => doc.views.filter(v => !v.hidden && usage.views.includes(v.id)).map(v =>
     button('appearance-view', ctx.tx(v.title).s, () => jump(v.id), {}, renderLabel(v.title, ctx)));
   el.append(h('header', null, h('h2', null, itemTitle({ ...desc, id }, ui)),

@@ -17,9 +17,8 @@
   min-inline-size: 0;
   min-block-size: var(--space-48);
 }
-.vx-code-inputs { display: none; align-self: start; }
-.vx-code-stage :is(.vx-code-inputs, .vx-sim-controls button, .vx-sim-controls select,
-  .vx-algo-strip button, .vx-algo-strip select, .vx-chart-explore button) {
+.vx-code-stage :is(.vx-sim-controls button, .vx-sim-controls select,
+  .vx-chart-explore button) {
   min-block-size: var(--vx-target);
   padding: var(--space-4) var(--space-12);
   border: var(--vx-line);
@@ -27,38 +26,12 @@
   background: var(--surface);
   cursor: pointer;
 }
-.vx-code-stage :is(.vx-sim-controls, .vx-algo-strip) [data-vx-action=play] {
+.vx-code-stage .vx-sim-controls [data-vx-action=play] {
   background: var(--blue-soft);
   color: var(--blue-ink);
   border-color: var(--blue-solid);
 }
 .vx-code-stage :disabled { opacity: .5; cursor: default; }
-.vx-code-inputs span:last-child,
-.vx-canvas:has(.vx-options-open) .vx-code-inputs span:first-child { display: none; }
-.vx-canvas:has(.vx-options-open) .vx-code-inputs span:last-child { display: inline; }
 @media (width < 700px) {
   .vx-code-stage.vx-scroll-stage { padding: var(--space-8); scrollbar-gutter: auto; }
-  .vx-code-inputs { display: inline-flex; }
-  .vx-canvas:has(.vx-code-inputs) .vx-hud.vx-options-open {
-    position: relative;
-    max-block-size: 42%;
-    flex-shrink: 0;
-  }
-}
-@media (width >= 700px) {
-  .vx-canvas:has(.vx-code-stage) .vx-input-panel {
-    position: static;
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: var(--space-8);
-    inline-size: auto;
-    max-block-size: 24vh;
-  }
-  .vx-canvas:has(.vx-code-stage) .vx-inputs {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-12);
-  }
 }

@@ -177,16 +177,16 @@ async function inert({ page, assert, settle }) {
   assert.ok(await page.evaluate(() => document.title.includes('<img') &&
     document.querySelector('.vx-notes')?.textContent.includes('w'.repeat(20_000)) &&
     document.querySelector('.vx-json')?.textContent.includes('__pwned')));
-  await page.click(action('tab-doc'));
+  await page.click(action('overview'));
   await page.click(action('glossary'));
   await page.click(action('term'));
   await inspect();
   assert.ok(await page.evaluate(() => document.querySelector('dialog[open]')?.textContent.includes('__pwned')));
   await page.press('Escape');
   await page.evaluate(() => { VX.go('exchange'); VX.next(); });
-  await page.click(action('tab-step'));
+  await page.click(action('step-details'));
   await inspect();
-  assert.ok(await page.evaluate(() => document.querySelector('.vx-inspector')?.textContent.includes('__pwned')));
+  assert.ok(await page.evaluate(() => document.querySelector('.vx-details')?.textContent.includes('__pwned')));
   await page.evaluate(() => VX.select('n0'));
   await inspect();
   // Entity selections survive navigation and filter the files in a changes view.
@@ -405,7 +405,7 @@ async function keyboard({ page, assert }) {
     await page.press('Tab');
     let current = await page.evaluate(() => walk.active());
     if (current.end) { ended = true; break; }
-    // Inspector tabs use roving tabindex. Reach the siblings with actual
+    // Tab groups use roving tabindex. Reach the siblings with actual
     // arrow keys and return to the original tab before moving on.
     const first = current.index;
     seen.add(first);
@@ -428,8 +428,7 @@ function accessible(lang, width, height) {
     assert.deepEqual(await page.evaluate(() => [VX.state().lang, innerWidth, innerHeight]), [lang, width, height]);
     await keyboard(ctx);
     await page.evaluate(() => VX.next());
-    if (mobile) await page.click(action('options'));
-    await page.click('.vx-strip ' + action('inputs'));
+    await page.click('.vx-setup ' + action('inputs'));
     await settle();
     await keyboard(ctx);
   }, { viewport: { width, height, mobile }, hash: 'motion=instant&lang=' + lang });

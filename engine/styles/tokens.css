@@ -7,14 +7,16 @@
   --space-32: 32px;
   --space-48: 48px;
   --radius-control: 6px;
-  --radius-card: 10px;
+  --radius-card: 12px;
   --radius-panel: 14px;
   --border-width: 1px;
   --focus-width: 2px;
   --shadow-stage: none;
 
   --font-system: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Arabic", "Noto Sans", sans-serif;
-  --font-ui: var(--font-system);
+  --arabic-default: "Thmanyah Sans", "Thmanyah Serif Text", "Thmanyah Serif Display", "Thmanyah",
+    "Vazirmatn", "SF Arabic", "Geeza Pro", "Noto Sans Arabic", "Segoe UI", Tahoma, Arial, sans-serif;
+  --font-arabic: var(--arabic-default);
   --font-code: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Cascadia Mono",
     "Liberation Mono", "DejaVu Sans Mono", "Geeza Pro", "Segoe UI", monospace;
   --size-12: 12px;
@@ -34,6 +36,7 @@
 }
 
 :root, [lang] {
+  --font-ui: var(--font-system);
   --size-small: var(--size-12);
   --size-label: var(--size-13);
   --size-body: var(--size-14);
@@ -41,6 +44,7 @@
 }
 
 :root:lang(ar), [lang]:lang(ar) {
+  --font-ui: var(--font-arabic);
   --size-small: var(--size-13);
   --size-label: var(--size-14);
   --size-body: var(--size-15);
@@ -50,14 +54,15 @@
 /* Precomposed sRGB fills (12% and 18% solid over surface) also work on canvas. */
 :root {
   color-scheme: light;
-  --bg: #FAFAF7;
-  --surface: #FFFFFF;
-  --surface-2: #F3F2EE;
-  --border: #E2E0D9;
-  --text: #1C1B19;
-  --text-2: #55524C;
-  --text-3: #7A766E;
-  --focus: #1D4ED8;
+  --bg: #fbf8f1;
+  --surface: #fffdf9;
+  --surface-2: #eeeae0;
+  --border: #ddd9ca;
+  --text: #282e29;
+  --text-2: #696a5f;
+  --text-3: #696a5f;
+  --focus: #bc421f;
+  --grid: #e8e2d5;
   --shadow-panel: 0 8px 24px #1C1B191A;
   --blue-solid: #2563EB;
   --blue-soft: #E5ECFD;
@@ -93,14 +98,15 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #0F1318;
-  --surface: #161B22;
-  --surface-2: #1C222B;
-  --border: #2A313C;
-  --text: #E8ECF1;
-  --text-2: #A7B0BC;
-  --text-3: #7D8794;
-  --focus: #8AB4FF;
+  --bg: #1c1d1b;
+  --surface: #262825;
+  --surface-2: #353632;
+  --border: #41433c;
+  --text: #fff8eb;
+  --text-2: #bdb9ac;
+  --text-3: #bdb9ac;
+  --focus: #ffa27c;
+  --grid: #30312d;
   --shadow-panel: 0 8px 24px #00000040;
   --blue-solid: #6EA8FE;
   --blue-soft: #26344A;
@@ -137,14 +143,15 @@
 @media (prefers-color-scheme: dark) {
   :root[data-theme="auto"] {
     color-scheme: dark;
-    --bg: #0F1318;
-    --surface: #161B22;
-    --surface-2: #1C222B;
-    --border: #2A313C;
-    --text: #E8ECF1;
-    --text-2: #A7B0BC;
-    --text-3: #7D8794;
-    --focus: #8AB4FF;
+    --bg: #1c1d1b;
+    --surface: #262825;
+    --surface-2: #353632;
+    --border: #41433c;
+    --text: #fff8eb;
+    --text-2: #bdb9ac;
+    --text-3: #bdb9ac;
+    --focus: #ffa27c;
+    --grid: #30312d;
     --shadow-panel: 0 8px 24px #00000040;
     --blue-solid: #6EA8FE;
     --blue-soft: #26344A;

@@ -103,20 +103,13 @@ export function createStage(host, cursor) {
     }
     rove();
   });
-  let stopRoving, preview, selection, focus = [], clearAt, remembered, owner, chip;
+  let stopRoving, selection, focus = [], clearAt, remembered, owner, chip;
   let controlsChanged = false;
   let neighbors = () => [];
   const nodes = new Map();
   const controls = () => [...scroll.querySelectorAll('button[data-vx-key]'),
     ...scroll.querySelectorAll('button:not([data-vx-key])'), ...tools.querySelectorAll('button')];
 
-  function clearPreview() {
-    if (!preview) return;
-    preview.button.removeAttribute('data-vx-preview');
-    preview.el.remove();
-    preview = null;
-    controlsChanged = true;
-  }
   function clearFocus() {
     host.actions.pause?.();
     if (owner === 'step') clearAt = cursor.pos;
@@ -140,7 +133,7 @@ export function createStage(host, cursor) {
       el.dataset.vxSelected = String(key === id);
       el.dataset.vxDim = String(!!owner && !keep.has(key) && key !== id && el.dataset.vxActive !== 'true');
     }
-    if (owner && host.mode !== 'figure') {
+    if (owner && host.mode !== 'figure' && !host.actions.clearFocus) {
       const label = host.t('focus.chip', { owner: host.t('focus.' + owner, { n: cursor.pos + 1 }) });
       if (!chip) {
         chip = h('button', { type: 'button', dataset: { vxAction: 'focus-clear' }, onclick: clearFocus },
@@ -164,32 +157,17 @@ export function createStage(host, cursor) {
       return beforeSelect;
     }
     function select() {
-      clearPreview();
       beforeSelect?.();
       selection = type === 'entity' ? { type, id } : { type, id, viewId: def.id };
       host.actions.select(selection, 'reader');
       emphasis();
       reveal(id);
     }
-    function activate(event) {
-      if (!event.detail || root.ownerDocument.documentElement.clientWidth >= 700 || preview?.button === button) {
-        select();
-        return;
-      }
-      clearPreview();
-      const el = h('div', { class: 'vx-flow-preview' }, button.getAttribute('aria-label'),
-        h('button', { type: 'button', dataset: { vxAction: 'details' }, onclick: select }, host.t('item.details')));
-      preview = { el, button };
-      button.dataset.vxPreview = 'true';
-      tools.append(el);
-      rove();
-    }
-    on(button, 'click', activate);
-    return activate;
+    on(button, 'click', select);
+    return select;
   }
   function begin() {
     host.motion.cancel(scope);
-    clearPreview();
     const active = root.ownerDocument.activeElement;
     remembered = scroll.contains(active) ? active.dataset.vxKey : undefined;
     stopRoving?.();
@@ -251,7 +229,6 @@ export function createStage(host, cursor) {
         host.motion.cancel(scope);
         stopRoving?.();
         touch.destroy();
-        clearPreview();
         nodes.clear();
         root.remove();
       }

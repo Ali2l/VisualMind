@@ -251,10 +251,11 @@ function config({ _: [action = 'get', key, value] }) {
   }
   const allowed = new Map([
     ['home', 'a non-empty directory path'], ['lang', 'ar or en'],
-    ['open', 'true or false'], ['embedFont', 'true or false']
+    ['open', 'true or false'], ['embedFont', 'true or false'],
+    ['font.arabic', 'comma-separated local font family names']
   ]);
   if (key !== undefined && !allowed.has(key)) {
-    throw new VxError('E_CONFIG', 'Unknown configuration key.', { hint: 'Use home, lang, open or embedFont.' });
+    throw new VxError('E_CONFIG', 'Unknown configuration key.', { hint: 'Use home, lang, open, embedFont or font.arabic.' });
   }
   let current;
   if (action === 'set') {

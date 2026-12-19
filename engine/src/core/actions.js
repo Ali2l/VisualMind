@@ -43,7 +43,7 @@ export function go(state, id) {
   return { ...next, lastView: view.hidden ? state.lastView : overlay(state.lastView, { [view.level]: id }),
     moved: next.cursorKey === state.cursorKey && state.moved,
     selection: id === state.viewId || state.selection?.type === 'entity' ? state.selection : null,
-    overlay: null, filter: null, focusCleared: false, focusStep: null, pending: stopPending(state), feedback: null };
+    details: { ...state.details, open: false }, overlay: null, filter: null, focusCleared: false, focusStep: null, pending: stopPending(state), feedback: null };
 }
 
 /** @param {object} state @param {number} n */
@@ -177,6 +177,15 @@ export function applyPreset(state, { key, n }) {
     drafts: Object.create(null), generation: (cursor.generation ?? 0) + 1 });
 }
 
+// A Worker trace becomes a normal chapter only after validation in the
+// algorithm view. Ignore results belonging to a previous mount or edit.
+function traceReady(state, { key, inputs, items }) {
+  const cursor = cursorAt(state);
+  if (cursor?.key !== key || cursor.inputs !== inputs || !cursor.view?.tracer) return state;
+  const pos = Math.min(cursor.requested ?? cursor.pos, items.length - 1);
+  return put(state, { ...cursor, requested: undefined, items, beats: items.map((_, i) => [i]), pos: Math.max(0, pos) });
+}
+
 function position(state, b) {
   const player = playerFor(state);
   if (!player || !Number.isFinite(b)) return state;
@@ -188,7 +197,15 @@ function position(state, b) {
 
 /** @param {object} state @param {number} b */
 export function seek(state, b) {
-  return Number.isFinite(b) && playerFor(state) ? position(interrupt(state), b) : state;
+  if (!Number.isFinite(b)) return state;
+  const cursor = cursorAt(state);
+  if (!playerFor(state)) {
+    if (!cursor?.view?.tracer) return state;
+    return put(state, { ...cursor, requested: Math.trunc(b) });
+  }
+  // Seeking the current position must still bring its card back into view.
+  const result = position(interrupt(state), b);
+  return result === state ? { ...state } : result;
 }
 
 /** @param {object} state */
@@ -274,12 +291,13 @@ export function select(state, { sel, origin = 'reader' }) {
   if (!selection) return state;
   if (selection.type === 'file' && current(state).type === 'changes') state = setPaneMode(state, 'files');
   return { ...(origin === 'auto' ? state : interrupt(state)), selection, focusCleared: false, reach: null,
-    inspector: { tab: 'item', open: state.docked } };
+    details: { tab: 'item', open: true } };
 }
 
 /** @param {object} state */
 export function clearSelection(state) {
-  return { ...interrupt(state), selection: null, reach: null, focusCleared: false };
+  return { ...interrupt(state), selection: null, reach: null, focusCleared: false,
+    details: { ...state.details, open: false } };
 }
 
 function showEntity(state, { id, origin }) {
@@ -365,19 +383,14 @@ function setFocusPane(state, n) {
   return { ...interrupt(state), focusPane: overlay(state.focusPane, { [state.viewId]: n }) };
 }
 
-function setTab(state, tab) {
-  if (!['step', 'item', 'doc'].includes(tab) || (tab === 'step' && !playerFor(state))) return state;
-  return { ...(state.docked ? state : interrupt(state)), inspector: { ...state.inspector, tab } };
+function openDetails(state, tab) {
+  if (!['step', 'item', 'doc'].includes(tab) || (tab === 'step' && !playerFor(state)) ||
+      (tab === 'item' && !state.selection)) return state;
+  return { ...interrupt(state), details: { tab, open: true } };
 }
 
-function toggleInspector(state, docked = state.docked) {
-  const open = !state.inspector.open;
-  return { ...(open && !docked ? interrupt(state) : state), inspector: { ...state.inspector, open } };
-}
-
-function setDocked(state, docked) {
-  if (state.docked === docked) return state;
-  return { ...state, docked, inspector: { ...state.inspector, open: docked } };
+function closeDetails(state) {
+  return state.details.open ? { ...state, details: { ...state.details, open: false } } : state;
 }
 
 function setInputsOpen(state, open) {
@@ -507,9 +520,9 @@ export function initialState(doc, prefs = {}, hash = {}, options = {}) {
   const state = {
     doc, findings: options.findings ?? [], tracers: options.tracers,
     ...resolvePrefs(doc, prefs, hash, options.reduced), viewId, selection: null, cursors: new Map(),
-    playing: null, speed: 1, focusPane: Object.create(null), split: null, inspector: { tab: 'doc', open: true },
+    playing: null, speed: 1, focusPane: Object.create(null), split: null, details: { tab: 'doc', open: false },
     viewport: Object.create(null), collapsed: Object.create(null), lastView: Object.create(null),
-    docked: true, disclosures: Object.create(null), reach: null, usage: usageIndex(doc), lastTour: null,
+    disclosures: Object.create(null), reach: null, usage: usageIndex(doc), lastTour: null,
     tour: null, stops: (doc.tour ?? generatedTour(doc)).stops, overlay: null, pending: false, paused: false,
     feedback: null, moved: false, focusStep: null
   };
@@ -521,10 +534,10 @@ export function initialState(doc, prefs = {}, hash = {}, options = {}) {
  * @type {Record<string, Function>} */
 export const transitions = {
   go, level, setLang, setTheme, pickScenario, followInputs, input, applyInputs, applyPreset, setAlgorithmValues,
-  seek, next, prev, play, advance, pause, restart, setSpeed, select, clearSelection, seekStep,
-  compareWith, closeSplit, clearFocus, toggleGroup, setViewport, setFocusPane, setPaneMode, setTab,
-  toggleInspector, setOverlay, setFilter, setPending, answerPrediction, configure, tourStart, tourGo, tourAnswer,
-  tourExit, tourNext, applyHash, interrupt, setDocked, setInputsOpen, showEntity, showReach, startPlayback, resetInputs,
+  traceReady, seek, read: seek, next, prev, play, advance, pause, restart, setSpeed, select, clearSelection, seekStep,
+  compareWith, closeSplit, clearFocus, toggleGroup, setViewport, setFocusPane, setPaneMode, openDetails,
+  closeDetails, setOverlay, setFilter, setPending, answerPrediction, configure, tourStart, tourGo, tourAnswer,
+  tourExit, tourNext, applyHash, interrupt, setInputsOpen, showEntity, showReach, startPlayback, resetInputs,
   setPredict: (state, predict) => ({ ...state, predict, pending: predict || state.tour ? state.pending : false }),
   setKeys: (state, keys) => ({ ...state, keys }),
   setStep: (state, focusStep) => ({ ...interrupt(state), focusStep }),
