@@ -64,7 +64,7 @@ function create(host) {
       .filter(v => v !== undefined && v !== '').join(' ');
   }
 
-  function show(n, scroll = false) {
+  function show(n, { scroll = false, expanded = true } = {}) {
     if (!chart.coords[n]) return;
     index = n;
     const { x, y, point: p } = chart.coords[n];
@@ -72,6 +72,11 @@ function create(host) {
     const title = pointTitle(p);
     explore.dataset.vxPoint = p.id;
     explore.setAttribute('aria-label', t('chart.point') + ' · ' + plainText(title, true));
+    // Only annotated points have inspector details. For a numeric sample
+    // the explorer button discloses its value without changing selection.
+    tip.hidden = !p.text && !expanded;
+    if (p.text) explore.removeAttribute('aria-expanded');
+    else explore.setAttribute('aria-expanded', String(expanded));
     tip.replaceChildren(dataText(title, ctx));
     if (p.text) tip.append(' · ', host.renderRich(p.text), ' ', h('button', {
       type: 'button', class: 'vx-button', dataset: { vxAction: 'details' }, onclick: select
@@ -87,6 +92,11 @@ function create(host) {
     if (point?.text) host.actions.select({ type: 'point', id: point.id }, 'reader');
   }
 
+  function activate() {
+    if (chart.coords[index]?.point.text) select();
+    else show(index, { expanded: tip.hidden, scroll: tip.hidden });
+  }
+
   function pointer(event) {
     const box = chart.el.getBoundingClientRect();
     let nearest = -1, min = Infinity;
@@ -94,7 +104,7 @@ function create(host) {
       const d = (event.clientX - box.x - x) ** 2 + (event.clientY - box.y - y) ** 2;
       if (d < min) { min = d; nearest = i; }
     });
-    if (nearest !== index) show(nearest);
+    if (nearest !== index || tip.hidden) show(nearest);
     if (event.type === 'click') {
       if (event.pointerType !== 'touch' || tapped === nearest) select();
       tapped = nearest;
@@ -109,7 +119,7 @@ function create(host) {
       ArrowDown: index + stride, Home: 0, End: last };
     if (!Object.hasOwn(target, event.code)) return;
     event.preventDefault();
-    show(Math.max(0, Math.min(last, target[event.code])), true);
+    show(Math.max(0, Math.min(last, target[event.code])), { scroll: true });
   }
 
   function resize() {
@@ -118,8 +128,10 @@ function create(host) {
     on(chart.el, 'pointermove', pointer);
     on(chart.el, 'click', pointer);
     explore.disabled = !chart.coords.length;
-    if (explore.disabled) tip.textContent = t('empty.view');
-    else show(Math.min(index, chart.coords.length - 1));
+    if (explore.disabled) {
+      tip.hidden = false;
+      tip.textContent = t('empty.view');
+    } else show(Math.min(index, chart.coords.length - 1), { expanded: !tip.hidden });
   }
 
   function draw() {
@@ -136,9 +148,9 @@ function create(host) {
       if (model.unit) legend.append(dataText(model.unit, ctx));
     }
     area = h('div', { class: 'vx-chart-area', dir: 'ltr' });
-    tip = h('div', { role: 'status', class: 'vx-chart-tip' });
+    tip = h('div', { role: 'status', class: 'vx-chart-tip', hidden: true });
     explore = h('button', { type: 'button', dir: 'ltr', dataset: { vxAction: 'chart-point' },
-      onclick: select, onkeydown: key }, '← ', t('chart.point'), ' →');
+      onclick: activate, onkeydown: key }, '← ', t('chart.point'), ' →');
     const notes = (def.annotations ?? []).map((a, i) => h('p', null, i + 1, ' · ',
       renderLabel(a.label, ctx), ' ', a.text && host.renderRich(a.text)));
     root.replaceChildren(provenance(host), legend, h('div', { class: 'vx-chart-axes', dir: 'ltr' },
@@ -151,7 +163,7 @@ function create(host) {
   function reveal(id) {
     const n = chart.coords.findIndex(c => c.point.id === id);
     if (n < 0) return null;
-    show(n, true);
+    show(n, { scroll: true });
     return chart.ring.getBoundingClientRect();
   }
 

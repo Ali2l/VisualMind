@@ -175,29 +175,29 @@ async function inert({ page, assert, settle }) {
   }
   await inspect();
   assert.ok(await page.evaluate(() => document.title.includes('<img') &&
-    document.querySelector('.vx-notes').textContent.includes('w'.repeat(20_000)) &&
-    document.querySelector('.vx-json').textContent.includes('__pwned')));
+    document.querySelector('.vx-notes')?.textContent.includes('w'.repeat(20_000)) &&
+    document.querySelector('.vx-json')?.textContent.includes('__pwned')));
   await page.click(action('tab-doc'));
   await page.click(action('glossary'));
   await page.click(action('term'));
   await inspect();
-  assert.ok(await page.evaluate(() => document.querySelector('dialog[open]').textContent.includes('__pwned')));
+  assert.ok(await page.evaluate(() => document.querySelector('dialog[open]')?.textContent.includes('__pwned')));
   await page.press('Escape');
   await page.evaluate(() => { VX.go('exchange'); VX.next(); });
   await page.click(action('tab-step'));
   await inspect();
-  assert.ok(await page.evaluate(() => document.querySelector('.vx-inspector').textContent.includes('__pwned')));
+  assert.ok(await page.evaluate(() => document.querySelector('.vx-inspector')?.textContent.includes('__pwned')));
   await page.evaluate(() => VX.select('n0'));
   await inspect();
   // Entity selections survive navigation and filter the files in a changes view.
   await page.evaluate(() => { VX.select(null); VX.go('diff'); });
   await inspect();
   await page.waitFor('document.querySelector(".vd-path") && document.querySelector("[data-vx-diff] .vx-code-line")');
-  assert.ok(await page.evaluate(() => document.querySelector('.vd-path').textContent.includes('<img') &&
-    document.querySelector('[data-vx-diff] .vx-code-line').textContent.includes('__pwned')));
+  assert.ok(await page.evaluate(() => document.querySelector('.vd-path')?.textContent.includes('<img') &&
+    document.querySelector('[data-vx-diff] .vx-code-line')?.textContent.includes('__pwned')));
 }
 
-async function workerFailure({ page, assert, worker, settle }) {
+async function exerciseWorker({ page, assert, worker, settle }) {
   const result = await page.evaluate(() => {
     const card = document.querySelector('[data-vx-view="hostile"] [data-vx-error="view"]');
     return { visible: Boolean(card?.getClientRects().length && card.innerText.trim()), errors: VX.errors, replies };
@@ -209,6 +209,7 @@ async function workerFailure({ page, assert, worker, settle }) {
   assert.equal(await page.evaluate(() => VX.next().position), 0);
   await settle();
   assert.equal(await page.evaluate(() => VX.state().position), 0);
+  if (worker.expected === null) return;
   assert.equal(result.visible, true, JSON.stringify(result));
   assert.equal(result.errors.length, 1);
   assert.match(result.errors[0].message, worker.expected);
@@ -437,7 +438,7 @@ function accessible(lang, width, height) {
 export const tests = [
   stress('hostile text remains inert', hostileText, inert, { refusals: rejectedText }),
   stress('hostile document has exactly two executable scripts', hostileText, checkScripts),
-  ...Array.from(workers(), worker => stress(worker.type + ' ' + worker.name, () => worker.doc, workerFailure, { worker })),
+  ...Array.from(workers(), worker => stress(worker.type + ' ' + worker.name, () => worker.doc, exerciseWorker, { worker })),
   overLimit('more than ' + MAX_NODES + ' graph nodes', () => graph(MAX_NODES + 1), 'views[0].nodes'),
   stress(MAX_NODES + ' nodes, 500 edges and nested groups', () => graph(MAX_NODES), nestedGraph),
   overLimit('more than ' + MAX_STEPS + ' steps in a scenario', () => sequence(MAX_STEPS + 1),

@@ -154,6 +154,9 @@ See [third-party notices](THIRD_PARTY_NOTICES.md) and the [vendor manifest](engi
   simulations and custom views require a browser with dedicated Workers, Blob
   URLs and Trusted Types. Restricted previews may disable scripts. See the
   [author code guide](references/custom-code.md) for file rules and budgets.
+- The viewer limits how long author code can run and how much output it can
+  return. It cannot cap Worker memory use. A large allocation may succeed or
+  exhaust the browser's available memory.
 - Browser checks require a local Chromium-based browser. The Codex sandbox skips
   browser launch. Exit 2 means a requested check or open could not run.
   A skipped check leaves layout and interaction unverified.

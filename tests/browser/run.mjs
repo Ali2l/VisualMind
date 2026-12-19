@@ -33,6 +33,16 @@ async function runTest(browser, { name, run }) {
   async function newPage(options) {
     const page = await browser.newPage(options);
     pages.push(page);
+    // The temporary Chrome profile can share file: storage across tests.
+    // A new tab has fresh session storage, which survives Page.reload.
+    await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `
+      try {
+        if (location.protocol === 'file:' && !sessionStorage.getItem('vx:testStarted')) {
+          localStorage.clear();
+          sessionStorage.setItem('vx:testStarted', '1');
+        }
+      } catch { /* File storage can be unavailable. */ }
+    ` });
     return page;
   }
   try {

@@ -239,7 +239,7 @@ export const tests = [
       await page.click(control('theme'));
       const presentation = () => page.evaluate(() => [
         document.documentElement.lang, document.documentElement.dir, document.documentElement.dataset.theme,
-        document.querySelector('[data-vx-view] h2 [lang="en"]:not([aria-hidden])').textContent
+        document.querySelector('[data-vx-view] h2 [lang="en"]:not([aria-hidden])')?.textContent
       ]);
       assert.deepEqual(await presentation(), ['en', 'ltr', 'light', 'How booking works']);
       await clean(page, assert);

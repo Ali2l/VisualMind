@@ -293,8 +293,10 @@ async function probeCodex({ canonical, defaultAgents }, options) {
       maxBuffer: 16 * 1024 * 1024
     });
     const path = join(canonical, 'SKILL.md');
-    const text = platform === 'win32' ? stdout.replaceAll('\\\\', '\\') : stdout;
-    const found = text.split(/\r?\n/).some(line => line.includes(path) && line.replace(path, '').includes(name));
+    // Codex may abbreviate a skill root to r0, r1, etc. Match the listing
+    // by name and path suffix, including escaped Windows separators.
+    const text = stdout.replace(/\\+/g, '/');
+    const found = /(?:^|\s)visual-explain:.*?\(file: .*?\/visual-explain\/SKILL\.md\)/m.test(text);
     return found ? { status: 'ok', detail: 'Found ' + path } :
       { status: 'failed', detail: 'Codex did not list ' + path };
   } catch (error) {
