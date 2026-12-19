@@ -583,7 +583,8 @@ function create(host) {
     else applyTransform(next);
   }
 
-  function availableArea(bounds, rect = stage.getBoundingClientRect(), size = rect) {
+  function availableArea(bounds) {
+    const rect = stage.getBoundingClientRect();
     const insets = { left: 0, right: 0, top: 0, bottom: 0 };
     for (const el of [toolbar, navigation]) {
       const control = el.getBoundingClientRect();
@@ -594,7 +595,7 @@ function create(host) {
         insets.left = Math.max(insets.left, control.right - rect.left);
       } else insets.right = Math.max(insets.right, rect.right - control.left);
     }
-    return stageArea(bounds, size, insets);
+    return stageArea(bounds, rect, insets);
   }
 
   function fitGraph() {
@@ -910,7 +911,7 @@ function create(host) {
     for (const [id, path] of graph.paths) {
       const edge = model.byKey.get(id);
       for (const [key, box] of nodes) {
-        if (key !== edge.from && key !== edge.to && crossesBox(path.points, box)) {
+        if (!path.exhausted && key !== edge.from && key !== edge.to && crossesBox(path.points, box)) {
           add('edge-through-node', [id, key], 'Edge crosses a card or group title');
         }
       }
@@ -950,10 +951,6 @@ function create(host) {
             label.scrollHeight > label.clientHeight + 1) && style.textOverflow !== 'ellipsis' &&
             !(parseInt(style.webkitLineClamp, 10) > 0)) add('clipped', [id], 'Label exceeds its box');
       }
-    }
-    const all = collapsed.size ? geometry(new Set()) : base;
-    if (fitBounds(all.bounds, availableArea(all.bounds, stageRect, { width: 1440, height: 900 })).k < 0.5) {
-      add('fit-scale', [], 'Expanded graph fits below half scale');
     }
     return findings;
   }

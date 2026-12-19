@@ -100,6 +100,32 @@ function approach(a, b, boxes, points) {
   return points;
 }
 
+// Bound the fallback to four doglegs around the first remaining obstacle.
+// Check each against the entire drawing, including the approach to both ends.
+function detour(a, b, boxes, hit, points) {
+  const p = center(a), q = center(b);
+  if (a === b) {
+    const left = points.map(({ x, y }) => ({ x: 2 * p.x - x, y }));
+    return boxes.some(box => box !== a && crossesBox(left, box)) ? null : left;
+  }
+  const choices = [];
+  if (p.x !== q.x) {
+    for (const y of [Math.min(a.y, b.y, hit.y) - 8,
+      Math.max(a.y + a.height, b.y + b.height, hit.y + hit.height) + 8]) {
+      choices.push(endpoints(a, b, [{ x: p.x, y }, { x: q.x, y }]));
+    }
+  }
+  if (p.y !== q.y) {
+    for (const x of [Math.min(a.x, b.x, hit.x) - 8,
+      Math.max(a.x + a.width, b.x + b.width, hit.x + hit.width) + 8]) {
+      choices.push(endpoints(a, b, [{ x, y: p.y }, { x, y: q.y }]));
+    }
+  }
+  const length = ([s, u, v, t]) => distance(s, u) + distance(u, v) + distance(v, t);
+  return choices.sort((l, r) => length(l) - length(r))
+    .find(path => !boxes.some(box => crossesBox(path, box)));
+}
+
 /** Geometry for one edge, also used for temporary playback connectors.
  * @param {object} a @param {object} b @param {object[]} boxes
  * @param {object[]} [bends] @param {number} [offset] @returns {object}
@@ -117,9 +143,12 @@ export function route(a, b, boxes, bends = [], offset = 0) {
     }
     points = approach(a, b, boxes, endpoints(a, b, bends));
   }
+  const hit = boxes.find(box => box !== a && box !== b && crossesBox(points, box));
+  const alternate = hit && detour(a, b, boxes, hit, points);
+  if (alternate) points = alternate;
   const lengths = [0];
   for (let i = 1; i < points.length; i++) lengths.push(lengths[i - 1] + distance(points[i], points[i - 1]));
-  return { points, d: smooth(points), lengths };
+  return { points, d: smooth(points), lengths, exhausted: Boolean(hit && !alternate) };
 }
 
 /** @param {object} path @param {number} t @returns {object} */

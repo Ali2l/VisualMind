@@ -11,8 +11,9 @@ import { snapshot } from '../../engine/src/core/api.js';
 import { schema } from '../../engine/src/views/graph/schema.js';
 import { visibleModel } from '../../engine/src/views/graph/model.js';
 import { fitArea, fitBounds, layout, stageArea } from '../../engine/src/views/graph/layout.js';
-import { crossesBox, titleBox } from '../../engine/src/views/graph/route.js';
+import { crossesBox, route, titleBox } from '../../engine/src/views/graph/route.js';
 import { marksAt } from '../../engine/src/views/graph/packets.js';
+import { arabicGraph } from '../fixtures/stress/documents.mjs';
 
 const registry = { graph: schema };
 const fixture = () => JSON.parse(readFileSync(new URL('../fixtures/graph.doc.json', import.meta.url)));
@@ -35,6 +36,20 @@ test('graph validation locates unknown nodes, repeated ids, group cycles and dan
     const findings = validate(normalize(doc, registry), registry, { phase: 'authoring' });
     assert.ok(findings.some(f => f.code === code && f.path === 'views[0].' + field), JSON.stringify(findings));
   }
+});
+
+test('large labels advise the author about panning only while their cards start expanded', () => {
+  const doc = arabicGraph(), view = doc.views[0];
+  const warnings = () => validate(normalize(doc, registry), registry, { phase: 'authoring' })
+    .filter(f => f.code === 'W222');
+  const initial = warnings();
+  assert.deepEqual(initial.map(f => f.path), ['views[0].nodes']);
+  assert.match(initial[0].hint, /collapsed: true/);
+  view.groups = [{ id: 'all', label: 'API', nodes: view.nodes.map(n => n.id), collapsed: true }];
+  assert.deepEqual(warnings(), []);
+  view.groups[0].collapsed = false;
+  for (const node of view.nodes) node.name = node.id;
+  assert.deepEqual(warnings(), []);
 });
 
 test('collapse reattaches and merges parallel edges, filters keep the topology intact', () => {
@@ -89,6 +104,19 @@ function sample(n, count, nested) {
 function separate(a, b) {
   return a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
 }
+
+test('routing tries both sides before accepting a crossing within the detour budget', () => {
+  const card = (x, y) => ({ x, y, width: 120, height: 44 });
+  const a = card(0, 0), b = card(340, 0), middle = card(170, 0);
+  const boxes = [a, b, middle, card(170, -50)];
+  const clear = route(a, b, boxes);
+  assert.equal(clear.exhausted, false);
+  assert.ok(boxes.every(box => !crossesBox(clear.points, box)));
+  boxes.push(card(170, 50));
+  const blocked = route(a, b, boxes);
+  assert.equal(blocked.exhausted, true);
+  assert.ok(crossesBox(blocked.points, middle));
+});
 
 test('graph fit enlarges small drawings and shrinks large ones inside the padded space between controls', () => {
   const desktop = fitArea({ width: 1440, height: 900 }, { top: 56, bottom: 56 });

@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
+import { MAX_NODES, MAX_STEPS } from '../../engine/src/shared/caps.js';
 import { render } from '../../scripts/lib/render.mjs';
 import { arabicGraph, graph, hostileText, largeDiff, largeJson, rejectedText, sequence, shell }
   from '../fixtures/stress/documents.mjs';
@@ -35,17 +36,20 @@ async function build(dir, doc, { worker, refusals, context }, assert) {
 
 // Runs before either executable page script. Observe messages before the host
 // can discard replies with an unknown type or session.
-function observe({ hostile, worker, probe }) {
+function observe({ hostile, worker, probe, policyProbe }) {
   globalThis.violations = [];
   addEventListener('securitypolicyviolation', event => violations.push(event.violatedDirective), true);
   if (hostile) {
     // Catch even an injected node removed again during boot or a view change.
     globalThis.injected = [];
+    globalThis.scriptNodes = new Set();
     const selector = 'vx-payload,img,iframe,embed,object,a,area,script[src],[data-pwned],[onmouseover],[onerror]';
     new MutationObserver(records => {
       for (const record of records) {
         for (const node of record.addedNodes) {
           if (node.nodeType !== Node.ELEMENT_NODE) continue;
+          if (node.matches('script')) scriptNodes.add(node);
+          for (const script of node.querySelectorAll('script')) scriptNodes.add(script);
           const found = node.matches(selector) ? node : node.querySelector(selector);
           if (found) injected.push(found.tagName);
         }
@@ -69,7 +73,15 @@ function observe({ hostile, worker, probe }) {
     constructor(parts, options) {
       // Guarded CDP sessions report console errors in the Worker. Its CSP
       // events need a listener there, before harden() removes addEventListener.
-      const listen = "addEventListener('securitypolicyviolation', e => console.error(e.violatedDirective));\n";
+      // Only the two string-compilation probes expect a CSP refusal. Keep
+      // reporting script loads, network attempts and unrelated violations.
+      const listen = `addEventListener('securitypolicyviolation', e => {
+        if (${policyProbe} && (
+          e.effectiveDirective === 'script-src' && e.blockedURI === 'eval' ||
+          e.effectiveDirective === 'require-trusted-types-for' && e.blockedURI === 'trusted-types-sink'
+        )) return;
+        console.error(e.violatedDirective);
+      });\n`;
       super(options?.type === 'text/javascript' ? [listen, ...parts, '\n', probe ?? ''] : parts, options);
     }
   };
@@ -86,7 +98,8 @@ function stress(name, generate, exercise, options = {}) {
         const receipt = await build(dir, doc, options, assert);
         // Guarded sessions also intercept requests and exceptions in child Workers.
         const page = await newPage({ ...viewport, guarded: Boolean(worker) });
-        const watch = { hostile: Boolean(options.refusals), worker: Boolean(worker), probe: worker?.probe };
+        const watch = { hostile: generate === hostileText, worker: Boolean(worker), probe: worker?.probe,
+          policyProbe: worker?.name === 'eval' || worker?.name === 'Function' };
         await page.send('Page.addScriptToEvaluateOnNewDocument', { source: '(' + observe + ')(' + JSON.stringify(watch) + ')' });
         const url = new URL(receipt.url);
         url.hash = hash;
@@ -126,19 +139,39 @@ function stress(name, generate, exercise, options = {}) {
   };
 }
 
+async function checkScripts({ page, assert }) {
+  const result = await page.evaluate(() => {
+    const scripts = [...document.scripts];
+    const executable = scripts.filter(el => {
+      const type = el.type.trim().toLowerCase();
+      return !type || type === 'module' || /^(application|text)\/(x-)?(java|ecma)script$/.test(type);
+    });
+    return {
+      total: scripts.length, observed: scriptNodes.size, executable: executable.length,
+      data: Object.fromEntries(scripts.filter(el => !executable.includes(el)).map(el => [el.id, el.type])),
+      injected, pwned: typeof globalThis.__pwned
+    };
+  });
+  assert.deepEqual(result, {
+    total: 4, observed: 4, executable: 2, data: { 'vx-doc': 'application/json', 'vx-worker': 'text/plain' },
+    injected: [], pwned: 'undefined'
+  });
+}
+
 async function inert({ page, assert, settle }) {
   async function inspect() {
     await settle();
+    await checkScripts({ page, assert });
     assert.deepEqual(await page.evaluate(() => {
-      const bad = [...injected];
+      const bad = [];
       for (const el of document.querySelectorAll('*')) {
         for (const { name, value } of el.attributes) {
           if (/^on/i.test(name) || /^(?:href|src|xlink:href|action|formaction)$/i.test(name) &&
               /^\s*(?:javascript|data):/i.test(value)) bad.push(name);
         }
       }
-      return [bad, typeof globalThis.__pwned, [...document.scripts].filter(el => !el.type).length];
-    }), [[], 'undefined', 2]);
+      return bad;
+    }), []);
   }
   await inspect();
   assert.ok(await page.evaluate(() => document.title.includes('<img') &&
@@ -156,10 +189,12 @@ async function inert({ page, assert, settle }) {
   assert.ok(await page.evaluate(() => document.querySelector('.vx-inspector').textContent.includes('__pwned')));
   await page.evaluate(() => VX.select('n0'));
   await inspect();
-  await page.evaluate(() => VX.go('diff'));
+  // Entity selections survive navigation and filter the files in a changes view.
+  await page.evaluate(() => { VX.select(null); VX.go('diff'); });
   await inspect();
+  await page.waitFor('document.querySelector(".vd-path") && document.querySelector("[data-vx-diff] .vx-code-line")');
   assert.ok(await page.evaluate(() => document.querySelector('.vd-path').textContent.includes('<img') &&
-    document.querySelector('[data-vx-diff]').textContent.includes('__pwned')));
+    document.querySelector('[data-vx-diff] .vx-code-line').textContent.includes('__pwned')));
 }
 
 async function workerFailure({ page, assert, worker, settle }) {
@@ -177,8 +212,28 @@ async function workerFailure({ page, assert, worker, settle }) {
   assert.equal(result.visible, true, JSON.stringify(result));
   assert.equal(result.errors.length, 1);
   assert.match(result.errors[0].message, worker.expected);
+  if (worker.name === 'eval' || worker.name === 'Function') {
+    const request = { custom: 'view.render', algorithm: 'trace', simulation: 'sim.init' }[worker.type];
+    assert.equal(result.errors[0].code, request + ' WorkerError');
+    assert.equal(result.errors[0].view, 'hostile');
+    assert.deepEqual(await page.evaluate(() => VX.errors), result.errors);
+  }
   const timedOut = /time budget/.test(result.errors[0].message);
   assert.deepEqual(await page.evaluate(() => replies), timedOut ? ['ready'] : ['ready', 'error']);
+}
+
+function overLimit(name, generate, path) {
+  return {
+    name: 'stress refuses ' + name,
+    async run({ assert }) {
+      const dir = realpathSync(mkdtempSync(join(tmpdir(), 'vx-stress-')));
+      try {
+        await assert.rejects(build(dir, generate(), {}, assert), { code: 'E006', path });
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  };
 }
 
 async function roundTrip({ page, assert, settle }, count) {
@@ -381,17 +436,19 @@ function accessible(lang, width, height) {
 
 export const tests = [
   stress('hostile text remains inert', hostileText, inert, { refusals: rejectedText }),
-  stress('hostile document has exactly two scripts', hostileText, async ({ page, assert }) => {
-    assert.equal(await page.evaluate(() => document.scripts.length), 2);
-  }),
+  stress('hostile document has exactly two executable scripts', hostileText, checkScripts),
   ...Array.from(workers(), worker => stress(worker.type + ' ' + worker.name, () => worker.doc, workerFailure, { worker })),
-  // Keep both requested outliers and runnable cases at the §12.2 limits.
-  ...[300, 200].map(n => stress(n + ' nodes, 500 edges and nested groups', () => graph(n), nestedGraph)),
-  stress('sequence of 2,000 steps', () => sequence(2000), longSequence),
-  stress('2,000 steps in four 500-step scenarios', () => sequence(500, 4), longSequence),
+  overLimit('more than ' + MAX_NODES + ' graph nodes', () => graph(MAX_NODES + 1), 'views[0].nodes'),
+  stress(MAX_NODES + ' nodes, 500 edges and nested groups', () => graph(MAX_NODES), nestedGraph),
+  overLimit('more than ' + MAX_STEPS + ' steps in a scenario', () => sequence(MAX_STEPS + 1),
+    'flows.requests.scenarios[0].steps'),
+  stress('four ' + MAX_STEPS + '-step scenarios', () => sequence(MAX_STEPS, 4), longSequence),
   stress('5,000 line diff', largeDiff, diff),
   stress('20,000 JSON rows', largeJson, ctx => roundTrip(ctx, 2)),
-  stress('Arabic graph with long mixed-direction labels', arabicGraph, ctx => roundTrip(ctx, 2)),
+  stress('Arabic graph with long mixed-direction labels', arabicGraph, async ctx => {
+    ctx.assert.ok(ctx.receipt.warnings.some(w => w.code === 'W222' && w.path === 'views[0].nodes'));
+    await roundTrip(ctx, 2);
+  }),
   stress('offline requests and HTML privacy', privatePage, offline, { hash: '', context: true }),
   stress('reduced motion', () => sequence(3), motion, { viewport: { reducedMotion: true }, hash: '' }),
   stress('instant motion', () => sequence(3), motion),

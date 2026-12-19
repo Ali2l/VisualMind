@@ -132,6 +132,8 @@ const definitions = {
     "Group or split the nodes."],
   W221: ["semantic", "This level needs a smaller set of elements",
     "Reduce the number of nodes at this level."],
+  W222: ["semantic", "The graph may need panning at a readable scale",
+    "Group related nodes and set collapsed: true on groups that should start closed."],
   W230: ["semantic", "Key steps have no explanation",
     "Explain the step in text."],
   W231: ["semantic", "No rule selects the scenario",
