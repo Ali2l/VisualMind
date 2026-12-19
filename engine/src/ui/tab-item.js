@@ -48,7 +48,7 @@ export function describeItem(state, stage) {
   const scenario = cursor?.flow?.scenarios.find(s => s.id === cursor.scenarioId);
   const basis = effectiveBasis(doc, { scenario, flow: cursor?.flow, view });
   if (selection.type !== 'entity') {
-    const desc = stage.panes()[pane]?.invoke('describe', selection);
+    const desc = stage.panes()[state.split ? pane : 0]?.invoke('describe', selection);
     if (desc && selection.type !== 'group') return { ...desc, status: evidence(desc, doc, basis) };
     return desc ?? null;
   }

@@ -4107,7 +4107,7 @@ const SHAPES = {
     startLine: count, endLine: count, totalLines: count, truncated: 'Boolean',
     excerptSha256: 'String', checked: 'Boolean'
   }, 'origin lines startLine endLine totalLines truncated excerptSha256 checked')),
-  RenderedDiff: object({ mode: enumeration('working staged range commit'), base: 'String', head: 'String',
+  RenderedDiff: object({ mode: enumeration('working unstaged staged range commit'), base: 'String', head: 'String',
     scope: object({ changed: count, shown: count }, 'changed shown'), files: array('FileDiff') }, 'mode scope files'),
   FileDiff: object({ path: 'Path', oldPath: 'Path', status: enumeration('added modified deleted renamed'),
     lang: 'Lang', binary: 'Boolean', truncated: 'Boolean', stats: object({ added: count, removed: count }, 'added removed'),
@@ -5163,8 +5163,135 @@ const strings = {
 return { strings };
 })();
 
-// engine/src/ui/status.js
+// engine/src/ui/diff-view.js
 const __vx_40 = (function () {
+const { h, icon } = __vx_0;
+const { sentence, visibleText } = __vx_9;
+const { colorLines } = __vx_11;
+
+/** @typedef {import('./blocks.js').ComponentContext} ComponentContext */
+
+function lineModel(line) {
+  return {
+    old: line.old ?? null, new: line.new ?? null, text: line.s,
+    mark: line.t === '+' ? 'added' : line.t === '-' ? 'removed' : ''
+  };
+}
+
+// Pair only within a single contiguous run of edits. Never shift a context line.
+function paired(lines, rows) {
+  let left = [], right = [];
+  function flush() {
+    for (let i = 0; i < Math.max(left.length, right.length); i++) {
+      rows.push({ left: left[i] ?? null, right: right[i] ?? null });
+    }
+    left = [];
+    right = [];
+  }
+  for (const line of lines) {
+    const item = lineModel(line);
+    if (line.t === '-') left.push(item);
+    else if (line.t === '+') right.push(item);
+    else {
+      flush();
+      rows.push({ left: item, right: item });
+    }
+  }
+  flush();
+}
+
+/** @param {object} file A FileDiff or RenderedFileDiff
+ * @param {'unified'|'side-by-side'} [mode]
+ * @returns {{path:string,oldPath?:string,status:string,lang?:string,flags:string[],stats:object,mode:string,rows:object[]}}
+ */
+function diffModel(file, mode = 'unified') {
+  const flags = ['withheld', 'untracked', 'binary', 'truncated'].filter(flag => file[flag] === true);
+  const rows = [];
+  let added = 0, removed = 0;
+  if (!file.withheld && !file.binary) {
+    for (const hunk of file.hunks ?? []) {
+      rows.push({ header: hunk.header });
+      for (const line of hunk.lines) {
+        if (line.t === '+') added++;
+        if (line.t === '-') removed++;
+        if (mode === 'unified') rows.push(lineModel(line));
+      }
+      if (mode === 'side-by-side') paired(hunk.lines, rows);
+    }
+  }
+  return {
+    path: file.path, oldPath: file.oldPath, status: file.status, lang: file.lang,
+    stats: file.stats ?? { added, removed }, flags, mode, rows
+  };
+}
+
+function gutter(number) {
+  return h('bdi', { class: 'vx-gutter', dir: 'ltr' }, number);
+}
+
+function column(rows, side, model, ctx) {
+  const cell = row => side ? row[side] : row;
+  const lines = rows.map(cell).filter(Boolean);
+  const colored = colorLines(lines.map(line => line.text), model.lang, model.path, ctx);
+  let i = 0;
+  return rows.map(row => {
+    const line = cell(row);
+    if (!line) return h('div', { class: 'vx-gap' });
+    const el = h('div', { class: 'vx-code-line', dataset: { vxChange: line.mark } });
+    if (side !== 'right') el.append(gutter(line.old));
+    if (side !== 'left') el.append(gutter(line.new));
+    el.append(h('span', { class: 'vx-sign' }, line.mark && icon(line.mark)),
+      h('bdi', { dir: 'ltr' }, ...colored[i++]));
+    return el;
+  });
+}
+
+/** @param {ReturnType<typeof diffModel>} model @param {ComponentContext} ctx @returns {HTMLElement} */
+function renderDiffModel(model, ctx) {
+  const { path, oldPath, stats, status, flags, rows, mode } = model;
+  const name = s => h('bdi', { dir: 'ltr' }, ...visibleText(s, ctx));
+  const summary = h('header', { class: 'vx-toolbar' },
+    icon(status === 'deleted' ? 'removed' : status === 'renamed' ? 'transformed' : status),
+    oldPath && name(oldPath), oldPath && icon('arrow'), name(path),
+    name('+' + stats.added), name('−' + stats.removed),
+    ...flags.map(flag => h('span', { dataset: { vxStatus: flag } }, ctx.t('changes.' + flag))));
+  const root = h('section', { class: 'vx-code', dir: ctx.dir, dataset: { vxDiff: mode } }, summary);
+  if (!rows.length) return root;
+  const split = mode === 'side-by-side';
+  const body = h('pre', { dir: 'ltr' });
+  for (let i = 0; i < rows.length;) {
+    const row = rows[i++];
+    body.append(h('bdi', { dir: 'ltr', class: 'vx-hunk' }, ...visibleText(row.header, ctx)));
+    const start = i;
+    while (i < rows.length && rows[i].header === undefined) i++;
+    const slice = rows.slice(start, i);
+    if (split) {
+      const left = column(slice, 'left', model, ctx);
+      const right = column(slice, 'right', model, ctx);
+      const grid = h('div', { class: 'vx-diff-grid' });
+      left.forEach((cell, index) => grid.append(cell, right[index]));
+      body.append(grid);
+    } else body.append(...column(slice, null, model, ctx));
+  }
+  root.append(h('div', { class: 'vx-scroll', dir: 'ltr' }, body));
+  return root;
+}
+
+/** @param {{files:object[],scope?:{shown:number,changed:number}}} diff Resolved or authored files
+ * @param {ComponentContext} ctx @param {'unified'|'side-by-side'} [mode] @returns {HTMLElement}
+ */
+function renderDiff(diff, ctx, mode = 'unified') {
+  const root = h('div', { dir: ctx.dir, class: 'vx-files' });
+  if (diff.scope) root.append(sentence('changes.scope', { m: diff.scope.shown, n: diff.scope.changed }, ctx));
+  for (const file of diff.files) root.append(renderDiffModel(diffModel(file, mode), ctx));
+  return root;
+}
+
+return { diffModel, renderDiffModel, renderDiff };
+})();
+
+// engine/src/ui/status.js
+const __vx_41 = (function () {
 const { h, icon } = __vx_0;
 const { parseRef } = __vx_5;
 
@@ -5207,835 +5334,8 @@ function outcomeBadge(outcome, ctx) {
 return { statusBadge, basisBadge, outcomeBadge };
 })();
 
-// engine/src/views/chart/model.js
-const __vx_41 = (function () {
-const { defaultsOf, overlay } = __vx_16;
-const { evalExpr, parseExpr } = __vx_8;
-
-const samples = 200;
-
-/** @param {number} series @param {number} index */
-function pointId(series, index) { return 'p' + series + '.' + index; }
-
-/** @param {number} n */
-function tickLabel(n) { return String(Number(n.toPrecision(6))); }
-
-function extent(values) {
-  let min = Infinity, max = -Infinity;
-  for (const n of values) {
-    if (!Number.isFinite(n)) continue;
-    min = Math.min(min, n);
-    max = Math.max(max, n);
-  }
-  return { min, max };
-}
-
-/** Normalized coordinates, with positive-only logarithms and ordered categories.
- * @param {Array<string|number>} values @param {object} [axis] @param {boolean} [zero]
- * @param {number} [intervals] */
-function chartScale(values, axis = {}, zero = false, intervals = 4) {
-  const log = axis.scale === 'log';
-  if (!log && values.some(v => typeof v === 'string')) {
-    const categories = [...new Set(values)];
-    const positions = new Map(categories.map((v, i) => [v, (i + 0.5) / categories.length]));
-    const ticks = categories.map((value, i) => ({ value, at: positions.get(value), label: String(value), index: i }));
-    return { categories, ticks, at: v => positions.get(v) };
-  }
-  const { min, max } = extent(log ? values.filter(n => n > 0) : values);
-  let lo = axis.min ?? (min === Infinity ? log ? 1 : 0 : zero && !log ? Math.min(min, 0) : min);
-  let hi = axis.max ?? (max === -Infinity ? log ? 10 : 1 : zero && !log ? Math.max(max, 0) : max);
-  if (lo >= hi) {
-    const delta = Math.max(1, Math.abs(lo) * 0.1);
-    if (axis.min === undefined) lo = log ? hi / 10 : hi - delta;
-    if (axis.max === undefined) hi = log ? Math.max(hi, lo) * 10 : Math.max(hi, lo) + delta;
-  }
-  if (!Number.isFinite(lo)) lo = -Number.MAX_VALUE;
-  if (!Number.isFinite(hi)) hi = Number.MAX_VALUE;
-  if (log) lo = Math.max(Number.MIN_VALUE, lo);
-  const magnitude = Math.max(Math.abs(lo), Math.abs(hi), Number.MIN_VALUE);
-  const project = n => log ? Math.log(n) : n / magnitude;
-  const start = project(lo), end = project(hi);
-  const ticks = [];
-  for (let i = 0; i <= intervals; i++) {
-    const at = i / intervals;
-    const value = !i ? lo : i === intervals ? hi :
-      log ? Math.exp(start * (1 - at) + end * at) : lo * (1 - at) + hi * at;
-    ticks.push({ at, value, label: tickLabel(value) });
-  }
-  function at(n) {
-    if (!Number.isFinite(n) || n < lo || n > hi || (log && n <= 0)) return;
-    return end === start ? 0.5 : (project(n) - start) / (end - start);
-  }
-  return { min: lo, max: hi, ticks, at };
-}
-
-function sample(series, domain, params) {
-  if (series.points) return series.points.map(p => Array.isArray(p) ? { x: p[0], y: p[1] } : p);
-  const { ast } = parseExpr(series.fn);
-  const scope = overlay(params);
-  return Array.from({ length: samples }, (_, i) => {
-    const t = i / (samples - 1);
-    const x = domain[0] * (1 - t) + domain[1] * t;
-    scope.x = x;
-    const { value, error } = evalExpr(ast, scope);
-    return { x, y: !error && Number.isFinite(value) ? value : null };
-  });
-}
-
-/** Keep gaps in each series, including non-finite expression samples.
- * @param {object} view @param {object} [inputs] */
-function chartModel(view, inputs) {
-  if (view.matrix) {
-    const { rows, cols, values, unit } = view.matrix;
-    const scale = chartScale(values.flat());
-    const points = values.flatMap((row, r) => row.map((value, c) => ({
-      id: pointId(r, c), x: cols[c], y: rows[r], r, c, value, fill: scale.at(value)
-    })));
-    return { rows, cols, points, scale, unit };
-  }
-  const params = overlay(defaultsOf(view.params), inputs);
-  const series = view.series.map((s, i) => ({
-    name: s.name, hue: s.hue, marker: i % 5, dash: i % 4,
-    points: sample(s, view.x?.domain, params).map((p, j) => ({ ...p, series: i, id: pointId(i, j) }))
-  }));
-  const all = series.flatMap(s => s.points);
-  const x = chartScale(all.map(p => p.x), view.x);
-  const y = chartScale(all.map(p => p.y), view.y, view.kind === 'bar');
-  const points = [];
-  for (const point of all) {
-    point.u = x.at(point.x);
-    point.v = y.at(point.y);
-    if (point.u !== undefined && point.v !== undefined) points.push(point);
-  }
-  const annotations = (view.annotations ?? []).map(item => ({
-    item, u: item.x === undefined ? 0.5 : x.at(item.x), v: item.y === undefined ? 0.5 : y.at(item.y)
-  }));
-  return { x, y, series, points, all, annotations };
-}
-
-return { pointId, tickLabel, chartScale, chartModel };
-})();
-
-// engine/src/views/chart/plot.js
-const __vx_42 = (function () {
-const { svg } = __vx_0;
-const { plainText } = __vx_9;
-const { tickLabel } = __vx_41;
-
-const hues = ['blue', 'orange', 'green', 'purple', 'pink', 'cyan', 'red', 'teal', 'gray', 'yellow'];
-const dash = ['none', '8 4', '2 4', '8 4 2 4'];
-const shapes = [
-  'M-4 0a4 4 0 1 0 8 0a4 4 0 1 0 -8 0', 'M-4 -4h8v8h-8Z', 'M0 -5L5 4H-5Z',
-  'M0 -5L5 0L0 5L-5 0Z', 'M-4 -4L4 4M4 -4L-4 4'
-];
-
-function node(tag, attrs, props, ...children) {
-  const el = svg(tag, props, ...children);
-  for (const [key, value] of Object.entries(attrs)) el.setAttribute(key, String(value));
-  return el;
-}
-
-function text(x, y, s, anchor = 'middle') {
-  return node('text', { x, y, 'text-anchor': anchor }, null, plainText(String(s), true));
-}
-
-function widthOf(s) { return 14 * [...plainText(String(s), true)].length + 14; }
-
-function ink(s, i) {
-  return 'var(--' + (hues.includes(s.hue) ? s.hue : hues[i % hues.length]) + '-solid)';
-}
-
-function marker(s, x, y) {
-  return node('path', { d: shapes[s.marker], transform: 'translate(' + x + ' ' + y + ')',
-    fill: 'var(--surface)', stroke: 'currentColor', 'stroke-width': 2 });
-}
-
-/** @param {object} s @param {number} i */
-function legendKey(s, i) {
-  return node('svg', { width: 40, height: 16 }, { style: { color: ink(s, i) }, 'aria-hidden': true },
-    node('path', { d: 'M1 8H39', stroke: 'currentColor', 'stroke-width': 2, 'stroke-dasharray': dash[s.dash] }),
-    marker(s, 20, 8));
-}
-
-function heatmap(model, el, size) {
-  const { rows, cols, points } = model;
-  const left = Math.max(...rows.map(widthOf));
-  const cell = Math.max(48, ...cols.map(widthOf), ...points.map(p => widthOf(tickLabel(p.value))),
-    Math.floor((size - left - 12) / cols.length));
-  const width = left + cell * cols.length + 12, height = 44 + rows.length * 36;
-  cols.forEach((label, i) => el.append(text(left + (i + 0.5) * cell, 20, label)));
-  rows.forEach((label, i) => el.append(text(left - 10, 54 + 36 * i, label, 'end')));
-  const coords = points.map(p => {
-    const x = left + cell * p.c, y = 30 + 36 * p.r;
-    const tile = node('rect', { x, y, width: cell - 2, height: 34,
-      fill: 'var(--blue-solid)', opacity: 0.08 + p.fill * 0.42 }, { dataset: { vxCell: p.id } });
-    el.append(tile, text(x + cell / 2, y + 23, tickLabel(p.value)));
-    return { x: x + cell / 2, y: y + 18, point: p };
-  });
-  return { width, height, coords };
-}
-
-function cartesian(model, el, host, size) {
-  const { x, y, series } = model;
-  const kind = host.viewDef.kind;
-  const bars = kind === 'bar';
-  const labelWidth = Math.max(...x.ticks.map(t => widthOf(t.label)));
-  const left = Math.max(40, labelWidth / 2 + 6, ...y.ticks.map(t => widthOf(t.label)));
-  const right = Math.max(28, labelWidth / 2 + 6);
-  const top = 20, bottom = 300;
-  const inner = Math.max(224, size - left - right, bars || x.categories ? 16 * x.ticks.length : 0);
-  const width = left + inner + right, height = bottom + 42;
-  const pad = bars && !x.categories ? Math.min(42, inner / (2 * (new Set(model.all.map(p => p.x)).size || 1))) : 0;
-  const X = u => left + pad + u * (inner - 2 * pad);
-  const Y = v => bottom - v * (bottom - top);
-  const grid = svg('g', { class: 'vx-chart-grid' });
-  el.append(grid);
-  for (const tick of y.ticks) {
-    const b = Y(tick.at);
-    grid.append(node('path', { d: 'M' + left + ' ' + b + 'h' + inner }), text(left - 10, b + 5, tick.label, 'end'));
-  }
-  let end = -Infinity;
-  for (const tick of x.ticks) {
-    const a = X(tick.at), half = widthOf(tick.label) / 2;
-    if (a - half < end) continue;
-    end = a + half;
-    grid.append(node('path', { d: 'M' + a + ' ' + top + 'V' + bottom }), text(a, bottom + 24, tick.label));
-  }
-  const coords = [];
-  const positions = [...new Set(model.points.map(p => X(p.u)))].sort((a, b) => a - b);
-  const group = positions.reduce((gap, a, i) => i ? Math.min(gap, a - positions[i - 1]) : gap, 90);
-  const bar = group * 0.8 / series.length;
-  const base = Y(y.at(0) ?? (y.min > 0 ? 0 : 1));
-  const used = [];
-  series.forEach((s, i) => {
-    const layer = svg('g', { style: { color: ink(s, i) } });
-    el.append(layer);
-    let d = '', next = 'M', last;
-    for (const [j, p] of s.points.entries()) {
-      if (p.u === undefined || p.v === undefined) {
-        next = 'M';
-        continue;
-      }
-      const a = X(p.u) + (bars ? bar * (i - (series.length - 1) / 2) : 0), b = Y(p.v);
-      last = { x: a, y: b, point: p };
-      coords.push(last);
-      if (bars) layer.append(node('rect', { x: a - bar / 2, y: Math.min(base, b), width: bar,
-        height: Math.max(1, Math.abs(base - b)), fill: 'currentColor' }));
-      else if (kind !== 'scatter') {
-        d += next + a + ',' + b;
-        next = 'L';
-      }
-      if (bars || kind === 'scatter' || p.text || !(j % Math.ceil(s.points.length * 14 / inner))) {
-        const mark = marker(s, a, b);
-        mark.dataset.vxPoint = p.id;
-        layer.append(mark);
-      }
-    }
-    if (d) layer.prepend(node('path', { d, fill: 'none', stroke: 'currentColor', 'stroke-width': 2,
-      'stroke-dasharray': dash[s.dash] }));
-    const name = host.tx(s.name).s;
-    if (last && width - last.x > widthOf(name) + 12 && used.every(y => Math.abs(last.y - y) > 22)) {
-      layer.append(text(last.x + 10, last.y, name, 'start'));
-      used.push(last.y);
-    }
-  });
-  for (const [i, a] of model.annotations.entries()) {
-    if (a.u === undefined || a.v === undefined) continue;
-    const tag = text(X(a.u), Y(a.v), i + 1);
-    tag.classList.add('vx-chart-note');
-    el.append(tag);
-  }
-  return { coords, width, height };
-}
-
-/** @param {object} model @param {object} host @param {number} size */
-function plot(model, host, size) {
-  const el = svg('svg', { dir: 'ltr', class: 'vx-chart-svg', 'aria-hidden': true });
-  const { coords, width, height } = model.rows ? heatmap(model, el, size) : cartesian(model, el, host, size);
-  el.setAttribute('width', width);
-  el.setAttribute('height', height);
-  const cross = svg('path', { class: 'vx-chart-cross' });
-  const ring = svg('circle', { class: 'vx-chart-ring' });
-  el.append(cross, ring);
-  function highlight(index) {
-    const { x, y } = coords[index];
-    cross.setAttribute('d', 'M0,' + y + 'H' + width + 'M' + x + ',0V' + height);
-    ring.setAttribute('cx', x);
-    ring.setAttribute('cy', y);
-    ring.setAttribute('r', 8);
-    ring.dataset.vxActive = coords[index].point.id;
-  }
-  return { el, coords, highlight, ring };
-}
-
-return { legendKey, plot };
-})();
-
-// engine/src/views/chart/view.js
-const __vx_43 = (function () {
-const { h, on } = __vx_0;
-const { dataText, renderLabel, plainText } = __vx_9;
-const { effectiveBasis } = __vx_36;
-const { parseRef } = __vx_5;
-const { basisBadge, statusBadge } = __vx_40;
-const { componentContext, inputToggle } = __vx_15;
-const { chartModel, tickLabel } = __vx_41;
-const { legendKey, plot } = __vx_42;
-
-function axis(label, fallback, ctx) {
-  return h('span', null, label?.label ? renderLabel(label.label, ctx) : fallback,
-    label?.unit && ' · ', label?.unit && dataText(label.unit, ctx));
-}
-
-function provenance(host) {
-  const { doc, viewDef: def } = host;
-  const ctx = componentContext(host);
-  const basis = effectiveBasis(doc, { view: def }) ?? 'illustrative';
-  const row = h('header', null, basisBadge(basis, ctx), inputToggle(host, def.params));
-  const src = def.source;
-  if (src) {
-    row.append(host.t('chart.source'), statusBadge(src.status, ctx, src.refs));
-    for (const ref of [src.refs ?? []].flat()) {
-      const id = parseRef(ref)?.src;
-      const source = doc.sources?.[id];
-      if (id) row.append(dataText(source?.cite?.title ?? source?.path ?? id, ctx));
-    }
-    if (src.note) row.append(host.renderRich(src.note));
-  }
-  return row;
-}
-
-function table(model, host) {
-  const { viewDef: def, t } = host;
-  const ctx = componentContext(host);
-  const header = [axis(def.x, 'x', ctx), axis(def.y, 'y', ctx)];
-  if (model.rows) header.push(model.unit ?? t('chart.value'));
-  else header.unshift(t('chart.series'));
-  const details = h('details', null, h('summary', { dataset: { vxAction: 'chart-table' } }, t('chart.table')));
-  on(details, 'toggle', () => {
-    if (!details.open || details.querySelector('table')) return;
-    const body = h('tbody');
-    const data = h('table', { dir: 'ltr' }, h('caption', null, renderLabel(def.title, ctx)),
-      h('thead', null, h('tr', null, ...header.map(title => h('th', null, title)))), body);
-    for (const p of model.all ?? model.points) {
-      const row = model.rows ? [p.x, p.y, p.value] : [host.tx(model.series[p.series].name).s, p.x, p.y ?? '–'];
-      body.append(h('tr', null, ...row.map(value => h('td', null, dataText(String(value), ctx)))));
-    }
-    details.append(data);
-  });
-  return details;
-}
-
-function create(host) {
-  const { viewDef: def, t } = host;
-  const ctx = componentContext(host);
-  const cursor = host.mode === 'figure' ? {} : host.cursor(def.id);
-  let root, model, chart, area, tip, explore;
-  let index = 0, tapped;
-
-  function pointTitle(p) {
-    const prefix = model.rows ? '' : host.tx(model.series[p.series].name).s;
-    return [prefix, p.group, p.label, p.x, def.x?.unit, '·', p.y, def.y?.unit, p.value, model.unit]
-      .filter(v => v !== undefined && v !== '').join(' ');
-  }
-
-  function show(n, scroll = false) {
-    if (!chart.coords[n]) return;
-    index = n;
-    const { x, y, point: p } = chart.coords[n];
-    chart.highlight(index);
-    const title = pointTitle(p);
-    explore.dataset.vxPoint = p.id;
-    explore.setAttribute('aria-label', t('chart.point') + ' · ' + plainText(title, true));
-    tip.replaceChildren(dataText(title, ctx));
-    if (p.text) tip.append(' · ', host.renderRich(p.text), ' ', h('button', {
-      type: 'button', class: 'vx-button', dataset: { vxAction: 'details' }, onclick: select
-    }, t('item.details')));
-    if (scroll) {
-      if (x < area.scrollLeft + 10 || x > area.scrollLeft + area.clientWidth - 10) area.scrollLeft = x - area.clientWidth / 2;
-      if (y < area.scrollTop + 10 || y > area.scrollTop + area.clientHeight - 10) area.scrollTop = y - area.clientHeight / 2;
-    }
-  }
-
-  function select() {
-    const point = chart.coords[index]?.point;
-    if (point?.text) host.actions.select({ type: 'point', id: point.id }, 'reader');
-  }
-
-  function pointer(event) {
-    const box = chart.el.getBoundingClientRect();
-    let nearest = -1, min = Infinity;
-    chart.coords.forEach(({ x, y }, i) => {
-      const d = (event.clientX - box.x - x) ** 2 + (event.clientY - box.y - y) ** 2;
-      if (d < min) { min = d; nearest = i; }
-    });
-    if (nearest !== index) show(nearest);
-    if (event.type === 'click') {
-      if (event.pointerType !== 'touch' || tapped === nearest) select();
-      tapped = nearest;
-    }
-  }
-
-  function key(event) {
-    if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey || event.isComposing) return;
-    const last = chart.coords.length - 1;
-    const stride = model.cols?.length ?? 1;
-    const target = { ArrowLeft: index - 1, ArrowRight: index + 1, ArrowUp: index - stride,
-      ArrowDown: index + stride, Home: 0, End: last };
-    if (!Object.hasOwn(target, event.code)) return;
-    event.preventDefault();
-    show(Math.max(0, Math.min(last, target[event.code])), true);
-  }
-
-  function resize() {
-    chart = plot(model, host, Math.max(0, area.clientWidth - 2));
-    area.replaceChildren(chart.el);
-    on(chart.el, 'pointermove', pointer);
-    on(chart.el, 'click', pointer);
-    explore.disabled = !chart.coords.length;
-    if (explore.disabled) tip.textContent = t('empty.view');
-    else show(Math.min(index, chart.coords.length - 1));
-  }
-
-  function draw() {
-    tapped = undefined;
-    const focused = explore && root.ownerDocument.activeElement === explore;
-    model = chartModel(def, cursor.inputs);
-    const legend = h('div', { class: 'vx-chart-legend' });
-    if (model.series) model.series.forEach((s, i) => {
-      legend.append(h('span', null, legendKey(s, i), renderLabel(s.name, ctx)));
-    });
-    else {
-      legend.append(dataText(tickLabel(model.scale.min), ctx), h('span', { class: 'vx-chart-scale' }),
-        dataText(tickLabel(model.scale.max), ctx));
-      if (model.unit) legend.append(dataText(model.unit, ctx));
-    }
-    area = h('div', { class: 'vx-chart-area', dir: 'ltr' });
-    tip = h('div', { role: 'status', class: 'vx-chart-tip' });
-    explore = h('button', { type: 'button', dir: 'ltr', dataset: { vxAction: 'chart-point' },
-      onclick: select, onkeydown: key }, '← ', t('chart.point'), ' →');
-    const notes = (def.annotations ?? []).map((a, i) => h('p', null, i + 1, ' · ',
-      renderLabel(a.label, ctx), ' ', a.text && host.renderRich(a.text)));
-    root.replaceChildren(provenance(host), legend, h('div', { class: 'vx-chart-axes', dir: 'ltr' },
-      axis(def.y, 'y', ctx), area, axis(def.x, 'x', ctx)),
-    h('div', { class: 'vx-chart-explore' }, explore, tip), ...notes, table(model, host));
-    resize();
-    if (focused) explore.focus({ preventScroll: true });
-  }
-
-  function reveal(id) {
-    const n = chart.coords.findIndex(c => c.point.id === id);
-    if (n < 0) return null;
-    show(n, true);
-    return chart.ring.getBoundingClientRect();
-  }
-
-  return {
-    mount(el) {
-      root = h('section', { class: 'vx-code-stage vx-scroll-stage vx-chart' });
-      el.replaceChildren(root);
-      draw();
-    },
-    update(changed) {
-      if (changed.has('inputs')) index = 0;
-      if (changed.has('inputs') || changed.has('lang')) draw();
-      else if (changed.has('size') || changed.has('local')) resize();
-    },
-    player: () => null,
-    inputs: () => ({ list: def.params ?? [], apply: 'live' }),
-    reveal,
-    focus(ids) { if (ids.length) reveal(ids[0]); },
-    focusOrder: () => model.points.filter(p => p.text).map(p => p.id),
-    describe({ id }) {
-      const p = model.points.find(p => p.id === id);
-      if (p?.text) return { title: pointTitle(p), sections: [{ title: t('chart.value'), blocks: [p.text] }] };
-    },
-    selfCheck: () => host.checkDom(root),
-    unmount() { host.motion.cancel(host); }
-  };
-}
-
-const view = { type: 'chart', create };
-
-return { view };
-})();
-
-// engine/src/views/chart/schema.js
-const __vx_44 = (function () {
-const { SHAPES, array, object, enumeration, list, record } = __vx_31;
-const { MAX_SERIES, MAX_POINTS, MAX_HEATMAP_SIDE } = __vx_3;
-const { effectiveBasis } = __vx_36;
-const { checkInputs, expression, uniqueIds } = __vx_37;
-const { pointId } = __vx_41;
-
-const base = SHAPES.ViewBase;
-const x = { kind: 'union', items: ['Number', 'String'] };
-const axis = object({
-  label: 'Label', unit: 'String', min: 'Number', max: 'Number', scale: enumeration('linear log'),
-  domain: { kind: 'tuple', items: ['Number', 'Number'] }
-});
-const point = object({ x, y: 'Number', label: 'String', text: 'Text', group: 'String' }, 'x y');
-const series = object({
-  id: 'Id', name: 'Label', hue: SHAPES.Legend.fields.hue,
-  points: array({ kind: 'union', items: [{ kind: 'tuple', items: [x, 'Number'] }, point] }, MAX_POINTS),
-  fn: 'Expr'
-}, 'name');
-const names = array('String', MAX_HEATMAP_SIDE);
-const matrix = object({
-  rows: names, cols: names, values: array(array('Number', MAX_HEATMAP_SIDE), MAX_HEATMAP_SIDE), unit: 'String'
-}, 'rows cols values');
-
-function validate(view, ctx) {
-  checkInputs(view.params, 'params', ctx);
-  const allowed = new Set(['x', ...list(view.params).map(p => p?.id)]);
-  const sets = list(view.series);
-  uniqueIds(sets, 'series', ctx);
-  const heat = view.kind === 'heatmap';
-  const bad = field => ctx.report('E076', field, view.kind);
-  if (heat ? !record(view.matrix) || view.series !== undefined : !sets.length || view.matrix !== undefined) bad('');
-  if (record(view.matrix)) {
-    const { rows, cols, values } = view.matrix;
-    if (!list(rows).length || !list(cols).length || list(values).length !== list(rows).length ||
-        list(values).some(row => list(row).length !== list(cols).length)) bad('matrix.values');
-  }
-  for (const key of ['x', 'y']) {
-    const a = view[key];
-    if (Number.isFinite(a?.min) && Number.isFinite(a?.max) && a.min >= a.max) ctx.report('E005', key, a.min);
-    if (a?.scale === 'log' && [a.min, a.max].some(n => Number.isFinite(n) && n <= 0)) bad(key + '.scale');
-  }
-  const domain = view.x?.domain;
-  if (sets.some(s => s?.fn !== undefined) !== (domain !== undefined) ||
-      (Array.isArray(domain) && domain.every(Number.isFinite) && domain[0] >= domain[1])) bad('x.domain');
-  if (view.x?.scale === 'log' && Array.isArray(domain) && domain.some(n => Number.isFinite(n) && n <= 0)) bad('x.domain');
-  if (view.y?.domain !== undefined) bad('y.domain');
-  sets.forEach((s, i) => {
-    if (!record(s)) return;
-    const path = 'series[' + i + ']';
-    if ((s.points === undefined) === (s.fn === undefined) ||
-        (s.fn !== undefined && !['line', 'function'].includes(view.kind)) ||
-        (view.kind === 'function' && s.fn === undefined)) bad(path);
-    if (typeof s.fn === 'string') expression(s.fn, allowed, path + '.fn', ctx);
-    for (const [j, p] of list(s.points).entries()) {
-      const [x, y] = Array.isArray(p) ? p : [p?.x, p?.y];
-      if ((view.x?.scale === 'log' && !(Number.isFinite(x) && x > 0)) ||
-          (view.y?.scale === 'log' && !(Number.isFinite(y) && y > 0))) bad(path + '.points[' + j + ']');
-    }
-  });
-  if (!view.source && ['runtime', 'recorded'].includes(effectiveBasis(ctx.doc, { view }))) ctx.report('W260', 'source');
-  if (view.source && !list(view.source.refs).length) {
-    if (view.source.status === 'verified') ctx.report('W240', 'source.status', 'verified');
-    if (view.source.status === 'measured') ctx.report('W260', 'source.status', 'measured');
-  }
-}
-
-const schema = {
-  type: 'chart', figure: true,
-  shape: object({
-    ...base.fields, type: { kind: 'const', value: 'chart' }, kind: enumeration('line bar scatter heatmap function'),
-    x: axis, y: axis, series: array(series, MAX_SERIES), matrix, params: SHAPES.Flow.fields.inputs,
-    annotations: array(object({ x, y: 'Number', label: 'Label', text: 'Text' }, 'label')),
-    source: object({ status: 'Status', note: 'Text', refs: 'Refs' }, 'status')
-  }, 'id type title kind', base.aliases),
-  normalize(view) {
-    if (view.level === undefined) view.level = 3;
-    for (const a of [view.x, view.y]) if (record(a) && a.scale === undefined) a.scale = 'linear';
-  },
-  validate,
-  refs() { return []; },
-  addressables(view) {
-    const result = [];
-    list(view.series).forEach((s, i) => list(s?.points).forEach((p, j) => {
-      if (p?.text) result.push({ type: 'point', id: pointId(i, j), label: p.label ?? s.name });
-    }));
-    return result;
-  },
-  cursors(view) { return [{ key: view.id }]; }
-};
-
-return { schema };
-})();
-
-// engine/src/views/chart/strings.js
-const __vx_45 = (function () {
-const strings = {
-  ar: { table: 'جدول القيم', series: 'السلسلة', value: 'القيمة', source: 'المصدر', point: 'استعراض النقاط' },
-  en: { table: 'Data table', series: 'Series', value: 'Value', source: 'Source', point: 'Explore points' }
-};
-
-return { strings };
-})();
-
-// engine/src/core/tree.js
-const __vx_46 = (function () {
-const { checkTree, visibleText } = __vx_17;
-const { on } = __vx_0;
-
-/**
- * @param {HTMLElement} root
- * @param {(event:object)=>void} send
- * @returns {{render:(tree:object)=>{ok:boolean,error:string|null},destroy:()=>void}}
- */
-function createTreeRenderer(root, send) {
-  const data = new WeakMap();
-  const keys = new WeakMap();
-  let frame = null;
-  let move;
-
-  function emit(el, name, type, event) {
-    const message = { name, type };
-    if (data.has(el)) message.data = data.get(el);
-    if (type === 'keydown') message.key = event.code;
-    else {
-      const box = root.getBoundingClientRect();
-      message.x = event.clientX - box.left;
-      message.y = event.clientY - box.top;
-    }
-    if (type !== 'pointermove') return send(message);
-    move = message;
-    if (frame === null) {
-      frame = requestAnimationFrame(() => {
-        frame = null;
-        send(move);
-      });
-    }
-  }
-
-  function build(node, keyed) {
-    if (typeof node === 'string') return document.createTextNode(visibleText(node));
-    const el = node.ns === 'html' ? document.createElement(node.tag)
-      : document.createElementNS('http://www.w3.org/2000/svg', node.tag);
-    if (node.tag === 'button') el.type = 'button';
-    for (const [name, value] of Object.entries(node.attrs)) {
-      switch (name) {
-        case 'key':
-          keys.set(el, value);
-          keyed.set(value, el);
-          break;
-        case 'data': data.set(el, value); break;
-        case 'on':
-          for (const [type, handler] of Object.entries(value)) {
-            on(el, type, event => emit(el, handler, type, event));
-          }
-          break;
-        case 'style':
-          for (const [prop, css] of Object.entries(value)) el.style.setProperty(prop, css);
-          break;
-        case 'class':
-          for (const token of value.split(/\s+/)) el.classList.add('vxc-' + token);
-          break;
-        case 'disabled': el.disabled = value; break;
-        default: el.setAttribute(name, visibleText(String(value)));
-      }
-    }
-    for (const child of node.children) el.appendChild(build(child, keyed));
-    return el;
-  }
-
-  function cancelMove() {
-    if (frame !== null) cancelAnimationFrame(frame);
-    frame = null;
-    move = null;
-  }
-
-  function render(tree) {
-    const result = checkTree(tree);
-    if (!result.ok) return result;
-    const keyed = new Map();
-    const next = build(tree, keyed);
-    const active = document.activeElement;
-    const restore = active !== root && root.contains(active);
-    const path = [];
-    if (restore && !keys.has(active)) {
-      for (let el = active; el !== root; el = el.parentNode) {
-        path.unshift(Array.prototype.indexOf.call(el.parentNode.childNodes, el));
-      }
-    }
-    cancelMove();
-    root.replaceChildren(next);
-    if (restore) {
-      const target = keys.has(active) ? keyed.get(keys.get(active)) :
-        path.reduce((el, index) => el?.childNodes[index], root);
-      target?.focus?.({ preventScroll: true });
-    }
-    return result;
-  }
-
-  return { render, destroy() { cancelMove(); root.replaceChildren(); } };
-}
-
-return { createTreeRenderer };
-})();
-
-// engine/src/views/custom/view.js
-const __vx_47 = (function () {
-const { h } = __vx_0;
-const { createTreeRenderer } = __vx_46;
-const { componentContext, inputToggle, environment, observeStage, errorCard } = __vx_15;
-
-function create(host) {
-  const { viewDef: def, sandbox } = host;
-  const ctx = componentContext(host);
-  const cursor = host.cursor(def.id);
-  let root, stage, tree, session, stop, sent;
-  let disposed = false, failed = false;
-
-  function env() {
-    return { ...environment(stage, ctx), inputs: cursor.inputs, data: def.data };
-  }
-
-  function fail(error) {
-    if (disposed || failed) return;
-    failed = true;
-    tree.destroy();
-    stage.replaceChildren(errorCard(host, error));
-    if (session) sandbox.close(session);
-    session = null;
-  }
-
-  function refresh() {
-    if (disposed || !session || failed) return;
-    const next = env();
-    if (Object.keys(next).every(k => next[k] === sent[k])) return;
-    sent = next;
-    session.render(next).catch(fail);
-  }
-
-  async function open() {
-    try {
-      sent = env();
-      const handle = await sandbox.openView(def.code.file, {
-        env: sent, entities: Object.keys(host.doc.entities ?? {}),
-        select(id) {
-          if (!disposed && !failed) host.actions.select({ type: 'entity', id }, 'reader');
-        },
-        onTree(value) {
-          if (disposed || failed) return;
-          const result = tree.render(value);
-          if (!result.ok) fail(result.error);
-        }
-      });
-      if (disposed || failed) return sandbox.close(handle);
-      session = handle;
-      refresh();
-    } catch (error) {
-      fail(error);
-    }
-  }
-
-  function mount(el) {
-    stage = h('div', {
-      class: 'vx-custom-tree', dataset: { vxTree: '' }, role: 'group', 'aria-label': host.tx(def.title).s,
-      style: def.height ? { blockSize: def.height + 'px', flex: 'none' } : {}
-    }, host.t('custom.loading'));
-    root = h('section', { class: 'vx-scroll-stage vx-code-stage vx-custom' },
-      inputToggle(host, def.inputs), stage);
-    el.replaceChildren(root);
-    tree = createTreeRenderer(stage, event => session?.event(event).catch(fail));
-    stop = observeStage(host, stage, refresh);
-    open();
-  }
-
-  return {
-    mount,
-    update(changed) {
-      if (changed.has('lang')) {
-        stage.setAttribute('aria-label', host.tx(def.title).s);
-        root.querySelector('.vx-code-inputs')?.replaceWith(inputToggle(host, def.inputs));
-      }
-      refresh();
-    },
-    player: () => null,
-    inputs: () => ({ list: def.inputs ?? [], apply: 'live' }),
-    reveal: () => null, focus() {},
-    selfCheck: () => host.checkDom(root),
-    unmount() {
-      disposed = true;
-      stop();
-      tree.destroy();
-      if (session) sandbox.close(session);
-    }
-  };
-}
-
-const view = { type: 'custom', create };
-
-return { view };
-})();
-
-// engine/src/views/custom/schema.js
-const __vx_48 = (function () {
-const { SHAPES, object } = __vx_31;
-const { MIN_HEIGHT, MAX_HEIGHT } = __vx_3;
-const { codeFile, checkFile, checkInputs } = __vx_37;
-
-const base = SHAPES.ViewBase;
-const schema = {
-  type: 'custom', figure: false,
-  shape: object({
-    ...base.fields, type: { kind: 'const', value: 'custom' },
-    code: codeFile, data: 'Json', inputs: SHAPES.Flow.fields.inputs,
-    height: { kind: 'number', min: MIN_HEIGHT, max: MAX_HEIGHT }
-  }, 'id type title code', base.aliases),
-  normalize(view) { if (view.level === undefined) view.level = 3; },
-  validate(view, ctx) {
-    checkFile(view.code, 'code', ctx);
-    checkInputs(view.inputs, 'inputs', ctx);
-  },
-  refs() { return []; },
-  addressables() { return []; },
-  cursors(view) { return [{ key: view.id }]; }
-};
-
-return { schema };
-})();
-
-// engine/src/views/custom/strings.js
-const __vx_49 = (function () {
-const strings = {
-  ar: { loading: 'جارٍ التشغيل…', hide: 'إخفاء المدخلات' },
-  en: { loading: 'Starting…', hide: 'Hide inputs' }
-};
-
-return { strings };
-})();
-
-// engine/src/shared/jsonpath.js
-const __vx_50 = (function () {
-const reserved = new Set(['__proto__', 'constructor', 'prototype']);
-
-/** Undefined distinguishes an unresolved path from a JSON null.
- * @param {unknown} value @param {string} path @returns {unknown}
- */
-function getPath(value, path) {
-  if (typeof path !== 'string') return undefined;
-  const segment = /(\.?)([A-Za-z_$][\w$]*)|\[(?:(\d+)|("(?:[^"\\]|\\.)*"))\]/y;
-  for (let at = 0; at < path.length; at = segment.lastIndex) {
-    if (!value || typeof value !== 'object') return undefined;
-    const part = segment.exec(path);
-    if (!part || Array.isArray(value) !== (part[3] !== undefined)) return undefined;
-    let key = part[2];
-    if (key !== undefined) {
-      if (part[1] !== (at ? '.' : '')) return undefined;
-    } else if (part[3] !== undefined) {
-      key = Number(part[3]);
-    } else {
-      try {
-        key = JSON.parse(part[4]);
-      } catch {
-        return undefined;
-      }
-    }
-    if (reserved.has(key) || !Object.hasOwn(value, key)) return undefined;
-    value = value[key];
-  }
-  return value;
-}
-
-return { getPath };
-})();
-
 // engine/src/shared/jsondiff.js
-const __vx_51 = (function () {
+const __vx_42 = (function () {
 const { MAX_JSON_DEPTH } = __vx_3;
 
 function container(value) {
@@ -6118,12 +5418,47 @@ function diffJson(before, after) {
 return { walkJson, diffJson };
 })();
 
+// engine/src/shared/jsonpath.js
+const __vx_43 = (function () {
+const reserved = new Set(['__proto__', 'constructor', 'prototype']);
+
+/** Undefined distinguishes an unresolved path from a JSON null.
+ * @param {unknown} value @param {string} path @returns {unknown}
+ */
+function getPath(value, path) {
+  if (typeof path !== 'string') return undefined;
+  const segment = /(\.?)([A-Za-z_$][\w$]*)|\[(?:(\d+)|("(?:[^"\\]|\\.)*"))\]/y;
+  for (let at = 0; at < path.length; at = segment.lastIndex) {
+    if (!value || typeof value !== 'object') return undefined;
+    const part = segment.exec(path);
+    if (!part || Array.isArray(value) !== (part[3] !== undefined)) return undefined;
+    let key = part[2];
+    if (key !== undefined) {
+      if (part[1] !== (at ? '.' : '')) return undefined;
+    } else if (part[3] !== undefined) {
+      key = Number(part[3]);
+    } else {
+      try {
+        key = JSON.parse(part[4]);
+      } catch {
+        return undefined;
+      }
+    }
+    if (reserved.has(key) || !Object.hasOwn(value, key)) return undefined;
+    value = value[key];
+  }
+  return value;
+}
+
+return { getPath };
+})();
+
 // engine/src/ui/json-view.js
-const __vx_52 = (function () {
+const __vx_44 = (function () {
 const { h, icon } = __vx_0;
 const { dataText, plainText, renderLabel, renderRich, sentence } = __vx_9;
-const { diffJson } = __vx_51;
-const { getPath } = __vx_50;
+const { diffJson } = __vx_42;
+const { getPath } = __vx_43;
 
 /** @typedef {import('./blocks.js').ComponentContext} ComponentContext */
 
@@ -6501,8 +5836,329 @@ function renderJson(block, ctx, { original = false } = {}) {
 return { jsonModel, renderJsonModel, renderJson };
 })();
 
+// engine/src/ui/blocks.js
+const __vx_45 = (function () {
+const { h, icon, mml } = __vx_0;
+const { dataText, plainText, renderLabel, renderLink, renderRich, visibleText } = __vx_9;
+const { DEFAULT_FIGURE_HEIGHT } = __vx_3;
+const { parseRef } = __vx_5;
+const { statusBadge, basisBadge } = __vx_41;
+const { renderCode } = __vx_11;
+const { renderJson } = __vx_44;
+
+/**
+ * @typedef {object} ComponentContext
+ * @property {object} doc Resolved document
+ * @property {'ar'|'en'} lang
+ * @property {'rtl'|'ltr'} dir
+ * @property {(key:string,params?:object)=>string} t
+ * @property {(text:unknown)=>{s:string,lang:string,dir:string}} tx
+ * @property {(number:number,opts?:Intl.NumberFormatOptions)=>string} fmt
+ * @property {{openView:(id:string)=>void,select:(sel:{type:string,id:string})=>void,
+ *   openSource:(ref:unknown)=>void,pickScenario:(flow:string,scenario:string)=>void,
+ *   seekStep:(flow:string,scenario:string,step:string)=>void,showTerm:(id:string)=>void}} actions
+ * @property {boolean} externalLinks
+ * @property {(el:HTMLElement,viewId:string)=>void} mountFigure
+ * @property {{get:(id:string)=>number[]|undefined,set:(id:string,value:number[])=>void}} checks
+ */
+
+function heading(title, ctx) {
+  return title ? h('h3', null, renderLabel(title, ctx)) : null;
+}
+
+function list(items, ctx, ordered = false) {
+  return h(ordered ? 'ol' : 'ul', null, ...items.map(item =>
+    h('li', { dir: ctx.tx(item).dir }, renderRich(item, ctx))));
+}
+
+function disclosure(ref, content, ctx) {
+  const region = h('div', { hidden: true, dir: ctx.dir });
+  const button = h('button', {
+    type: 'button', 'aria-expanded': false, dataset: { vxAction: 'excerpt' },
+    onclick() {
+      if (!region.hasChildNodes()) region.append(renderCode({ ref }, ctx));
+      region.hidden = !region.hidden;
+      button.setAttribute('aria-expanded', String(!region.hidden));
+    }
+  }, content);
+  return h('div', null, button, region);
+}
+
+function references(refs, ctx, expand) {
+  const el = h('div', { class: 'vx-refs' });
+  for (const ref of Array.isArray(refs) ? refs : refs ? [refs] : []) {
+    const parsed = parseRef(ref);
+    if (!parsed) continue;
+    const { src, lines } = parsed;
+    const source = Object.hasOwn(ctx.doc.sources ?? {}, src) && ctx.doc.sources[src];
+    const name = source?.path ?? source?.symbol ?? source?.cite?.title ?? src;
+    const range = lines ? ':' + lines[0] + (lines[1] === lines[0] ? '' : '-' + lines[1]) : '';
+    const label = h('bdi', { dir: 'ltr' }, ...visibleText(name + range.replace('-', '–'), ctx));
+    el.append(expand ? disclosure(ref, label, ctx) : renderLink('#src:' + src + range, label, ctx));
+  }
+  return el;
+}
+
+function callout(block, ctx) {
+  const { tone, title, text, limits, refs } = block;
+  return h('aside', { class: 'vx-callout', dataset: { vxTone: tone } },
+    h('header', { class: 'vx-toolbar' }, icon(tone), ctx.t('tone.' + tone), heading(title, ctx)),
+    renderRich(text, ctx),
+    limits && h('strong', null, ctx.t('analogy.limits')), limits && renderRich(limits, ctx),
+    refs && references(refs, ctx, false));
+}
+
+function table(block, ctx) {
+  const head = h('tr', null, ...block.head.map(cell => h('th', null, renderLabel(cell, ctx))));
+  const body = h('tbody');
+  for (const row of block.rows) {
+    body.append(h('tr', null, ...row.map(cell => {
+      const { dir } = ctx.tx(cell);
+      return h('td', null, h('bdi', { dir }, renderRich(cell, ctx)));
+    })));
+  }
+  return h('div', { class: 'vx-scroll' }, h('table', { dir: ctx.dir }, h('thead', null, head), body));
+}
+
+function comparison({ before, after, marks, labels, title }, ctx) {
+  return h('div', null, heading(title, ctx), h('div', { class: 'vx-comparison' },
+    renderJson({ value: before, before: after, marks, title: labels?.[0] ?? ctx.t('diff.before') }, ctx, { original: true }),
+    renderJson({ value: after, before, marks, title: labels?.[1] ?? ctx.t('diff.after') }, ctx)));
+}
+
+function evidence(block, ctx) {
+  const { title, basis } = block;
+  const header = h('header', { class: 'vx-toolbar', dir: ctx.dir },
+    heading(title, ctx), basisBadge(basis, ctx),
+    basis === 'illustrative' && h('span', null, ctx.t('log.illustrative')));
+  const body = h('div', { class: 'vx-scroll', dir: 'ltr' });
+  if (block.t === 'log') {
+    const pre = h('pre', { dir: 'ltr' });
+    for (const item of block.lines) {
+      const { level = 'info', highlight, text } = typeof item === 'string' ? { text: item } : item;
+      pre.append(h('div', {
+        class: 'vx-code-line', dataset: { vxStatus: level, vxActive: Boolean(highlight) }
+      }, icon(level === 'info' ? 'dot' : level), h('bdi', { dir: 'ltr' }, ...visibleText(text, ctx))));
+    }
+    body.append(pre);
+  } else {
+    header.prepend(h('code', { dir: 'ltr' }, ...visibleText(block.error, ctx)));
+    for (const frame of block.frames) {
+      const line = h('span', { class: 'vx-frame', dir: 'ltr', dataset: { vxOurs: Boolean(frame.ours) } },
+        frame.ours && icon('dot'), h('code', { dir: 'ltr' }, ...visibleText(frame.fn, ctx)),
+        frame.at && h('code', { dir: 'ltr' }, ...visibleText(frame.at, ctx)),
+        frame.ours && h('bdi', { dir: ctx.dir }, ctx.t('trace.ours')));
+      body.append(frame.ref ? disclosure(frame.ref, line, ctx) : line);
+    }
+  }
+  return h('section', { class: 'vx-code', dir: 'ltr' }, header, body);
+}
+
+// The enclosing inspector can pass its path directly. For a block rendered on
+// its own, locate the very same object, including duplicate-looking checklists.
+function pathTo(value, target, path = '') {
+  if (value === target) return path;
+  if (value && typeof value === 'object') {
+    for (const key of Object.keys(value)) {
+      const next = Array.isArray(value) ? '[' + key + ']' : /^[A-Za-z_$][\w$]*$/.test(key)
+        ? (path ? '.' : '') + key : '[' + JSON.stringify(key) + ']';
+      const result = pathTo(value[key], target, path + next);
+      if (result !== undefined) return result;
+    }
+  }
+}
+
+function checklist(block, ctx, path) {
+  const id = path ?? pathTo(ctx.doc, block);
+  const saved = id == null ? [] : ctx.checks.get(id) ?? [];
+  const root = h('section', null, heading(block.title, ctx));
+  const boxes = [];
+  function save() {
+    if (id != null) ctx.checks.set(id, boxes.flatMap((box, i) => box.checked ? [i] : []));
+  }
+  block.items.forEach((item, i) => {
+    const box = h('input', {
+      type: 'checkbox', checked: saved.includes(i), 'aria-label': plainText(ctx.tx(item).s),
+      dataset: { vxAction: 'check', vxStep: i }, onchange: save
+    });
+    boxes.push(box);
+    root.append(h('div', { class: 'vx-check' }, box, h('div', null, renderRich(item, ctx))));
+  });
+  root.append(h('button', {
+    type: 'button', dataset: { vxAction: 'clear-checks' },
+    onclick() {
+      for (const box of boxes) box.checked = false;
+      save();
+    }
+  }, ctx.t('steps.clear')));
+  return root;
+}
+
+const hues = new Map();
+for (const names of [
+  'blue actor ui client', 'purple service process function worker model agent tool auth',
+  'orange decision', 'cyan store data cache queue file event', 'gray external network note start end',
+  'teal concept state', 'green success', 'red error'
+]) {
+  const [hue, ...kinds] = names.split(' ');
+  for (const kind of kinds) hues.set(kind, hue);
+}
+
+function card(item, ctx) {
+  const kind = item.kind ?? 'process';
+  const custom = ctx.doc.legend?.find(entry => entry.key === kind);
+  const glyph = h('span', { dataset: { vxHue: custom?.hue ?? hues.get(kind) } },
+    icon(custom ? custom.icon ?? 'process' : kind));
+  const title = renderLabel(item.title, ctx);
+  // Stretch only the title link, leaving links in the body independently operable.
+  return h('article', { class: 'vx-card' },
+    h('h3', null, glyph, item.link ? renderLink(item.link, title, ctx) : title),
+    item.text && renderRich(item.text, ctx), statusBadge(item.status, ctx));
+}
+
+function hypothesis(item, ctx) {
+  const state = h('span', { class: 'vx-badge', dataset: { vxStatus: item.state } },
+    icon(item.state), ctx.t('hyp.' + item.state));
+  return h('article', { class: 'vx-card' }, state, renderRich(item.claim, ctx),
+    item.for && h('strong', null, ctx.t('hyp.for')), item.for && list(item.for, ctx),
+    item.against && h('strong', null, ctx.t('hyp.against')), item.against && list(item.against, ctx),
+    item.refs && references(item.refs, ctx, true));
+}
+
+function quiz(block, ctx) {
+  const root = h('section', null, renderRich(block.q, ctx));
+  const why = h('div', { role: 'status' });
+  block.options.forEach((option, i) => {
+    const button = h('button', {
+      type: 'button', 'aria-label': plainText(ctx.tx(option).s), dataset: { vxAction: 'quiz', vxOption: i },
+      onclick() {
+        const right = i === block.answer;
+        button.dataset.vxStatus = right ? 'ok' : 'error';
+        const word = ctx.t(right ? 'quiz.right' : 'quiz.wrong');
+        button.replaceChildren(icon(right ? 'check' : 'cross'), word);
+        button.setAttribute('aria-label', plainText(ctx.tx(option).s) + ' ' + word);
+        why.replaceChildren(h('strong', null, word));
+        if (block.why) why.append(renderRich(block.why, ctx));
+      }
+    }, icon('question'));
+    root.append(h('div', { class: 'vx-option' }, button, h('div', null, renderRich(option, ctx))));
+  });
+  root.append(why);
+  return root;
+}
+
+function content(block, ctx, path) {
+  switch (block.t) {
+    case 'p': return renderRich(block.text, ctx);
+    case 'h': return heading(block.text, ctx);
+    case 'list': return list(block.items, ctx, block.ordered);
+    case 'callout': return callout(block, ctx);
+    case 'kv': return h('dl', { class: 'vx-kv' }, ...block.rows.flatMap(([key, value]) =>
+      [h('dt', null, renderLabel(key, ctx)), h('dd', null, renderRich(value, ctx))]));
+    case 'table': return table(block, ctx);
+    case 'code': return renderCode(block, ctx);
+    case 'json': return renderJson(block, ctx);
+    case 'diff': return comparison(block, ctx);
+    case 'log':
+    case 'trace': return evidence(block, ctx);
+    case 'steps': return checklist(block, ctx, path);
+    case 'proscons': return h('section', null, heading(block.title, ctx),
+      h('div', { class: 'vx-proscons' }, ...['pros', 'cons'].map((key, i) =>
+        h('div', null, ...block[key].map(text => h('div', { class: 'vx-check' },
+          icon(i ? 'minus' : 'plus'), h('div', null, renderRich(text, ctx))))))));
+    case 'cards': return h('div', { class: 'vx-cards' }, ...block.items.map(item => card(item, ctx)));
+    case 'hypotheses': return h('div', { class: 'vx-cards' }, ...block.items.map(item => hypothesis(item, ctx)));
+    case 'quiz': return quiz(block, ctx);
+    case 'formula': {
+      const math = block.mml && mml(block.mml);
+      return h('div', null, h('div', { dir: 'ltr', class: 'vx-scroll' },
+        math ?? h('code', { dir: 'ltr' }, ...visibleText(block.tex, ctx))),
+      !math && h('p', null, ctx.t('formula.failed')), block.text && renderRich(block.text, ctx));
+    }
+    case 'figure': {
+      const el = h('div', {
+        style: { blockSize: (block.height ?? DEFAULT_FIGURE_HEIGHT) + 'px' },
+        dataset: { vxView: block.view }
+      });
+      ctx.mountFigure(el, block.view);
+      return h('figure', null, el, h('button', {
+        type: 'button', dataset: { vxAction: 'open-figure' }, onclick: () => ctx.actions.openView(block.view)
+      }, ctx.t('figure.open')));
+    }
+    default: return renderRich(block, ctx);
+  }
+}
+
+/** @param {string|object} block @param {ComponentContext} ctx @param {string} [path] @returns {HTMLElement} */
+function renderBlock(block, ctx, path) {
+  return h('div', {
+    dir: ctx.dir, class: 'vx-block', dataset: { vxBlock: block.t ?? 'p' }
+  }, content(block, ctx, path));
+}
+
+/** @param {Array<string|object>} blocks @param {ComponentContext} ctx
+ * @param {string} [path] Document path of the block list. @returns {DocumentFragment}
+ */
+function renderBlocks(blocks, ctx, path) {
+  const result = document.createDocumentFragment();
+  blocks.forEach((block, i) => result.append(renderBlock(block, ctx, path == null ? undefined : path + '[' + i + ']')));
+  return result;
+}
+
+return { renderBlock, renderBlocks };
+})();
+
+// engine/src/ui/topbar.js
+const __vx_46 = (function () {
+const { h, icon } = __vx_0;
+const { renderLabel } = __vx_9;
+const { langsOf } = __vx_6;
+
+/** @param {string} action @param {string} name @param {Function} onclick @param {object} [props] */
+function button(action, name, onclick, props = {}, ...children) {
+  return h('button', { type: 'button', class: 'vx-button', 'aria-label': name, title: name,
+    dataset: { vxAction: action }, onclick, ...props }, ...(children.length ? children : [name]));
+}
+
+/** @param {object} state @param {object} ui */
+function topbar(state, { ctx, actions, language, theme, phone, more, startTour, openOverlay }) {
+  const { meta, views } = state.doc;
+  const { t } = ctx;
+  const level = views.find(v => v.id === state.viewId).level;
+  const levels = h('nav', { class: 'vx-levels' });
+  for (let n = 1; n <= 5; n++) {
+    if (!views.some(v => v.level === n && !v.hidden)) continue;
+    const name = t('level.' + n);
+    levels.append(button('level', n + ' ' + name, () => actions.level(n), {
+      'aria-pressed': n === level, dataset: { vxAction: 'level', vxLevel: n }
+    }, h('bdi', { dir: 'ltr' }, n), h('span', null, name)));
+  }
+  const lang = langsOf(state.doc).length > 1 && button('lang', t('top.lang'), language,
+    { lang: ctx.lang === 'ar' ? 'en' : 'ar' }, icon('lang'), t('top.lang'));
+  const name = t('top.theme') + ' · ' + t('theme.' + state.theme);
+  const search = button('search', t('top.search'), () => openOverlay('search'),
+    { 'aria-haspopup': 'dialog' }, icon('search'), phone && t('top.search'));
+  const tour = state.stops.length > 0 && button('tour', t('top.tour'), startTour,
+    { 'aria-pressed': !!state.tour }, icon('tour'), t('top.tour'));
+  const menu = h('div', { class: 'vx-menu', hidden: !more },
+    phone && search, phone && tour, phone && lang, button('theme', name, theme, {}, icon('theme'), name));
+  if (document.fullscreenEnabled) menu.append(button('fullscreen', t('top.fullscreen'), () => {
+    const change = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+    change.catch(() => { menu.querySelector('[data-vx-action="fullscreen"]')?.remove(); });
+  }));
+  for (const key of ['help', 'export']) menu.append(button(key, t('top.' + key), () => openOverlay(key),
+    { 'aria-haspopup': 'dialog' }, icon(key), t('top.' + key)));
+  return h('header', { class: 'vx-top' }, h('div', { class: 'vx-title' },
+    h('h1', null, renderLabel(meta.title, ctx)), meta.subtitle && h('div', null, renderLabel(meta.subtitle, ctx))),
+  levels, !phone && search, !phone && tour, !phone && lang,
+  button('more', t('top.more'), actions.more, { 'aria-expanded': more }, icon('more')), menu);
+}
+
+return { button, topbar };
+})();
+
 // engine/src/shared/flow.js
-const __vx_53 = (function () {
+const __vx_47 = (function () {
 const { MAX_SCENARIOS, MAX_STEPS, MIN_STEPS, MAX_SELECT_RULES, MIN_DURATION, MAX_DURATION, DEFAULT_DURATION, MIN_ATTEMPT, MAX_ATTEMPT, FIRST_ORDINAL } = __vx_3;
 const { isId, stepId, edgeKey } = __vx_4;
 const { defaultsOf, overlay } = __vx_16;
@@ -7152,12 +6808,12 @@ return { expandScenario, beatsOf, rulesOf, select, startCursor, pickScenario, re
 })();
 
 // engine/src/shared/normalize.js
-const __vx_54 = (function () {
+const __vx_48 = (function () {
 const C = __vx_3;
 const { own, record, list, registered, SHAPES, describe } = __vx_31;
 const { isId, stepId } = __vx_4;
 const { parseRef } = __vx_5;
-const { rulesOf, expandScenario } = __vx_53;
+const { rulesOf, expandScenario } = __vx_47;
 const { defaultStatus, effectiveBasis } = __vx_36;
 const { LANG_BY_EXT, GRAMMAR_BY_LANG } = __vx_10;
 
@@ -7574,155 +7230,3147 @@ function normalize(doc, schemas) {
 return { ORIGIN, detached, expressions, expandedPaths, templateFields, viewInfo, normalize };
 })();
 
-// engine/src/views/sequence/model.js
-const __vx_55 = (function () {
-const { expandedPaths } = __vx_54;
-const { list, own } = __vx_31;
-const { parseRich } = __vx_6;
+// engine/src/core/cursors.js
+const __vx_49 = (function () {
+const { landing, resolve, select, startCursor } = __vx_47;
+const { defaultsOf, overlay } = __vx_16;
+const { own } = __vx_31;
+const { viewInfo } = __vx_48;
+const { pickText } = __vx_6;
+const { beatDuration } = __vx_7;
 
-/** @param {object} view @param {object} flow @param {object} [entities] */
-function participants(view, flow, entities) {
-  let items = list(view.participants);
-  if (view.participants === undefined) {
-    const paths = expandedPaths(flow);
-    const ids = new Set();
-    // Expansion may visit a parent before its child. Keep document order here.
-    for (const scenario of list(flow?.scenarios)) {
-      for (const step of paths.get(scenario?.id)?.steps ?? []) {
-        for (const id of [step.from, step.to, step.at]) if (typeof id === 'string') ids.add(id);
+const priority = ['error', 'retry', 'wait', 'warn', 'skip', 'info', 'ok'];
+
+/** @param {object} doc @returns {object} */
+function firstView(doc) {
+  return doc.views.filter(v => !v.hidden).reduce((a, b) => !a || a.level > b.level ? b : a, null)
+    ?? doc.views[0];
+}
+
+/** @param {object} doc @param {object} view */
+function boundFlow(doc, view) {
+  if (!view || view.type === 'timeline') return;
+  // An interactive notes-only page can narrate its sole standalone flow in
+  // the shell. The notes view itself has no player or flow fields.
+  if (view.type === 'notes' && doc.meta.modes?.includes('interactive') &&
+      doc.views.every(v => v.type === 'notes')) {
+    const ids = Object.keys(doc.flows ?? {});
+    if (ids.length === 1) return ids[0];
+  }
+  return viewInfo(doc, view).flows[0] ?? (typeof view.flow === 'string' ? view.flow : view.flow?.id);
+}
+
+function base(key, kind, list = []) {
+  return { key, kind, scenarioId: null, mode: null, inputs: defaultsOf(list), list,
+    drafts: Object.create(null), fork: null, resolution: null, minPos: 0, pos: 0 };
+}
+
+function flowCursor(doc, id, fixed, key, values, pane) {
+  const flow = own(doc.flows, id);
+  if (!flow) return;
+  const start = startCursor(flow, { scenario: fixed });
+  const inputs = overlay(start.inputs, values);
+  const scenarioId = start.mode === 'auto' ? select(flow, inputs).scenarioId : start.scenarioId;
+  const cursor = { ...base(key, 'flow', flow.inputs), flow, flowId: id, locked: values,
+    scenarioId, mode: start.mode, inputs, minPos: -1, resolution: resolve(flow, scenarioId, inputs) };
+  if (pane) delete cursor.pos;
+  else cursor.pos = -1;
+  return cursor;
+}
+
+/** Replace a flow resolution, comparing authored beats before projecting a position.
+ * @param {object} cursor @param {object} changes @param {number} pos */
+function reflow(cursor, changes, pos) {
+  const next = { ...cursor, ...changes };
+  next.resolution = resolve(next.flow, next.scenarioId, next.inputs);
+  const result = landing(cursor.resolution, next.resolution, pos);
+  const changed = result.k !== cursor.resolution.beats.length || result.k !== next.resolution.beats.length;
+  next.fork = changed ? { pos: result.k, prev: cursor.scenarioId } : null;
+  if (cursor.pos !== undefined) next.pos = result.pos;
+  return { cursor: next, ...result, changed };
+}
+
+/** @param {object} cursor @param {object} inputs */
+function recompute(cursor, inputs) {
+  const { tracer, view } = cursor;
+  const frames = view.frames ?? tracer?.run(inputs);
+  const items = Array.isArray(frames) ? frames : [];
+  return { ...cursor, inputs, items, beats: items.map((_, i) => [i]), pos: 0, drafts: Object.create(null) };
+}
+
+function standalone(view, tracers) {
+  const tracer = own(tracers, view.algo);
+  const controls = tracer?.inputsFor?.(view.values) ?? tracer?.inputs ?? [];
+  const list = new Map(controls.map(input => [input.id, input]));
+  for (const input of view.inputs ?? view.params ?? []) list.set(input.id, { ...list.get(input.id), ...input });
+  const cursor = { ...base(view.id, view.type, [...list.values()]), view, tracer };
+  if (view.type === 'algorithm') {
+    const defaults = overlay(tracer?.defaults, cursor.inputs);
+    return recompute(cursor, overlay(defaults, view.values));
+  }
+  if (view.type === 'timeline' && view.events) {
+    cursor.items = view.events;
+    cursor.beats = view.events.map((_, i) => [i]);
+  } else if (view.type === 'timeline') {
+    cursor.items = view.spans ?? view.events;
+    const groups = new Map();
+    cursor.items.forEach((item, i) => {
+      const time = item.start ?? item.at;
+      if (!groups.has(time)) groups.set(time, []);
+      groups.get(time).push(i);
+    });
+    cursor.beats = [...groups.keys()].sort((a, b) => a < b ? -1 : a > b ? 1 : 0).map(t => groups.get(t));
+  } else if (view.stages) {
+    cursor.items = view.stages;
+    cursor.beats = view.stages.map((_, i) => [i]);
+  }
+  return cursor;
+}
+
+/** Lazily allocate the active cursor and any private pane cursors.
+ * @param {object} state @param {object} view */
+function activate(state, view) {
+  const { doc, split } = state;
+  const cursors = new Map(state.cursors);
+  const paneKeys = [];
+  let key = view.id;
+  if (split || view.type === 'compare' || view.type === 'changes') {
+    function add(name, target, scenario, values) {
+      const paneKey = key + '#' + name;
+      const id = boundFlow(doc, target);
+      const independent = view.type === 'compare' && (target?.type === 'timeline' || target?.stages);
+      if (!id && !independent) return;
+      if (!cursors.has(paneKey)) {
+        if (id) cursors.set(paneKey, flowCursor(doc, id, scenario ?? target.scenario, paneKey, values, true));
+        else {
+          const pane = standalone(target, state.tracers);
+          delete pane.pos;
+          cursors.set(paneKey, { ...pane, key: paneKey });
+        }
       }
+      paneKeys.push(paneKey);
     }
-    items = Array.from(ids);
+    if (split) split.scenarios.forEach((id, i) => add(i, view, id));
+    else if (view.panes) view.panes.forEach((p, i) =>
+      add(i, doc.views.find(v => v.id === p.view), p.scenario, p.values));
+    else for (const side of ['before', 'after']) add(side, view[side]);
+    if (!cursors.has(key)) cursors.set(key, { ...base(key, 'compare'), minPos: -1, pos: -1 });
+  } else {
+    const id = boundFlow(doc, view);
+    if (id) {
+      key = view.scenario ? id + '@' + view.id : id;
+      if (!cursors.has(key)) cursors.set(key, flowCursor(doc, id, view.scenario, key));
+    } else if (['algorithm', 'simulation', 'timeline', 'chart', 'custom'].includes(view.type) || view.stages) {
+      if (!cursors.has(key)) cursors.set(key, standalone(view, state.tracers));
+    } else key = null;
   }
-  return items.map((item, index) => {
-    const id = typeof item === 'string' ? item : item?.id;
-    const entity = own(entities, id);
-    return { id, index, name: item?.name ?? entity?.name ?? id, kind: item?.kind ?? entity?.kind ?? 'process', entity };
+  return { ...state, viewId: view.id, cursorKey: key, cursors, paneKeys };
+}
+
+/** @param {object} state @param {string} [key] */
+function cursorAt(state, key = state.cursorKey) {
+  const cursor = state.cursors.get(key);
+  if (!cursor || cursor.pos !== undefined && !state.paneKeys?.includes(key)) return cursor;
+  const g = state.cursors.get(key.split('#')[0])?.pos ?? -1;
+  const count = (cursor.resolution ?? cursor).beats.length;
+  return { ...cursor, pos: Math.max(cursor.minPos, Math.min(g, count - 1)) };
+}
+
+/** @param {object} state @returns {object[]} */
+function inputCursors(state) {
+  return state.paneKeys.length ? state.paneKeys.map(key => cursorAt(state, key)) : [cursorAt(state)].filter(Boolean);
+}
+
+/** @param {object} cursor @param {number} [pos] */
+function beatItems(cursor, pos = cursor.pos) {
+  const source = cursor.resolution ?? cursor;
+  return (source.beats?.[pos] ?? []).map(i => (source.steps ?? cursor.items)[i]);
+}
+
+/** @param {object[]} items */
+function severity(items) {
+  return priority.find(value => items.some(item => item.outcome === value)) ?? 'ok';
+}
+
+/** @param {object} state @param {Function} [seek] */
+function playerFor(state, seek) {
+  const cursor = cursorAt(state);
+  if (!cursor || cursor.paneMode === 'overlay' || cursor.paneMode === 'files') return null;
+  const panes = inputCursors(state);
+  const beats = panes.reduce((longest, c) => {
+    const list = c.resolution?.beats ?? c.beats ?? [];
+    return list.length > longest.length ? list : longest;
+  }, []);
+  if (!beats.length) return null;
+  const { key, minPos, pos } = cursor;
+  return {
+    kind: 'beats', key, minPos, pos, beats, count: beats.length, fork: cursor.fork?.pos ?? null,
+    get diverge() {
+      if (panes.length !== 2 || !panes[0].flowId || panes[0].flowId !== panes[1].flowId) return null;
+      const { k } = landing(panes[0].resolution, panes[1].resolution, pos);
+      return k < beats.length ? k : null;
+    },
+    get marks() {
+      return beats.map((_, b) => {
+        const items = panes.flatMap(p => beatItems(p, b));
+        return { outcome: severity(items), label: items.map(item =>
+          pickText(item.label ?? item.title ?? item.event ?? '', state.lang).s).join(' · ') };
+      });
+    },
+    ms(b) {
+      return Math.max(...panes.map(p => beatDuration(beatItems(p, b), state.lang, 1, p.kind)));
+    },
+    seek
+  };
+}
+
+/** Live, read-only view of the cursor. @param {object} store @param {string} key */
+function cursorHandle(store, key) {
+  const read = () => cursorAt(store.get(), key);
+  return {
+    key, get scenarioId() { return read().scenarioId; }, get mode() { return read().mode; },
+    get paneMode() { return read().paneMode; },
+    get resolution() { return read().resolution; }, get pos() { return read().pos; },
+    get inputs() { return read().inputs; }, get drafts() { return read().drafts; },
+    get fork() { return read().fork; },
+    subscribe(fn) { return store.subscribe(state => cursorAt(state, key), fn); }
+  };
+}
+
+return { firstView, boundFlow, reflow, recompute, activate, cursorAt, inputCursors, beatItems, severity, playerFor, cursorHandle };
+})();
+
+// engine/src/ui/caption.js
+const __vx_50 = (function () {
+const { h, icon } = __vx_0;
+const { dataText, renderLabel, renderRich, sentence } = __vx_9;
+const { beatItems } = __vx_49;
+const { expandScenario } = __vx_47;
+const { overlay } = __vx_16;
+const { effectiveBasis, defaultStatus } = __vx_36;
+const { viewInfo } = __vx_48;
+const { statusBadge, outcomeBadge } = __vx_41;
+const { button } = __vx_46;
+
+function endpoint(id, state, { ctx, actions }) {
+  const entity = state.doc.entities?.[id];
+  if (!entity) return null;
+  const view = state.doc.views.find(v => v.id === state.viewId);
+  const outside = !viewInfo(state.doc, view).elements.some(e => e.entity === id || e.id === id);
+  return button('endpoint', ctx.tx(entity.name).s, () => actions.select({ sel: id }), {
+    dataset: { vxAction: 'endpoint', vxNode: id }
+  }, renderLabel(entity.name, ctx), outside && h('small', null, ctx.t('caption.outside')));
+}
+
+function note(state, cursor, items, ctx) {
+  if (state.paused) return ctx.t('caption.paused');
+  if (state.moved && cursor.fork) {
+    const k = cursor.fork.pos;
+    return k ? ctx.t('caption.fork', { k }) : ctx.t('caption.fork.start');
+  }
+  if (cursor.resolution?.errors.some(e => items.some(s => e.path.startsWith('steps.' + s.id + '.')))) {
+    return ctx.t('template.failed');
+  }
+}
+
+function decision(step, cursor, ui, scope) {
+  const { ctx, actions } = ui;
+  const el = h('div', { class: 'vx-choices' }, renderLabel(step.decision.q, ctx, scope));
+  for (const option of step.decision.options ?? []) {
+    const text = option.label ?? option;
+    const taken = ctx.tx(text).s === ctx.tx(step.decision.a).s;
+    const label = h('span', null, taken && icon('success'), renderLabel(text, ctx, scope));
+    el.append(option.to && cursor.mode !== 'fixed' ? button('decision', ctx.tx(text).s,
+      () => actions.pickScenario({ key: cursor.key, scenario: option.to }), {}, label) : label);
+  }
+  return el;
+}
+
+function recap(cursor, scenario, { ctx, actions }) {
+  const failure = cursor.flow.scenarios.find(s => s.outcome === 'failure');
+  return h('div', { class: 'vx-choices' }, icon(scenario.outcome),
+    sentence('caption.end', { outcome: ctx.t('scenario.' + scenario.outcome) }, ctx),
+    cursor.mode !== 'fixed' && scenario.outcome === 'success' && failure &&
+      button('try-failure', ctx.t('recap.failure'), () => actions.pickScenario({ scenario: failure.id })),
+    cursor.list.length > 0 && button('change-inputs', ctx.t('recap.inputs'), actions.openInputs),
+    button('again', ctx.t('recap.again'), () => { actions.restart(); actions.play(); }));
+}
+
+function promptFor(state, cursor, { actions, ctx }) {
+  const tour = state.tour && state.stops[state.tour.stop - 1];
+  const id = state.pending.step ?? state.feedback?.step;
+  const step = cursor.resolution?.steps.find(s => s.id === id);
+  const question = tour?.predict ?? step?.predict ?? step?.decision;
+  if (!question) return null;
+  const options = question.options.map(o => o.label ?? o);
+  const answer = question.answer ?? options.findIndex(o => ctx.tx(o).s === ctx.tx(question.a).s);
+  const respond = option => state.tour ? actions.tourAnswer({ n: state.tour.stop, option }) :
+    actions.answerPrediction(option);
+  const line = h('div', { class: 'vx-choices' });
+  if (state.pending) {
+    line.append(dataText(ctx.tx(question.q).s, ctx));
+    options.forEach((option, n) => line.append(button('answer', ctx.tx(option).s, () => respond(n))));
+    line.append(button('reveal', ctx.t('tour.reveal'), () => respond(null)));
+  } else {
+    if (state.feedback.option !== null) {
+      const correct = state.feedback.option === answer;
+      line.append(icon(correct ? 'success' : 'failure'), ctx.t(correct ? 'quiz.right' : 'quiz.wrong'));
+    }
+    line.append(dataText(ctx.tx(options[answer]).s, ctx));
+    if (question.why) line.append(dataText(ctx.tx(question.why).s, ctx));
+  }
+  return line;
+}
+
+function body(text, scope, el, { ctx }) {
+  if (!text) return;
+  const content = h('div', { class: 'vx-narration' }, renderRich(text, ctx, scope));
+  const more = button('more-caption', ctx.t('caption.more'), () => {
+    const expanded = el.classList.toggle('vx-expanded');
+    const word = ctx.t(expanded ? 'caption.less' : 'caption.more');
+    more.setAttribute('aria-expanded', String(expanded));
+    more.setAttribute('aria-label', word);
+    more.title = word;
+    more.textContent = word;
+  }, { hidden: true, 'aria-expanded': false });
+  el.append(content, more);
+  requestAnimationFrame(() => {
+    if (content.isConnected) more.hidden = content.scrollHeight <= content.clientHeight + 1;
   });
 }
 
-/** @param {object} view @param {object} flow @param {object} resolution @param {object} [entities] */
-function sequenceModel(view, flow, resolution, entities) {
-  const lanes = participants(view, flow, entities);
-  const columns = new Map(lanes.map(lane => [lane.id, lane.index]));
-  const byId = new Map();
-  const firstVisit = new Map();
-  let outside = false;
-  const rows = resolution.steps.map((step, index) => {
-    byId.set(step.id, index);
-    const beat = resolution.beatOf[index];
-    const from = step.at ?? step.from, to = step.at ?? step.to;
-    const start = columns.get(from) ?? lanes.length, end = columns.get(to) ?? lanes.length;
-    const missing = [...new Set([from, to])].filter(id => !columns.has(id));
-    if (missing.length) outside = true;
-    if (step.outcome !== 'skip') {
-      for (const id of [from, to]) if (!firstVisit.has(id)) firstVisit.set(id, beat);
+// Parallel steps update disjoint variables in written order. A later step's
+// assignments must not leak into an earlier label in the same beat.
+function scopesFor(cursor, items) {
+  const { resolution, pos, inputs } = cursor;
+  const result = new Map();
+  if (!resolution) return result;
+  const watch = resolution.states[pos].watch;
+  const scope = overlay(inputs, (resolution.states[pos - 1] ?? resolution.initial).watch);
+  for (const item of items) {
+    if (item.outcome !== 'skip') {
+      for (const id of Object.keys(item.set ?? {})) if (Object.hasOwn(watch, id)) scope[id] = watch[id];
+      for (const id of item.unset ?? []) delete scope[id];
     }
-    return {
-      index, beat, step, from, to, start, end, missing, local: from === to,
-      open: step.async || step.kind === 'response' || step.kind === 'event',
-      dashed: step.kind === 'response' || step.outcome === 'skip',
-      parallel: resolution.beats[beat].length > 1
-    };
-  });
-  const frames = [];
-  for (const box of view.frames ?? []) {
-    if (box.scenario && box.scenario !== resolution.scenarioId) continue;
-    const first = byId.get(box.from), last = byId.get(box.to);
-    if (first <= last) frames.push({ first, last, kind: box.kind, label: box.label });
+    result.set(item.id, overlay(scope));
   }
-  return { lanes, rows, frames, outside, firstVisit, beats: resolution.beats, reveal: view.reveal };
+  return result;
 }
 
-/** Window by row, extending either end to avoid splitting a parallel beat.
- * @param {object} model @param {number} pos @param {boolean} [masked] @param {number} [center]
+/** Render only authored markup. Interpolate against the saved state of the beat.
+ * @param {object} state @param {object} cursor @param {object} ui */
+function caption(state, cursor, ui) {
+  const { ctx, actions } = ui;
+  const { resolution, flow, pos } = cursor;
+  const count = (resolution ?? cursor).beats.length;
+  const scenario = flow?.scenarios.find(s => s.id === cursor.scenarioId);
+  const items = beatItems(cursor);
+  const hint = note(state, cursor, items, ctx);
+  const el = h('section', { class: 'vx-caption', dataset: { vxCaption: '' } },
+    hint && h('div', { class: 'vx-caption-note' }, hint));
+  if (state.pending || state.feedback) {
+    const prompt = promptFor(state, cursor, ui);
+    if (prompt) el.append(prompt);
+    if (state.pending) return el;
+  }
+  if (pos < 0) {
+    el.append(sentence('caption.invite', { title: ctx.tx(scenario.title).s }, ctx));
+    body(scenario.desc, cursor.inputs, el, ui);
+    return el;
+  }
+  const view = state.doc.views.find(v => v.id === state.viewId);
+  const basis = effectiveBasis(state.doc, { view, flow, scenario });
+  const counter = cursor.kind === 'data' ? 'stage' : cursor.kind === 'timeline' ? 'moment' : 'step';
+  const label = ctx.t('counter.' + counter, { i: pos + 1, n: count });
+  const raw = new Map(flow ? expandScenario(flow, scenario.id).steps.map(s => [s.id, s]) : []);
+  const scopes = scopesFor(cursor, items);
+  const selected = items.find(s => s.id === state.focusStep) ?? items[0];
+  for (const [i, item] of items.entries()) {
+    const step = raw.get(item.id) ?? item;
+    const scope = scopes.get(item.id) ?? cursor.inputs;
+    const title = renderLabel(step.label ?? step.title ?? ctx.t('event.' + step.event), ctx, scope);
+    const endpoints = flow && h('div', { class: 'vx-endpoints' },
+      item.at ? endpoint(item.at, state, ui) : endpoint(item.from, state, ui),
+      item.to && icon('arrow'), item.to && endpoint(item.to, state, ui));
+    el.append(h('div', { class: 'vx-caption-line', dataset: { vxStep: item.id ?? pos } },
+      item.outcome && item.outcome !== 'ok' && outcomeBadge(item.outcome, ctx),
+      item.status && item.status !== defaultStatus(basis, true) && statusBadge(item.status, ctx, item.refs),
+      i === 0 && button('steps', label, actions.steps),
+      items.length > 1 && flow ? button('focus-step', ctx.tx(item.label).s, () => actions.setStep(item.id),
+        { 'aria-pressed': item === selected }, title) : h('strong', null, title),
+      item.attempt && sentence('caption.attempt', { n: item.attempt }, ctx), endpoints));
+  }
+  const step = raw.get(selected.id) ?? selected;
+  const scope = scopes.get(selected.id) ?? cursor.inputs;
+  body(step.text, scope, el, ui);
+  if (step.decision) el.append(decision(step, cursor, ui, scope));
+  if (scenario && pos === count - 1 && !state.tour && !state.paneKeys.length) el.append(recap(cursor, scenario, ui));
+  return el;
+}
+
+return { caption };
+})();
+
+// engine/src/views/graph/route.js
+const __vx_51 = (function () {
+/** @param {object} box @returns {{x:number,y:number}} */
+function center(box) {
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+/** @param {object} a @param {object} b @param {number} [gap] @returns {boolean} */
+function intersects(a, b, gap = 0) {
+  return a.x < b.x + b.width + gap && b.x < a.x + a.width + gap &&
+    a.y < b.y + b.height + gap && b.y < a.y + a.height + gap;
+}
+
+function inside(p, box) {
+  return p.x >= box.x && p.x <= box.x + box.width && p.y >= box.y && p.y <= box.y + box.height;
+}
+
+function clip(box, p) {
+  const c = center(box);
+  const dx = p.x - c.x, dy = p.y - c.y;
+  const k = 0.5 / (Math.max(Math.abs(dx) / box.width, Math.abs(dy) / box.height) || 1);
+  return { x: c.x + dx * k, y: c.y + dy * k };
+}
+
+// Intersect the parameter intervals in which the segment lies inside each slab.
+function crosses(a, b, box, gap) {
+  let lo = 0, hi = 1;
+  for (const axis of ['x', 'y']) {
+    const min = box[axis] - gap;
+    const max = box[axis] + box[axis === 'x' ? 'width' : 'height'] + gap;
+    const delta = b[axis] - a[axis];
+    if (!delta) {
+      if (a[axis] <= min || a[axis] >= max) return false;
+    } else {
+      const p = (min - a[axis]) / delta, q = (max - a[axis]) / delta;
+      lo = Math.max(lo, Math.min(p, q));
+      hi = Math.min(hi, Math.max(p, q));
+      if (hi <= lo) return false;
+    }
+  }
+  return true;
+}
+
+/** @param {object[]} points @param {object} box @param {number} [gap] @returns {boolean} */
+function crossesBox(points, box, gap = 0) {
+  for (let i = 1; i < points.length; i++) if (crosses(points[i - 1], points[i], box, gap)) return true;
+  return false;
+}
+
+const distance = (p, q) => Math.hypot(p.x - q.x, p.y - q.y);
+const mix = (a, b, k) => ({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k });
+const xy = p => p.x + ' ' + p.y;
+
+function smooth(points) {
+  let d = 'M' + xy(points[0]);
+  for (let i = 1; i + 1 < points.length; i++) {
+    const p = points[i], a = points[i - 1], b = points[i + 1];
+    const r = Math.min(10, distance(p, a) / 2, distance(p, b) / 2);
+    if (r) d += ' L' + xy(mix(p, a, r / distance(p, a))) + ' Q' + xy(p) + ' ' + xy(mix(p, b, r / distance(p, b)));
+  }
+  return d + ' L' + xy(points.at(-1));
+}
+
+function endpoints(a, b, bends) {
+  const outer = bends.filter(p => !inside(p, a) && !inside(p, b));
+  return [clip(a, outer[0] ?? center(b)), ...outer, clip(b, outer.at(-1) ?? center(a))];
+}
+
+// Keep the layered route up to the obstruction. Move the approach across
+// the top of the receiving node, leaving group boundaries traversable.
+function approach(a, b, boxes, points) {
+  if (b.y + b.height < a.y) return approach(b, a, boxes, points.reverse()).reverse();
+  if (a.y + a.height >= b.y) return points;
+  const blocked = path => boxes.find(box => box !== a && box !== b && crossesBox(path, box, 3));
+  let hit = blocked(points);
+  if (!hit) return points;
+  const low = b.x + 10, high = b.x + b.width - 10;
+  const landing = x => Math.max(low, Math.min(high, x));
+  const desired = points.at(-1).x;
+  // A steep fan-out can clip a taller sibling at either end of a rank.
+  // Keep the lateral movement in the gap between ranks.
+  if (points.length > 2 && points[1].y > a.y + a.height + 8 && points.at(-2).y < b.y - 8 &&
+      (hit.y <= a.y + a.height || hit.y + hit.height >= b.y)) {
+    const start = { x: Math.max(a.x + 10, Math.min(a.x + a.width - 10, points[0].x)), y: a.y + a.height };
+    const end = { x: landing(desired), y: b.y };
+    points = [start, { x: start.x, y: points[1].y - 8 }, ...points.slice(1, -1),
+      { x: end.x, y: points.at(-2).y + 8 }, end];
+    hit = blocked(points);
+    if (!hit) return points;
+  }
+  const choices = [hit.x - 8, hit.x + hit.width + 8];
+  const cost = x => Math.abs(x - desired) + 2 * Math.abs(x - landing(x));
+  for (const x of choices.sort((l, r) => cost(l) - cost(r))) {
+    const above = hit.y - 6, below = hit.y + hit.height + 6;
+    const path = points.slice(0, -1).filter((p, i) => !i || p.y < above - Math.abs(x - p.x) / 2);
+    if (path[0].y >= above) continue;
+    path.push({ x, y: above }, { x, y: below });
+    if (below >= b.y) continue;
+    path.push({ x: landing(x), y: b.y });
+    if (!blocked(path)) return path;
+  }
+  return points;
+}
+
+/** Geometry for one edge, also used for temporary playback connectors.
+ * @param {object} a @param {object} b @param {object[]} boxes
+ * @param {object[]} [bends] @param {number} [offset] @returns {object}
  */
-function sequencePosition(model, pos, masked = false, center) {
-  const { beats, rows, frames } = model;
-  const current = beats[pos] ?? [];
-  const count = masked || model.reveal !== 'all' ? (current.at(-1) ?? -1) + 1 : rows.length;
-  const anchor = Math.max(0, Math.min(count - 1, center ?? current[0] ?? 0));
-  let first = 0, end = count;
-  if (rows.length > 200 && count) {
-    first = beats[rows[Math.max(0, anchor - 40)].beat][0];
-    end = beats[rows[Math.min(count - 1, anchor + 40)].beat].at(-1) + 1;
+function route(a, b, boxes, bends = [], offset = 0) {
+  const p = center(a), q = center(b);
+  let points;
+  if (a === b) {
+    const x = a.x + a.width, y = p.y, r = 32 + Math.abs(offset);
+    points = [{ x, y: y - 10 }, { x: x + r, y: y - 24 }, { x: x + r, y: y + 24 }, { x, y: y + 10 }];
+  } else {
+    if (!bends.length && offset) {
+      const m = mix(p, q, 0.5), k = offset / (distance(p, q) || 1);
+      bends = [{ x: m.x - (q.y - p.y) * k, y: m.y + (q.x - p.x) * k }];
+    }
+    points = approach(a, b, boxes, endpoints(a, b, bends));
   }
-  const visible = rows.slice(first, end).map(row => ({
-    ...row, state: row.beat === pos ? 'active' : row.beat < pos ? 'visited' : 'upcoming'
-  }));
-  const boxes = frames.filter(f => f.first < end && f.last >= first && f.last < count);
-  const active = new Set();
-  for (const i of current) {
-    if (rows[i].step.outcome === 'skip') continue;
-    active.add(rows[i].from);
-    active.add(rows[i].to);
-  }
-  const lanes = model.lanes.map(({ id }) =>
-    active.has(id) ? 'active' : model.firstVisit.get(id) < pos ? 'visited' : 'upcoming');
-  return { rows: visible, lanes, frames: boxes, first, end, count, current };
+  const lengths = [0];
+  for (let i = 1; i < points.length; i++) lengths.push(lengths[i - 1] + distance(points[i], points[i - 1]));
+  return { points, d: smooth(points), lengths };
 }
 
-/** @param {object[]} steps */
-function travelMs(steps) {
-  let sync = 0, all = 0;
-  for (const step of steps) {
-    all = Math.max(all, step.dur ?? 1);
-    if (!step.async) sync = Math.max(sync, step.dur ?? 1);
-  }
-  return 900 * Math.min(4, Math.max(0.5, sync || all || 1));
+/** @param {object} path @param {number} t @returns {object} */
+function pointAt(path, t) {
+  const { lengths, points } = path;
+  const s = lengths.at(-1) * t;
+  let i = 1;
+  while (i < lengths.length - 1 && s > lengths[i]) i++;
+  return mix(points[i - 1], points[i], (s - lengths[i - 1]) / (lengths[i] - lengths[i - 1] || 1));
 }
 
-function length(item, tx) {
-  const label = value => Array.from(tx(value).s.replace(/`([^`]+)`/g, '$1')).length;
-  let n = label(item.label ?? item.title);
-  if (item.op) n += label(item.op);
-  for (const block of parseRich(tx(item.text).s)) {
-    const lines = block.type === 'list' ? block.items : [block.children];
-    for (const line of lines) for (const token of line) n += Array.from(token.text ?? '').length;
+/** An unlabeled edge still has a focusable control at its midpoint.
+ * @param {object} path @returns {object}
+ */
+function edgeBox(path) {
+  if (path.label) return path.label;
+  const middle = pointAt(path, 0.5);
+  return { x: middle.x - 16, y: middle.y - 16, width: 32, height: 32 };
+}
+
+function plate(path, size, obstacles) {
+  const { width, height } = size;
+  function at(p) {
+    return { x: p.x - width / 2, y: p.y - height / 2, width, height };
+  }
+  const free = b => !obstacles.some(other => intersects(b, other, 4));
+  // Search outwards along the actual path before using a nearby free spot.
+  const steps = Math.min(256, Math.ceil(path.lengths.at(-1) / 4));
+  for (let i = 0; i <= steps; i++) {
+    const delta = i / (2 * (steps || 1));
+    for (const k of [0.5 - delta, 0.5 + delta]) {
+      const box = at(pointAt(path, k));
+      if (free(box)) return box;
+    }
+  }
+  const p = pointAt(path, 0.5);
+  // Once past the rightmost obstacle a free plate is guaranteed.
+  let right = p.x;
+  for (const b of obstacles) right = Math.max(right, b.x + b.width);
+  for (let radius = 16; radius < right - p.x + width; radius += 16) {
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const box = at({ x: p.x + dx * radius, y: p.y + dy * radius });
+      if (free(box)) return box;
+    }
+  }
+  return at({ x: right + width / 2 + 4, y: p.y });
+}
+
+/** The same inset row positions the controls and protects the title.
+ * @param {object} group @returns {object}
+ */
+function titleBox(group) {
+  return { x: group.x + 36, y: group.y + 4, width: group.titleWidth, height: group.title };
+}
+
+/** Only the title strip of an expanded group is an obstacle.
+ * @param {Map} boxes @returns {object[]}
+ */
+function obstaclesFor(boxes) {
+  return [...boxes.values()].map(b => b.expanded ? titleBox(b) : b);
+}
+
+/** @param {object} model @param {Map} boxes @param {Map} labels @param {Map} [hints] @param {boolean} [fallback]
+ * @returns {Map}
+ */
+function routes(model, boxes, labels, hints = new Map(), fallback = false) {
+  const paths = new Map(), counts = new Map(), used = new Map();
+  const obstacles = obstaclesFor(boxes);
+  const plates = obstacles.slice();
+  // Paths may cross borders, but their labels must clear all four sides.
+  for (const { expanded, x, y, width, height } of boxes.values()) {
+    if (!expanded) continue;
+    plates.push({ x, y, width, height: 0 }, { x, y: y + height, width, height: 0 },
+      { x, y, width: 0, height }, { x: x + width, y, width: 0, height });
+  }
+  const pair = e => [e.from, e.to].sort().join('>');
+  for (const e of model.edges) counts.set(pair(e), (counts.get(pair(e)) ?? 0) + 1);
+  for (const edge of model.edges) {
+    const a = boxes.get(edge.from), b = boxes.get(edge.to);
+    if (!a || !b) continue;
+    const key = pair(edge), i = used.get(key) ?? 0;
+    used.set(key, i + 1);
+    const offset = a === b ? i * 16 : (i - (counts.get(key) - 1) / 2) * (edge.from < edge.to ? 36 : -36);
+    const path = route(a, b, obstacles, fallback ? [] : hints.get(edge.key), offset);
+    const label = edge.count > 1 ? { width: 48, height: 28 } : labels.get(edge.key);
+    if (label?.width && label?.height) {
+      path.label = plate(path, label, plates);
+      plates.push(path.label);
+    }
+    paths.set(edge.key, path);
+  }
+  return paths;
+}
+
+return { center, intersects, crossesBox, route, pointAt, edgeBox, titleBox, obstaclesFor, routes };
+})();
+
+// engine/src/views/graph/layout.js
+const __vx_52 = (function () {
+const { edgeBox, intersects, routes } = __vx_51;
+
+const pad = 16;
+const gap = 40;
+
+/** Padded rectangle in stage coordinates, excluding the floating controls.
+ * @param {object} viewport @param {object} [insets] @returns {object}
+ */
+function fitArea(viewport, { top = 0, right = 0, bottom = 0, left = 0 } = {}) {
+  const padding = 32;
+  return {
+    x: left + padding, y: top + padding,
+    width: Math.max(1, viewport.width - left - right - 2 * padding),
+    height: Math.max(1, viewport.height - top - bottom - 2 * padding)
+  };
+}
+
+/** Fit can go below the manual zoom floor when the whole drawing requires it.
+ * @param {object} bounds @param {object} area @param {number} [maxScale] @returns {object}
+ */
+function fitBounds(bounds, area, maxScale = 2.5) {
+  const k = Math.min(maxScale, area.width / (bounds.width || 1), area.height / (bounds.height || 1));
+  return {
+    x: area.x + area.width / 2 - ((bounds.x ?? 0) + bounds.width / 2) * k,
+    y: area.y + area.height / 2 - ((bounds.y ?? 0) + bounds.height / 2) * k,
+    k
+  };
+}
+
+/** Choose the larger fit beside or between the corner controls.
+ * @param {object} bounds @param {object} viewport @param {object} insets
+ */
+function stageArea(bounds, viewport, { top = 0, bottom = 0, left = 0, right = 0 } = {}) {
+  const rows = fitArea(viewport, { top, bottom });
+  const sides = fitArea(viewport, { left, right });
+  const scale = fitBounds(bounds, sides).k;
+  if (scale <= fitBounds(bounds, rows).k) return rows;
+  // Keep the drawing centred on the stage if both side margins fit.
+  const margin = Math.max(left, right);
+  const centered = fitArea(viewport, { left: margin, right: margin });
+  return fitBounds(bounds, centered).k >= scale ? centered : sides;
+}
+
+function bounds(items) {
+  let x = Infinity, y = Infinity, right = -Infinity, bottom = -Infinity;
+  for (const item of items) {
+    x = Math.min(x, item.x);
+    y = Math.min(y, item.y);
+    right = Math.max(right, item.x + (item.width ?? 0));
+    bottom = Math.max(bottom, item.y + (item.height ?? 0));
+  }
+  if (!items.length) return { x: 0, y: 0, width: 0, height: 0 };
+  return { x, y, width: right - x, height: bottom - y };
+}
+
+function geometry(model, sizes) {
+  const children = new Map(), boxes = new Map();
+  children.set(null, []);
+  for (const g of model.groups) if (!g.collapsed) children.set(g.id, []);
+  for (const item of [...model.nodes, ...model.groups]) {
+    const { id } = item;
+    if (boxes.has(id)) continue;
+    const size = sizes.nodes.get(id);
+    const width = Math.min(240, Math.max(120, Math.ceil(size?.width || 0)));
+    const height = Math.max(44, Math.ceil(size?.height || 0));
+    const expanded = children.has(id);
+    const header = sizes.titles?.get(id);
+    const title = expanded ? Math.max(32, Math.ceil(header?.height ?? 0)) : height;
+    const titleWidth = Math.ceil(header?.width ?? width);
+    boxes.set(id, { x: 0, y: 0, width, height, title, titleWidth, expanded, rank: 0 });
+    const parent = model.index.parent.get(id);
+    (children.get(parent) ?? children.get(null)).push(id);
+  }
+  const leaves = [...boxes.keys()].filter(id => !children.has(id));
+  return { model, sizes, boxes, children, leaves, hints: new Map(), horizontal: model.layout.dir === 'LR' };
+}
+
+function layered(state, dagre) {
+  const { model, boxes, children, hints, sizes, horizontal } = state;
+  const graph = new dagre.graphlib.Graph({ compound: true, multigraph: true });
+  graph.setGraph({ rankdir: horizontal ? 'LR' : 'TB', nodesep: 40, ranksep: 64, edgesep: 16,
+    marginx: 24, marginy: 24 });
+  graph.setDefaultEdgeLabel(() => ({}));
+  const ids = new Map();
+  const extra = model.layout.spacing === 'roomy' ? 24 : model.layout.spacing === 'compact' ? -12 : 0;
+  for (const [id, b] of boxes) {
+    const key = 'n' + ids.size;
+    ids.set(id, key);
+    graph.setNode(key, { width: b.width + extra, height: b.height + extra });
+  }
+  for (const [parent, members] of children) {
+    if (parent) for (const id of members) graph.setParent(ids.get(id), ids.get(parent));
+  }
+  function leaf(id) {
+    const seen = new Set();
+    while (children.has(id)) {
+      if (seen.has(id)) throw new Error('Cyclic group');
+      seen.add(id);
+      id = children.get(id)[0];
+    }
+    return ids.get(id);
+  }
+  const refs = [];
+  for (const [i, e] of model.edges.entries()) {
+    const v = leaf(e.from), w = leaf(e.to), name = 'e' + i;
+    if (!v || !w || v === w) continue;
+    const label = sizes.edgeLabels?.get(e.key);
+    graph.setEdge(v, w, label ? { width: label.width, height: label.height, labelpos: 'c' } : {}, name);
+    refs.push({ v, w, name, key: e.key });
+  }
+  dagre.layout(graph);
+  for (const [id, b] of boxes) {
+    const { x, y, rank } = graph.node(ids.get(id));
+    if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('Invalid coordinate');
+    b.x = x - b.width / 2;
+    b.y = y - b.height / 2;
+    b.rank = rank ?? (horizontal ? x : y);
+  }
+  for (const ref of refs) {
+    const points = graph.edge(ref.v, ref.w, ref.name).points;
+    if (points.some(p => !Number.isFinite(p.x) || !Number.isFinite(p.y))) throw new Error('Invalid route');
+    hints.set(ref.key, points.slice(1, -1).map(({ x, y }) => ({ x, y })));
+  }
+}
+
+function shift(state, id, dx, dy) {
+  const box = state.boxes.get(id);
+  box.x += dx;
+  box.y += dy;
+  for (const child of state.children.get(id) ?? []) shift(state, child, dx, dy);
+}
+
+function enclose(state, id, children) {
+  const group = state.boxes.get(id);
+  if (!group || !children.length) return;
+  const rect = bounds(children.map(key => state.boxes.get(key)));
+  // Leave a vertical approach to the first member beside the header.
+  group.width = Math.max(group.titleWidth + 44, rect.width + 2 * pad);
+  group.height = rect.height + group.title + 2 * pad;
+  group.x = rect.x - (group.width - rect.width) / 2;
+  group.y = rect.y - group.title - pad;
+  group.rank = Math.min(...children.map(key => state.boxes.get(key).rank));
+}
+
+// Reserve real title space bottom-up. A move translates the entire subtree.
+function pack(state, grid = false) {
+  const { children, boxes, horizontal } = state;
+  let moved = false;
+  function arrange(id) {
+    const members = children.get(id);
+    if (!members) return;
+    for (const child of members) arrange(child);
+    const placed = [];
+    let x = 0, y = 0, row = 0;
+    const cols = Math.ceil(Math.sqrt(members.length));
+    for (const [i, child] of members.entries()) {
+      const box = boxes.get(child);
+      if (grid) {
+        if (i && i % cols === 0) { x = 0; y += row + gap; row = 0; }
+        shift(state, child, x - box.x, y - box.y);
+        x += box.width + gap;
+        row = Math.max(row, box.height);
+        box.rank = y;
+      } else {
+        // Separate siblings only. A parent intentionally contains its children.
+        let collision;
+        while ((collision = placed.find(other => intersects(box, other, 8)))) {
+          const dx = collision.x + collision.width + gap - box.x;
+          const dy = collision.y + collision.height + gap - box.y;
+          const across = horizontal ? dy > dx : dx <= dy;
+          shift(state, child, across ? dx : 0, across ? 0 : dy);
+          moved = true;
+        }
+      }
+      placed.push(box);
+    }
+    enclose(state, id, members);
+  }
+  arrange(null);
+  if (moved || grid) state.hints.clear();
+}
+
+function flowRanks(model, leaves) {
+  const incoming = new Map(leaves.map(id => [id, 0])), out = new Map(), rank = new Map();
+  for (const { from, to } of model.edges) {
+    if (from === to || !incoming.has(from) || !incoming.has(to)) continue;
+    if (!out.has(from)) out.set(from, []);
+    out.get(from).push(to);
+    incoming.set(to, incoming.get(to) + 1);
+  }
+  const queue = leaves.filter(id => !incoming.get(id));
+  for (const id of queue) {
+    for (const to of out.get(id) ?? []) {
+      rank.set(to, Math.max(rank.get(to) ?? 0, (rank.get(id) ?? 0) + 1));
+      incoming.set(to, incoming.get(to) - 1);
+      if (!incoming.get(to)) queue.push(to);
+    }
+  }
+  return rank;
+}
+
+// Members with the same flow rank occupy adjacent tracks in their lane.
+// Reserve the widest rank before starting the next lane.
+function tracks(model, lanes, leaves, rank) {
+  const bands = new Map([...lanes, null].map(id => [id, new Map()]));
+  for (const id of leaves) {
+    const lane = [id, ...model.index.ancestors.get(id)].find(k => bands.has(k));
+    const band = bands.get(lane ?? null), r = rank.get(id) ?? 0;
+    if (!band.has(r)) band.set(r, []);
+    band.get(r).push(id);
+  }
+  const result = new Map();
+  let start = 0;
+  for (const band of bands.values()) {
+    let width = 0;
+    for (const members of band.values()) {
+      members.forEach((id, i) => result.set(id, start + i));
+      width = Math.max(width, members.length);
+    }
+    start += width;
+  }
+  return result;
+}
+
+function place(state, mode) {
+  const { model, boxes, leaves, horizontal } = state;
+  const step = model.layout.spacing === 'roomy' ? 96 : model.layout.spacing === 'compact' ? 40 : 64;
+  const width = Math.max(120, ...leaves.map(id => boxes.get(id).width)) + step;
+  const height = Math.max(44, ...leaves.map(id => boxes.get(id).height)) + step;
+  const rank = flowRanks(model, leaves);
+  const lanes = model.groups.filter(g => g.kind === 'lane').map(g => g.id);
+  const band = mode === 'lanes' ? tracks(model, lanes, leaves, rank) : null;
+  let ring = 0, start = 0;
+  for (const [i, id] of leaves.entries()) {
+    const b = boxes.get(id), n = model.index.nodes.get(id);
+    if (mode === 'radial') {
+      if (i >= start + (ring || 1 / 6) * 6) { start = i; ring++; }
+      const angle = 2 * Math.PI * (i - start) / (6 * ring || 1);
+      b.x = Math.cos(angle) * width * ring - b.width / 2;
+      b.y = Math.sin(angle) * height * ring - b.height / 2;
+      b.rank = ring;
+    } else if (mode === 'lanes') {
+      const cross = band.get(id);
+      b.rank = rank.get(id) ?? 0;
+      b.x = (horizontal ? b.rank : cross) * width;
+      b.y = (horizontal ? cross : b.rank) * height;
+    } else {
+      const grid = mode === 'grid';
+      b.x = (n?.x ?? i) * (grid ? width : 1);
+      b.y = (n?.y ?? 0) * (grid ? height : 1);
+      b.rank = n?.y ?? 0;
+    }
+  }
+  pack(state);
+  if (mode === 'lanes') {
+    const all = bounds([...boxes.values()]);
+    for (const id of lanes) {
+      const b = boxes.get(id);
+      if (!b.expanded || model.index.parent.has(id)) continue;
+      if (horizontal) { b.x = all.x; b.width = all.width; }
+      else { b.y = all.y; b.height = all.height; }
+    }
+  }
+}
+
+/** Reproject a cached layout onto a semantic tier or a sameAs subset.
+ * @param {object} model @param {Map} source @param {object} sizes
+ * @param {Map} [hints] @param {boolean} [fallback] @returns {object}
+ */
+function project(model, source, sizes, hints = new Map(), fallback = false) {
+  const boxes = new Map();
+  for (const item of [...model.nodes, ...model.groups]) {
+    const box = source.get(item.id);
+    if (box) boxes.set(item.id, item.collapsed && box.expanded ? { ...box, expanded: false } : box);
+  }
+  const paths = routes(model, boxes, sizes.edgeLabels ?? new Map(), hints, fallback);
+  const items = [...boxes.values()];
+  for (const path of paths.values()) {
+    items.push(...path.points, edgeBox(path));
+  }
+  return { boxes, paths, bounds: bounds(items), fallback };
+}
+
+/** @param {object} model @param {{nodes:Map,titles?:Map,edgeLabels?:Map}} sizes
+ * @param {object} [dagre] @returns {object}
+ */
+function layout(model, sizes, dagre = globalThis.dagre) {
+  const state = geometry(model, sizes);
+  let fallback = false;
+  if (!model.layout.mode || model.layout.mode === 'layered') {
+    try {
+      layered(state, dagre);
+      pack(state);
+    } catch {
+      fallback = true;
+      pack(state, true);
+    }
+  } else place(state, model.layout.mode);
+  return project(model, state.boxes, sizes, state.hints, fallback);
+}
+
+return { fitArea, fitBounds, stageArea, project, layout };
+})();
+
+// engine/src/views/graph/model.js
+const __vx_53 = (function () {
+const { edgeKey, isId } = __vx_4;
+const { list, own, record } = __vx_31;
+
+/** Build the containment and coverage indexes once per view.
+ * @param {object} view @returns {object}
+ */
+function topology(view) {
+  const nodes = new Map(), groups = new Map(), parent = new Map(), covers = new Map();
+  const declared = new Set();
+  for (const n of list(own(view, 'nodes'))) {
+    const id = typeof n === 'string' ? n : own(n, 'id');
+    if (!isId(id)) continue;
+    nodes.set(id, typeof n === 'string' ? { id } : n);
+    if (isId(own(n, 'group'))) parent.set(id, n.group);
+    for (const key of list(own(n, 'covers'))) if (!covers.has(key)) covers.set(key, id);
+  }
+  for (const g of list(own(view, 'groups'))) {
+    if (!isId(own(g, 'id'))) continue;
+    groups.set(g.id, g);
+    if (own(g, 'collapsed')) declared.add(g.id);
+    if (isId(own(g, 'parent'))) parent.set(g.id, g.parent);
+    for (const key of list(own(g, 'nodes'))) if (nodes.has(key)) parent.set(key, g.id);
+  }
+  const ancestors = new Map(), members = new Map();
+  for (const key of [...nodes.keys(), ...groups.keys()]) {
+    const chain = [];
+    for (let p = parent.get(key); groups.has(p) && !chain.includes(p); p = parent.get(p)) {
+      chain.unshift(p);
+      if (nodes.has(key)) members.set(p, (members.get(p) ?? 0) + 1);
+    }
+    ancestors.set(key, chain);
+  }
+  return { nodes, groups, parent, covers, ancestors, declared, members };
+}
+
+/** @param {object} index @param {string} key @param {Set<string>} [collapsed]
+ * @returns {{how:string,id:string|null}}
+ */
+function resolveEndpoint(index, key, collapsed = index.declared) {
+  const direct = index.nodes.has(key);
+  const id = direct ? key : index.covers.get(key);
+  if (!id) return { how: 'off', id: null };
+  const group = index.ancestors.get(id).find(g => collapsed.has(g));
+  return group ? { how: 'group', id: group } : { how: direct ? 'node' : 'covers', id };
+}
+
+/** @param {object} view @returns {object[]} */
+function keyedEdges(view) {
+  const counts = new Map();
+  const edges = [];
+  for (const edge of list(own(view, 'edges'))) {
+    if (!record(edge)) continue;
+    const pair = edgeKey(own(edge, 'from'), own(edge, 'to'));
+    if (!pair) continue;
+    const n = (counts.get(pair) ?? 0) + 1;
+    counts.set(pair, n);
+    edges.push({ ...edge, key: own(edge, 'id') ?? edgeKey(edge.from, edge.to, n) });
+  }
+  return edges;
+}
+
+/** @param {number} scale @returns {string} */
+function zoomBand(scale) {
+  return scale < 0.5 ? 'blocks' : scale < 0.85 ? 'compact' : 'full';
+}
+
+/** @param {object} node @param {object} entities @returns {string[]} */
+function filtersOf(node, entities) {
+  const tags = list(own(own(entities, node.id), 'tags')).filter(tag => typeof tag === 'string');
+  const kind = own(node, 'kind'), status = own(node, 'status');
+  return [...(typeof kind === 'string' ? ['kind:' + kind] : []), ...(typeof status === 'string' ? ['status:' + status] : []),
+    ...tags.map(tag => 'tag:' + tag)];
+}
+
+/** Filters are an emphasis layer. They never remove a playback endpoint.
+ * @param {object} view
+ * @param {{collapsed?:Set<string>,filters?:Set<string>,level?:number,zoom?:number,band?:string,entities?:object}} [options]
+ * @returns {object}
+ */
+function visibleModel(view, options = {}) {
+  const index = topology(view);
+  const band = options.band ?? zoomBand(options.zoom ?? 1);
+  const collapsed = new Set(options.collapsed ?? index.declared);
+  if (band === 'blocks') {
+    for (const id of index.groups.keys()) if (!index.parent.has(id)) collapsed.add(id);
+  }
+  const representative = new Map(), matches = new Set();
+  for (const [id, chain] of index.ancestors) {
+    representative.set(id, chain.find(g => collapsed.has(g)) ?? id);
+  }
+  const nodes = [], groups = [], edges = [];
+  for (const [id, node] of index.nodes) {
+    const visible = representative.get(id);
+    if (!options.filters?.size || filtersOf(node, options.entities).some(f => options.filters.has(f))) {
+      matches.add(visible);
+    }
+    if (visible === id) nodes.push({ ...node, group: index.parent.get(id), dimmed: !matches.has(id) });
+  }
+  for (const [id, group] of index.groups) {
+    if (representative.get(id) !== id) continue;
+    groups.push({ ...group, collapsed: collapsed.has(id), count: index.members.get(id) ?? 0,
+      depth: index.ancestors.get(id).length, dimmed: collapsed.has(id) && !matches.has(id) });
+  }
+  const bundles = new Map(), byKey = new Map(), pairs = new Map();
+  for (const edge of keyedEdges(view)) {
+    const from = representative.get(edge.from), to = representative.get(edge.to);
+    if (!from || !to || (from === to && (edge.from !== from || edge.to !== to))) continue;
+    const pair = edgeKey(from, to);
+    const bundle = collapsed.has(from) || collapsed.has(to);
+    const bucket = pair + (edge.bidir ? ':both' : '');
+    let item = bundle && bundles.get(bucket);
+    if (!item) {
+      item = { ...edge, from, to, count: 0, keys: [] };
+      edges.push(item);
+      if (!pairs.has(pair)) pairs.set(pair, item);
+      if (bundle) bundles.set(bucket, item);
+    }
+    item.keys.push(edge.key);
+    item.count++;
+    byKey.set(edge.key, item);
+  }
+  return { id: view.id, layout: view.layout ?? {}, level: options.level ?? view.level, band,
+    nodes, groups, edges, index, representative, matches, collapsed, byKey, pairs };
+}
+
+/** @param {object} model @param {object} step @returns {object} */
+function connection(model, step) {
+  const resolve = key => resolveEndpoint(model.index, key, model.collapsed).id;
+  if (step.at) return { to: resolve(step.at), local: true, outside: !resolve(step.at) };
+  const from = resolve(step.from), to = resolve(step.to);
+  if (!from || !to) return { from, to, outside: true };
+  if (from === to) return { to, local: true };
+  const via = isId(step.via) && model.byKey.get(step.via);
+  const edge = via && ((via.from === from && via.to === to) || (via.to === from && via.from === to))
+    ? via : model.pairs.get(edgeKey(from, to)) ?? model.pairs.get(edgeKey(to, from));
+  return { from, to, edge: edge?.key, reverse: edge?.to === from, temporary: !edge };
+}
+
+return { topology, resolveEndpoint, keyedEdges, zoomBand, filtersOf, visibleModel, connection };
+})();
+
+// engine/src/views/graph/packets.js
+const __vx_54 = (function () {
+const { h, icon } = __vx_0;
+const { renderLabel } = __vx_9;
+const { parseRich } = __vx_6;
+const { connection, resolveEndpoint } = __vx_53;
+const { obstaclesFor, pointAt, route } = __vx_51;
+
+function count(text) {
+  let n = 0;
+  const tokens = parseRich(text);
+  while (tokens.length) {
+    const token = tokens.pop();
+    if (token.items) for (const row of token.items) tokens.push(...row);
+    if (token.children) tokens.push(...token.children);
+    if (token.text) n += [...token.text].length;
   }
   return n;
 }
 
-/** Shared beat semantics for flow, stage and moment players.
- * @param {object} cursor @param {object} host @param {object[]} items @param {number[][]} beats
- */
-function beatPlayer(cursor, host, items, beats) {
-  const flow = !!cursor.resolution;
-  let seekTarget;
-  const marks = beats.map(indices => {
-    const group = indices.map(i => items[i]);
-    const outcome = ['error', 'warn', 'retry', 'wait', 'info', 'ok', 'skip'].find(k => group.some(x => x.outcome === k));
-    return { outcome: outcome ?? 'ok', label: group.map(x => host.tx(x.label ?? x.title).s).join(' · ') };
+/** @param {object} cursor @param {object} host @returns {object|null} */
+function beatPlayer(cursor, host) {
+  const r = cursor?.resolution;
+  if (!r) return null;
+  const marks = r.beats.map(indices => {
+    const steps = indices.map(i => r.steps[i]);
+    const outcome = ['error', 'warn', 'wait', 'retry', 'skip', 'info'].find(k => steps.some(s => s.outcome === k));
+    return { outcome: outcome ?? 'ok', label: steps.map(s => host.tx(s.label).s).join(' · ') };
   });
   return {
-    kind: 'beats', key: cursor.key, minPos: flow ? -1 : 0, count: beats.length, beats, marks,
-    get pos() { return cursor.pos; },
-    get fork() { return cursor.fork?.pos ?? null; },
-    diverge: null,
+    kind: 'beats', key: cursor.key, minPos: -1, count: r.beats.length, pos: cursor.pos,
+    beats: r.beats, marks, fork: cursor.fork?.pos ?? null, diverge: null,
     ms(b) {
-      const group = beats[b].map(i => items[i]);
-      const chars = group.reduce((sum, item) => sum + length(item, host.tx), 0);
-      return (flow ? travelMs(group) : 900) + Math.max(1200, Math.min(12000, chars * 60));
+      let chars = 0;
+      for (const i of r.beats[b] ?? []) {
+        const s = r.steps[i];
+        chars += count(host.tx(s.label).s) + count(host.tx(s.text).s);
+      }
+      return moveMs(r, b) + Math.max(1200, Math.min(12000, 60 * chars));
     },
-    // A one-beat seek (including a row click) is still instantaneous.
-    moved(last, changed) {
-      if (!changed.has('pos')) return false;
-      const seek = seekTarget === cursor.pos;
-      seekTarget = undefined;
-      return !seek && last + 1 === cursor.pos;
-    },
-    seek(b) {
-      seekTarget = b;
-      host.actions.seek(b);
-    }
+    seek: b => host.actions.seek(b)
   };
 }
 
-return { participants, sequenceModel, sequencePosition, travelMs, beatPlayer };
+function moveMs(resolution, b) {
+  const steps = (resolution.beats[b] ?? []).map(i => resolution.steps[i]);
+  const blocking = steps.filter(s => !s.async);
+  const d = Math.max(0.5, ...(blocking.length ? blocking : steps).map(s => s.dur ?? 1));
+  return 900 * Math.min(4, d);
+}
+
+/** At a given position, previous passes and current effects are separate.
+ * @param {object} model @param {object} cursor @param {object} flow @returns {object}
+ */
+function marksAt(model, cursor, flow) {
+  const marks = new Map(), participants = new Set(), current = [], outside = [];
+  const resolve = id => resolveEndpoint(model.index, id, model.collapsed).id;
+  function mark(id) {
+    if (!marks.has(id)) marks.set(id, { count: 0, outcomes: [], badges: [] });
+    return marks.get(id);
+  }
+  const r = cursor?.resolution, pos = cursor?.pos ?? -1;
+  if (!r) return { marks, participants, current, outside };
+  const scenario = flow?.scenarios.find(s => s.id === r.scenarioId);
+  const failure = scenario?.failure;
+  for (const id of failure?.affected ?? []) {
+    const target = resolve(id) ?? model.byKey.get(id)?.key;
+    if (target) mark(target).affected = true;
+  }
+  const state = pos < 0 ? r.initial : r.states[pos];
+  for (const [id, text] of Object.entries(state?.badges ?? {})) {
+    const target = resolve(id);
+    if (target) mark(target).badges.push(text);
+  }
+  for (const input of flow?.inputs ?? []) {
+    const target = resolve(input.target);
+    if (!target || !Object.hasOwn(r.inputs, input.id)) continue;
+    const value = r.inputs[input.id];
+    if (input.type === 'toggle') {
+      if (value) mark(target).up = true;
+      else mark(target).down = true;
+    } else {
+      const option = input.options?.find(o => o.value === value);
+      mark(target).badges.push(option?.label ?? String(value));
+    }
+  }
+  for (const [beat, indices] of r.beats.entries()) {
+    for (const index of indices) {
+      const step = r.steps[index], link = connection(model, step);
+      const ids = [link.from, link.to, link.edge].filter(Boolean);
+      for (const id of ids) participants.add(id);
+      if (step.id === failure?.step && link.to) mark(link.to).failure = failure.state;
+      if (beat < pos && step.outcome !== 'skip') {
+        for (const id of ids) {
+          const value = mark(id);
+          value.count++;
+          value.last = step.outcome;
+        }
+      }
+      if (beat !== pos) continue;
+      for (const id of step.focus ?? []) participants.add(resolve(id));
+      if (link.outside && (link.from || link.to)) outside.push(step.id);
+      if (link.from) {
+        if (link.to) mark(link.from).sender = true;
+        else mark(link.from).active = true;
+      }
+      if (link.to) {
+        const target = mark(link.to);
+        target.active = true;
+        if (link.local) (target.work ??= []).push(step.id);
+        if (step.outcome !== 'ok') target.outcomes.push(step);
+      }
+      if (link.edge) {
+        mark(link.edge).active = true;
+        mark(link.edge).outcomes.push(step);
+      }
+      if (link.from && link.to) current.push({ ...link, step });
+    }
+  }
+  return { marks, participants, current, outside };
+}
+
+/** @param {object} link @param {object} geometry @returns {object} */
+function travelPath(link, geometry) {
+  if (link.edge) return geometry.paths.get(link.edge);
+  const boxes = geometry.boxes;
+  return route(boxes.get(link.from), boxes.get(link.to), obstaclesFor(boxes));
+}
+
+function short(text) {
+  const chars = [...text];
+  return chars.length > 18 ? chars.slice(0, 17).join('') + '…' : text;
+}
+
+/** Dock the final mark first. Only a one-beat advance adds a transient pill.
+ * @param {HTMLElement} layer @param {object} link @param {object} path @param {SVGPathElement} stroke
+ * @param {object} ctx @param {object} cursor @param {boolean} animate @param {object} scope
+ */
+function packet(layer, link, path, stroke, ctx, cursor, animate, scope) {
+  const { step, reverse } = link;
+  const picked = ctx.tx(step.label);
+  const label = typeof step.label === 'string' ? short(picked.s) : { [picked.lang]: short(picked.s) };
+  const pill = h('span', { class: 'vg-packet', dir: ctx.dir, title: picked.s,
+    dataset: { vxStep: step.id, outcome: step.outcome } }, icon(step.kind), renderLabel(label, ctx));
+  const end = pointAt(path, reverse ? 0 : 1);
+  function place(p) {
+    pill.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -50%)`;
+  }
+  function dock() {
+    delete pill.dataset.vxPacket;
+    pill.dataset.vxDocked = step.id;
+    place(end);
+  }
+  layer.append(pill);
+  dock();
+  if (!animate) return;
+  delete pill.dataset.vxDocked;
+  pill.dataset.vxPacket = step.id;
+  const length = stroke.getTotalLength();
+  function update(t) { place(stroke.getPointAtLength(length * (reverse ? 1 - t : t))); }
+  update(0);
+  ctx.motion.tween({ scope, ms: moveMs(cursor.resolution, cursor.pos) / (ctx.speed || 1),
+    ease: t => t * t * (3 - 2 * t), update, done: dock });
+}
+
+return { beatPlayer, marksAt, travelPath, packet };
+})();
+
+// engine/src/views/compare/model.js
+const __vx_55 = (function () {
+const { landing } = __vx_47;
+const { visibleModel } = __vx_53;
+
+/** Project one playhead onto flow beats and zero-based frame/stage players.
+ * @param {object[]} panes @param {number} g
+ */
+function compareModel(panes, g) {
+  const counts = panes.map(p => p.resolution?.beats.length ?? p.count ?? 0);
+  const count = Math.max(0, ...counts);
+  const pos = Math.max(-1, Math.min(g, count - 1));
+  let diverge = null;
+  const positions = panes.map((pane, i) => {
+    for (let j = 0; j < i; j++) {
+      const other = panes[j];
+      if (!pane.resolution || !other.resolution || !pane.flowId || pane.flowId !== other.flowId) continue;
+      const { k } = landing(pane.resolution, other.resolution, pos);
+      if (k < Math.max(counts[i], counts[j])) diverge = Math.min(diverge ?? k, k);
+    }
+    const last = counts[i] - 1;
+    return { count: counts[i], pos: last < 0 ? -1 : Math.max(pane.resolution ? -1 : 0, Math.min(pos, last)),
+      ended: last >= 0 && pos >= last };
+  });
+  return { count, pos, positions, diverge };
+}
+
+/** Preserve side membership independently of the union used for layout.
+ * @param {object[]} graphs @param {string[]} [modified]
+ */
+function graphUnion(graphs, modified = []) {
+  const sides = graphs.map(v => visibleModel(v, { collapsed: new Set() }));
+  const nodes = new Map(), groups = new Map(), edges = new Map();
+  const changed = new Set(modified);
+  for (const side of sides) {
+    for (const n of side.nodes) if (!nodes.has(n.id)) nodes.set(n.id, n);
+    for (const g of side.groups) if (!groups.has(g.id)) groups.set(g.id, { ...g, nodes: [] });
+    for (const e of side.edges) if (!edges.has(e.key)) edges.set(e.key, { ...e, id: e.key });
+  }
+  // A group can move between parents. Never introduce a cycle by combining
+  // two individually valid forests. Membership is already on each node.
+  for (const g of groups.values()) {
+    const seen = new Set([g.id]);
+    for (let p = g.parent; groups.has(p); p = groups.get(p).parent) {
+      if (seen.has(p)) { delete g.parent; break; }
+      seen.add(p);
+    }
+  }
+  const union = visibleModel({ ...graphs[0], nodes: [...nodes.values()], groups: [...groups.values()],
+    edges: [...edges.values()] }, { collapsed: new Set() });
+  function status(type, id) {
+    const has = side => type === 'edge' ? side.byKey.has(id) : side.index.nodes.has(id);
+    if (sides.every(has)) return type === 'node' && changed.has(id) ? 'modified' : 'unchanged';
+    if (sides.length !== 2) return 'only';
+    return has(sides[0]) ? 'removed' : 'added';
+  }
+  return { union, sides, status };
+}
+
+return { compareModel, graphUnion };
+})();
+
+// engine/src/views/compare/panes.js
+const __vx_56 = (function () {
+const { h, svg, icon } = __vx_0;
+const { rovingTabindex } = __vx_2;
+const { dataText, renderLabel } = __vx_9;
+const { effectiveBasis } = __vx_36;
+const { own } = __vx_31;
+const { basisBadge, outcomeBadge } = __vx_41;
+const { button } = __vx_46;
+const { renderJson } = __vx_44;
+const { caption } = __vx_50;
+const { layout } = __vx_52;
+const { intersects } = __vx_51;
+const { marksAt, beatPlayer } = __vx_54;
+const { compareModel, graphUnion } = __vx_55;
+
+function geometry(model) {
+  const nodes = new Map(), edgeLabels = new Map();
+  for (const node of model.nodes) nodes.set(node.id, { width: 184, height: 80 });
+  for (const group of model.groups) nodes.set(group.id, { width: 184, height: 44 });
+  for (const edge of model.edges) edgeLabels.set(edge.key, { width: edge.label ? 144 : 88, height: 44 });
+  return layout(model, { nodes, edgeLabels });
+}
+
+function place(box, bounds) {
+  return { left: box.x - bounds.x + 'px', top: box.y - bounds.y + 'px',
+    width: box.width + 'px', height: box.height + 'px' };
+}
+
+function arrow(path, edge, change) {
+  const el = svg('g', { dataset: { vxEdgeLine: edge.key, vxChange: change } });
+  const stroke = svg('path');
+  stroke.setAttribute('d', path.d);
+  el.append(stroke);
+  function head(p, q) {
+    const angle = Math.atan2(p.y - q.y, p.x - q.x) * 180 / Math.PI;
+    const tip = svg('path');
+    tip.setAttribute('d', 'M-9 -5L0 0L-9 5');
+    tip.setAttribute('transform', 'translate(' + p.x + ' ' + p.y + ') rotate(' + angle + ')');
+    el.append(tip);
+  }
+  if (!['relation', 'contains'].includes(edge.kind)) head(path.points.at(-1), path.points.at(-2));
+  if (edge.bidir) head(path.points[0], path.points[1]);
+  return el;
+}
+
+// Compact graph projection. Empty slots have no control, label or selection
+// target. Both projections and the overlay use the same world coordinates.
+function compactGraph(host, family, graph, side, overlay, related, flow) {
+  const { ctx, actions, t, tx } = host;
+  const { bounds, boxes, paths } = graph;
+  const changeView = host.viewDef.type === 'changes';
+  const world = h('div', { class: 'vc-world', dir: 'ltr', style: {
+    width: bounds.width + 'px', height: bounds.height + 'px'
+  } });
+  const layer = svg('svg', { class: 'vc-links', 'aria-hidden': true });
+  layer.setAttribute('viewBox', [bounds.x, bounds.y, bounds.width, bounds.height].join(' '));
+  const controls = new Map(), links = new Map();
+  function status(type, id) {
+    if (overlay && overlay !== 'both') return 'unchanged';
+    const change = family.status(type, id);
+    return !overlay && !changeView && change !== 'unchanged' ? 'only' : change;
+  }
+  function mark(value) {
+    if (value === 'unchanged') return null;
+    const word = value === 'only' ? t('compare.only') : t('mark.' + value);
+    return h('span', { class: 'vc-mark', title: word }, icon(value === 'only' ? 'plus' : value), word);
+  }
+  function control(type, id, item, rect, change) {
+    const label = item.name ?? item.label;
+    const name = label ? tx(label).s : item.from + ' → ' + item.to;
+    const key = type === 'node' ? 'entity' : type;
+    const data = type === 'node' ? { vxNode: id } : type === 'group' ? { vxGroup: id } : { vxEdge: id };
+    const el = button('pane-select', name, () => actions.select({ type: key, id }), {
+      class: 'vc-' + type, dir: ctx.dir, style: place(rect, bounds),
+      dataset: { vxAction: 'pane-select', ...data, vxChange: change, vxStatus: item.status ?? '' }
+    }, label ? h('span', { class: 'vc-name' }, renderLabel(label, ctx)) : icon('arrow'), mark(change));
+    if (change !== 'unchanged') el.setAttribute('aria-label', name + ' · ' + el.lastElementChild.textContent);
+    controls.set(id, el);
+    world.append(el);
+  }
+  for (const g of side.groups) {
+    const box = boxes.get(g.id);
+    if (!box) continue;
+    world.append(h('div', { class: 'vc-boundary', style: place(box, bounds) }));
+    control('group', g.id, g, { ...box, height: box.title }, 'unchanged');
+  }
+  world.append(layer);
+  for (const edge of side.edges) {
+    const path = paths.get(edge.key);
+    if (!path) continue;
+    const change = status('edge', edge.key);
+    const line = arrow(path, edge, change);
+    links.set(edge.key, line);
+    layer.append(line);
+    if (path.label) control('edge', edge.key, edge, path.label, change);
+  }
+  for (const [id, box] of boxes) {
+    if (box.expanded) continue;
+    const node = side.index.nodes.get(id);
+    if (node) control('node', id, node, box, status('node', id));
+    else if (!overlay) world.append(h('div', { class: 'vc-ghost', 'aria-hidden': true, style: place(box, bounds) }));
+  }
+  const ordered = [...controls.values()].sort((a, b) =>
+    parseFloat(a.style.top) - parseFloat(b.style.top) || parseFloat(a.style.left) - parseFloat(b.style.left));
+  const dispose = rovingTabindex(ordered);
+  let focus = [], cursor;
+  function draw() {
+    const { marks } = marksAt(side, cursor, flow);
+    const selected = host.selection;
+    const nodes = selected?.type === 'file' && related?.(selected.id);
+    for (const [id, el] of controls) {
+      const mark = marks.get(id);
+      const active = !!(mark?.active || mark?.sender);
+      const pressed = selected?.type === 'entity' ? (side.index.covers.get(selected.id) ?? selected.id) === id :
+        nodes ? nodes.has(id) : selected?.id === id;
+      el.setAttribute('aria-pressed', String(pressed));
+      el.dataset.vxActive = String(active);
+      el.dataset.vxFocus = String(focus.includes(id));
+      el.dataset.vxVisited = String(!!mark?.count);
+      if (links.has(id)) links.get(id).dataset.vxActive = String(active);
+      el.querySelector('.vc-badges')?.remove();
+      if (mark?.badges.length || mark?.outcomes.length) {
+        el.append(h('span', { class: 'vc-badges' }, ...mark.badges.map(v => renderLabel(v, ctx)),
+          ...mark.outcomes.map(step => icon(step.outcome))));
+      }
+    }
+  }
+  return {
+    mount(el) { el.append(world); },
+    update(changed, current) { cursor = current; draw(); },
+    focus(ids) { focus = ids; draw(); },
+    focusOrder: () => [...controls.keys()],
+    reveal(id) {
+      const el = controls.get(side.index.covers.get(id) ?? id);
+      el?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      return el?.getBoundingClientRect();
+    },
+    describe({ id, type }) {
+      const item = type === 'edge' ? side.byKey.get(id) : type === 'group' && side.index.groups.get(id);
+      if (!item) return null;
+      return { title: item.label ?? id, kind: item.kind, note: item.text ?? item.summary,
+        status: item.status, refs: item.refs };
+    },
+    selfCheck() {
+      const findings = [], cards = [];
+      for (const [id, box] of boxes) {
+        if (box.expanded || !controls.has(id)) continue;
+        for (const [other, rect] of cards) if (intersects(box, rect, -2)) {
+          findings.push({ type: 'overlap', view: host.viewDef.id, ids: [id, other], note: 'Overlapping graph nodes' });
+        }
+        cards.push([id, box]);
+      }
+      return findings;
+    },
+    unmount: dispose
+  };
+}
+
+function paneHeader(host, pane, ended) {
+  const { ctx, tx, doc } = host;
+  const { def, cursor, values } = pane;
+  const flow = own(doc.flows, def.flow);
+  const scenario = flow?.scenarios.find(s => s.id === cursor?.scenarioId);
+  const basis = effectiveBasis(doc, { flow, scenario, view: def });
+  const head = h('header', { class: 'vc-header' }, h('strong', null, renderLabel(pane.title(), ctx)),
+    basisBadge(basis, ctx));
+  if (scenario) head.append(h('div', { class: 'vc-scenario', dataset: { vxOutcome: scenario.outcome, vxEnded: ended } },
+    ended ? outcomeBadge(scenario.outcome, ctx) : icon(scenario.outcome), renderLabel(scenario.title, ctx)));
+  for (const [key, value] of Object.entries(values ?? {})) {
+    const input = (flow?.inputs ?? def.inputs ?? def.params)?.find(item => item.id === key);
+    const option = input?.options?.find(o => o.value === value);
+    const title = input?.label ?? key;
+    if (value && typeof value === 'object') head.append(renderJson({ title, value }, ctx));
+    else head.append(h('span', { class: 'vx-chip' }, renderLabel(title, ctx), ' ',
+      dataText(option ? tx(option.label).s : JSON.stringify(value), ctx)));
+  }
+  return head;
+}
+
+function footer(host, pane, position) {
+  const { doc, viewDef, ctx, actions } = host;
+  const { cursor, def } = pane;
+  const { pos, count } = position;
+  if (!count) return;
+  if (!cursor?.resolution) {
+    pane.foot.replaceChildren(h('bdi', { dir: 'ltr' }, pos + 1, ' / ', count));
+    return;
+  }
+  const flow = own(doc.flows, def.flow);
+  const state = { doc, viewId: viewDef.id, paneKeys: [pane.key] };
+  const current = { kind: 'flow', flow, flowId: def.flow, key: cursor.key, scenarioId: cursor.scenarioId,
+    inputs: cursor.inputs, mode: cursor.mode, resolution: cursor.resolution, pos };
+  const ui = { ctx, actions: { ...actions, select: ({ sel }) => actions.select(sel),
+    steps: () => actions.setOverlay('steps'), pickScenario: ({ key, scenario }) => actions.pickScenario(key, scenario) } };
+  const line = caption(state, current, ui);
+  if (pos < 0) line.prepend(h('bdi', { class: 'vx-counter', dir: 'ltr' }, '0 / ', count, ' '));
+  pane.foot.replaceChildren(line);
+}
+
+/** Shared stage for compare panes and before/after graph sides.
+ * @param {object} host @param {object[]} panes @param {object} options
+ */
+function createPanes(host, panes, options) {
+  const { actions, viewDef: view, ctx, t, tx } = host;
+  const graphs = panes.filter(p => p.def.type === 'graph');
+  const family = graphs.length && graphUnion(graphs.map(p => p.def), view.modified);
+  const aligned = family && geometry(family.union);
+  const stream = host.mode === 'full';
+  const global = stream && host.cursor(view.id);
+  const modes = [];
+  if (panes.length) modes.push('side');
+  if (graphs.length === 2 && panes.length === 2) modes.push('overlay');
+  if (options.files) modes.push('files');
+  let mode = global?.paneMode ?? modes[0], overlay = 'both', tab = 0, root, content, controls, instances = [], focus = [];
+  const phone = () => root.ownerDocument.documentElement.clientWidth < 700;
+  let cursorIndex = 0;
+  for (const [i, pane] of panes.entries()) {
+    pane.hue ??= ['blue', 'purple', 'teal', 'orange'][i];
+    if (stream && (pane.def.flow || pane.def.type === 'timeline' || pane.def.stages)) {
+      pane.cursor = host.cursor(pane.key);
+      pane.index = cursorIndex++;
+    }
+  }
+
+  function projection() {
+    return compareModel(panes.map(p => ({ flowId: p.def.flow, resolution: p.cursor?.resolution,
+      count: p.instance?.player?.()?.count })), global?.pos ?? -1);
+  }
+
+  function switchTo(next, filter = 'both') {
+    mode = next;
+    overlay = filter;
+    render();
+    if (stream) actions.setPaneMode(mode);
+    const key = next === 'overlay' ? filter : next;
+    controls.querySelector('[data-vx-mode="' + key + '"]')?.focus({ preventScroll: true });
+  }
+
+  function modeButton(name, active, change, label) {
+    return button('mode-' + name, tx(label).s, change, { 'aria-pressed': active,
+      dataset: { vxAction: 'mode-' + name, vxMode: name } }, renderLabel(label, ctx));
+  }
+
+  function selectTab(i) {
+    tab = i;
+    for (const [n, p] of panes.entries()) {
+      p.el.dataset.vxCurrent = String(n === i);
+      p.tab?.setAttribute('aria-pressed', String(n === i));
+    }
+    if (panes[i].index !== undefined) actions.setFocusPane(panes[i].index);
+    panes[i].instance.update(new Set(['size']), panes[i].cursor);
+  }
+
+  function dispose() {
+    for (const instance of instances) instance.unmount();
+    for (const pane of panes) pane.instance = null;
+    instances = [];
+  }
+
+  function render() {
+    dispose();
+    content.replaceChildren();
+    controls.replaceChildren();
+    root.dataset.vxMode = mode;
+    if (modes.length > 1) for (const key of modes) {
+      controls.append(modeButton(key, key === mode, () => switchTo(key), t('changes.' + key)));
+    }
+    if (mode === 'files') {
+      const files = options.files();
+      instances.push(files);
+      files.mount(content);
+    } else if (mode === 'overlay') {
+      const filters = h('div', { class: 'vx-choices' });
+      for (const [i, key] of ['both', 'before', 'after'].entries()) {
+        filters.append(modeButton(key, key === overlay, () => switchTo('overlay', key),
+          i ? panes[i - 1].title() : t('changes.both')));
+      }
+      controls.append(filters);
+      const side = overlay === 'both' ? family.union : family.sides[overlay === 'before' ? 0 : 1];
+      const instance = compactGraph(host, family, aligned, side, overlay, options.related);
+      instances.push(instance);
+      instance.mount(content);
+      instance.update(new Set());
+    } else {
+      const tabs = h('div', { class: 'vc-tabs' });
+      if (panes.length > 2) controls.append(tabs);
+      for (const [i, p] of panes.entries()) {
+        const body = h('div', { class: 'vc-body', dataset: { vxView: p.def.id } });
+        p.foot = h('footer', { class: 'vx-pane-caption' });
+        p.el = h('section', { class: 'vc-pane', style: { '--vc-hue': 'var(--' + p.hue + '-ink)' },
+          dataset: { vxPane: i, vxCurrent: tab === i, vxHue: p.hue },
+          onpointerdown: () => { if (p.index !== undefined) actions.setFocusPane(p.index); }
+        }, paneHeader(host, p, false), body, p.foot);
+        content.append(p.el);
+        if (panes.length > 2) {
+          p.tab = button('pane-tab', tx(p.title()).s, () => selectTab(i),
+            { 'aria-pressed': i === tab }, renderLabel(p.title(), ctx));
+          tabs.append(p.tab);
+        }
+        const n = graphs.indexOf(p);
+        if (n >= 0) {
+          const side = family.sides[n];
+          p.instance = compactGraph(host, family, view.align === false ? geometry(side) : aligned,
+            side, null, options.related, own(host.doc.flows, p.def.flow));
+        } else p.instance = options.child(p);
+        instances.push(p.instance);
+        p.instance.mount(body);
+      }
+      update(new Set());
+    }
+    for (const instance of instances) instance.focus?.(focus);
+  }
+
+  function update(changed) {
+    if (changed.has('lang')) return render();
+    if (mode !== 'side') {
+      for (const instance of instances) instance.update(changed);
+      return;
+    }
+    const { positions } = projection();
+    for (const [i, p] of panes.entries()) {
+      if (changed.size || p.def.type === 'graph') p.instance.update(changed, p.cursor);
+      p.el.firstElementChild.replaceWith(paneHeader(host, p, positions[i].ended));
+      footer(host, p, positions[i]);
+    }
+  }
+
+  function player() {
+    if (!stream || mode !== 'side') return null;
+    const players = panes.map(p => p.cursor?.resolution ? beatPlayer(p.cursor, host) : p.instance.player?.()).filter(Boolean);
+    const { count, pos, diverge } = projection();
+    if (!count) return null;
+    const order = ['error', 'retry', 'wait', 'warn', 'skip', 'info', 'ok'];
+    return { kind: 'beats', key: view.id, count, pos, minPos: -1, diverge, fork: null,
+      beats: players.find(p => p.count === count).beats,
+      get marks() {
+        return Array.from({ length: count }, (_, i) => {
+          const marks = players.map(p => p.marks[i]).filter(Boolean);
+          return { outcome: order.find(o => marks.some(m => m.outcome === o)) ?? 'ok',
+            label: marks.map(m => m.label).join(' · ') };
+        });
+      },
+      ms: i => Math.max(...players.filter(p => p.count > i).map(p => p.ms(i))),
+      seek: actions.seek
+    };
+  }
+
+  return {
+    mount(el) {
+      controls = h('nav', { class: 'vc-tools' });
+      content = h('div', { class: 'vc-content' });
+      root = h('div', { class: 'vc-stage vx-scroll-stage', dataset: { vxPanes: panes.length } }, controls, content);
+      el.append(root);
+      render();
+    },
+    update, player,
+    focus(ids) { focus = ids; for (const instance of instances) instance.focus?.(ids); },
+    focusOrder: () => [...new Set(instances.flatMap(v => v.focusOrder?.() ?? []))],
+    describe(sel) { return options.describe?.(sel) ?? instances.map(v => v.describe?.(sel)).find(Boolean); },
+    reveal(id) {
+      if (options.related?.(id) && host.selection?.type === 'file' && mode !== 'files') {
+        mode = 'files';
+        render();
+      }
+      if (mode === 'side' && panes.length > 2 && phone()) {
+        const found = panes.findIndex(p => p.instance.focusOrder?.().includes(id));
+        if (found >= 0 && !panes[tab].instance.focusOrder?.().includes(id)) selectTab(found);
+      }
+      for (const instance of instances) {
+        const rect = instance.reveal?.(id);
+        if (rect) return rect;
+      }
+      return null;
+    },
+    selfCheck() {
+      const findings = host.checkDom(root);
+      for (const instance of instances) {
+        const pane = panes.find(p => p.instance === instance);
+        if (!pane || pane.el.getClientRects().length) findings.push(...(instance.selfCheck?.() ?? []));
+      }
+      return findings;
+    },
+    unmount() { dispose(); root.remove(); }
+  };
+}
+
+return { createPanes };
+})();
+
+// engine/src/views/changes/model.js
+const __vx_57 = (function () {
+const { list, own } = __vx_31;
+const { MAX_DIFF_LINES, MAX_DIFF_BYTES, MAX_SOURCE_LINE } = __vx_3;
+
+/** @param {number} index */
+function fileId(index) {
+  return 'file.' + (index + 1);
+}
+
+/** An absent Git result must never turn an authored patch into Git evidence.
+ * @param {object} view @param {object} rendered
+ */
+function filesFor(view, rendered) {
+  return list(view.git ? own(rendered?.diffs, view.id)?.files : view.files);
+}
+
+function notesOf(view) {
+  const notes = [view.summary, view.why];
+  for (const block of view.notes ?? []) {
+    if (typeof block === 'string' || !block.t) notes.push(block);
+    if (block.t === 'p' || block.t === 'callout') notes.push(block.text);
+    if (block.t === 'list' || block.t === 'steps') notes.push(...block.items);
+  }
+  for (const row of view.behavior ?? []) notes.push(row.before, row.after);
+  for (const impact of view.impacts ?? []) notes.push(impact.text);
+  return notes.filter(Boolean);
+}
+
+// Backticked path:line references use the new side (the old side for
+// deletions and old names). An explicit minus always requests the old side.
+function noteLinks(notes, files) {
+  const paths = new Map();
+  for (const file of files) {
+    for (const key of new Set([file.path, file.oldPath])) {
+      if (key) paths.set(key, paths.has(key) ? null : file);
+    }
+  }
+  const result = [];
+  for (const text of notes) {
+    const refs = new Map();
+    for (const s of typeof text === 'string' ? [text] : Object.values(text)) {
+      for (const [, path, sign, n] of s.matchAll(/`([^`\n]+?)(?::|#L)([+-]?)(\d+)`/g)) {
+        const file = paths.get(path);
+        if (!file) continue;
+        const old = sign === '-' || !sign && (path === file.oldPath || file.status === 'deleted');
+        const anchor = (old ? '-' : '+') + Number(n);
+        const hunk = file.lines.get(anchor);
+        if (hunk != null) refs.set(file.id + anchor, { file: file.id, hunk, path, anchor });
+      }
+    }
+    if (refs.size) result.push({ text, links: [...refs.values()] });
+  }
+  return result;
+}
+
+/** Only index lines that can actually be displayed. Keep recorded statistics
+ * (including those for withheld and cut patches) separate from visible rows.
+ * @param {object} view @param {object} rendered @param {object} [entities]
+ */
+function changesModel(view, rendered, entities = {}) {
+  const diff = view.git && own(rendered?.diffs, view.id);
+  const encoder = new TextEncoder();
+  const byPath = new Map();
+  for (const id of new Set([...(view.before?.nodes ?? []), ...(view.after?.nodes ?? [])].map(n => n.id ?? n))) {
+    for (const path of own(entities, id)?.files ?? []) {
+      if (!byPath.has(path)) byPath.set(path, new Set());
+      byPath.get(path).add(id);
+    }
+  }
+  let bytes = MAX_DIFF_BYTES;
+  const files = filesFor(view, rendered).map((file, i) => {
+    const withheld = !!file.withheld || file.skipped === 'denied';
+    const lines = new Map(), hunks = [];
+    const nodes = new Set([...(byPath.get(file.path) ?? []), ...(byPath.get(file.oldPath) ?? [])]);
+    let added = 0, removed = 0, count = 0, truncated = !!file.truncated, plain = false;
+    if (!withheld && !file.skipped && !file.binary) {
+      outer: for (const hunk of file.hunks ?? []) {
+        bytes -= encoder.encode(hunk.header).length + 1;
+        if (bytes < 0) { truncated = true; break; }
+        const index = hunks.length, body = [];
+        hunks.push({ header: hunk.header, lines: body });
+        for (const line of hunk.lines) {
+          bytes -= encoder.encode(line.s).length + 2;
+          if (bytes < 0 || ++count > MAX_DIFF_LINES) { truncated = true; break outer; }
+          if (line.t === '+') added++;
+          if (line.t === '-') removed++;
+          if (line.s.length > MAX_SOURCE_LINE) plain = true;
+          if (line.old != null && line.t !== '+') lines.set('-' + line.old, index);
+          if (line.new != null && line.t !== '-') lines.set('+' + line.new, index);
+          body.push(line);
+        }
+      }
+    }
+    const stats = file.stats ?? { added, removed };
+    return { ...file, id: fileId(i), nodes, lines, stats, withheld, truncated, hunks, lang: plain ? 'text' : file.lang };
+  });
+  const totals = { added: 0, removed: 0 };
+  for (const { stats } of files) {
+    totals.added += stats.added;
+    totals.removed += stats.removed;
+  }
+  return { files, totals, mode: diff?.mode, base: diff?.base, head: diff?.head,
+    scope: diff?.scope, missing: !!view.git && !diff, notes: noteLinks(notesOf(view), files) };
+}
+
+/** Bound the DOM and tokenizer cost even for a single very long hunk.
+ * Each page starts with the original header, including continuations.
+ * @param {object[]} rows @param {number} [limit]
+ */
+function diffPages(rows, limit = 80) {
+  const pages = [];
+  let page, header, hunk = -1;
+  for (const row of rows) {
+    if (row.header !== undefined) {
+      header = row;
+      hunk++;
+    }
+    if (!page || page.rows.length >= limit || row.header !== undefined && page.rows.length === limit - 1) {
+      page = { rows: [], first: hunk, last: hunk };
+      pages.push(page);
+      if (row !== header) page.rows.push(header);
+    }
+    page.last = hunk;
+    page.rows.push(row);
+  }
+  return pages;
+}
+
+return { fileId, filesFor, changesModel, diffPages };
+})();
+
+// engine/src/views/changes/view.js
+const __vx_58 = (function () {
+const { h, icon } = __vx_0;
+const { dataText, plainText, renderLabel, renderLink, renderRich, sentence, visibleText } = __vx_9;
+const { rovingTabindex } = __vx_2;
+const { GRAMMAR_BY_LANG, LANG_BY_EXT } = __vx_10;
+const { diffModel, renderDiffModel } = __vx_40;
+const { renderBlock } = __vx_45;
+const { statusBadge } = __vx_41;
+const { button } = __vx_46;
+const { createPanes } = __vx_56;
+const { changesModel, diffPages } = __vx_57;
+
+const filesPerPage = 60;
+
+function literal(value, ctx) {
+  return h('bdi', { dir: 'ltr' }, ...visibleText(value, ctx));
+}
+
+function counts(stats) {
+  return h('span', { class: 'vd-counts', dir: 'ltr' },
+    h('bdi', { dir: 'ltr' }, '+' + stats.added), h('bdi', { dir: 'ltr' }, '−' + stats.removed));
+}
+
+function status(file, ctx) {
+  const key = file.status;
+  return ctx.t((key === 'deleted' || key === 'renamed' ? 'changes.' : 'mark.') + key);
+}
+
+function origin(model, view, ctx) {
+  const { t } = ctx;
+  const { mode, scope, base, head } = model;
+  const info = h('header', { class: 'vd-origin' });
+  if (!mode) {
+    info.append(t(model.missing ? 'changes.missing' : 'changes.author'));
+    return info;
+  }
+  const revision = (id, name) => id ? h('bdi', { dir: 'ltr', title: id }, id.slice(0, 12)) :
+    h('bdi', { dir: ctx.dir }, t('changes.' + name));
+  info.append(h('strong', { dataset: { vxGit: mode } }, t('changes.git'), ' · ', t('changes.' + mode)),
+    h('span', { class: 'vd-range', dir: 'ltr' }, revision(base, mode === 'unstaged' ? 'index' : 'initial'),
+      icon('arrow'), revision(head, mode === 'staged' ? 'index' : 'tree')));
+  if (mode === 'range' && !head) info.append(t('changes.tracked'));
+  const pr = view.git.pr;
+  if (pr) {
+    const label = h('span', null, t('changes.pr'), pr.number && ' #' + pr.number,
+      pr.title && ' · ', pr.title && dataText(pr.title, ctx));
+    info.append(pr.url ? renderLink(pr.url, label, ctx, true) : label);
+  }
+  info.append(sentence('changes.scope', { m: scope.shown, n: scope.changed }, ctx), counts(model.totals));
+  return info;
+}
+
+function linkButton(link, open, ctx) {
+  const title = ctx.t('changes.open') + ' · ' + plainText(link.path, true) + ':' + link.anchor;
+  return button('hunk', title, () => open(link), {
+    dataset: { vxAction: 'hunk', vxTarget: link.file, vxHunkIndex: link.hunk }
+  }, icon('file'), literal(link.path + ':' + link.anchor, ctx));
+}
+
+function linkedNotes(notes, open, ctx) {
+  const group = h('section', { class: 'vd-notes' }, h('strong', null, ctx.t('changes.notes')));
+  for (const note of notes) {
+    group.append(h('div', null, renderRich(note.text, ctx),
+      ...note.links.map(link => linkButton(link, open, ctx))));
+  }
+  return group;
+}
+
+function filesView(host, model, state, open) {
+  const { doc, ctx, t, actions, viewDef: view } = host;
+  const { files } = model;
+  const root = h('section', { class: 'vd-files', dataset: { vxFiles: '' } });
+  const list = h('nav', { class: 'vd-list', 'aria-label': t('changes.files') });
+  const detail = h('article', { class: 'vd-detail' });
+  const items = new Map();
+  let stop, current;
+  const selected = () => host.selection?.type === 'file' ? host.selection.id : null;
+
+  function choose(id) {
+    state.page = 0;
+    state.anchor = null;
+    actions.select({ type: 'file', id });
+  }
+
+  function renderList(offset) {
+    stop?.();
+    items.clear();
+    list.replaceChildren();
+    const entity = host.selection?.type === 'entity' ? host.selection.id : null;
+    if (entity) {
+      list.append(button('clear-files', t('changes.clear'), () => actions.select(null), {}, icon('close'),
+        renderLabel(doc.entities?.[entity]?.name ?? entity, ctx), t('changes.clear')));
+    }
+    const shown = entity ? files.filter(f => f.nodes.has(entity)) : files;
+    current = shown.find(f => f.id === selected()) ?? shown[0];
+    const index = shown.indexOf(current);
+    const start = offset ?? Math.max(0, index - index % filesPerPage);
+    const end = start + filesPerPage;
+    function jump(n) {
+      renderList(n);
+      items.get(shown[n].id)?.focus();
+    }
+    if (start) list.append(button('previous-files', t('changes.prevFiles'), () => jump(start - filesPerPage)));
+    for (const file of shown.slice(start, end)) {
+      const mark = file.status === 'deleted' ? 'removed' : file.status === 'renamed' ? 'transformed' : file.status;
+      const label = status(file, ctx);
+      const flags = ['withheld', 'untracked', 'binary', 'truncated'].filter(key => file[key]);
+      if (file.skipped && !file.withheld) flags.push('skipped');
+      const control = button('file', label + ' · ' + plainText(file.path, true), () => choose(file.id), {
+        class: 'vx-button vd-file', 'aria-pressed': current === file,
+        dataset: { vxAction: 'file', vxFile: file.id, vxFileStatus: file.status }
+      }, h('span', { class: 'vd-path', dir: 'ltr' }, file.oldPath && literal(file.oldPath, ctx),
+        file.oldPath && icon('arrow'), literal(file.path, ctx)),
+      h('span', { class: 'vd-status' }, icon(mark), label), counts(file.stats),
+      ...flags.map(key => h('span', { class: 'vx-chip', dataset: { vxFlag: key } }, t('changes.' + key))));
+      list.append(control);
+      items.set(file.id, control);
+    }
+    if (end < shown.length) list.append(button('more-files', t('changes.nextFiles'), () => jump(end)));
+    if (items.size) stop = rovingTabindex([...items.values()], index - start);
+  }
+
+  function drawDiff() {
+    detail.replaceChildren();
+    if (!current) {
+      detail.append(h('p', null, t('changes.empty')));
+      return;
+    }
+    const patch = diffModel(current, state.layout);
+    const pages = diffPages(patch.rows);
+    const anchor = state.anchor?.file === current.id ? state.anchor : null;
+    if (anchor) {
+      const n = Number(anchor.anchor.slice(1));
+      const old = anchor.anchor.startsWith('-');
+      const page = pages.findIndex(p => p.first <= anchor.hunk && p.last >= anchor.hunk &&
+        p.rows.some(r => old ? (r.left ?? r).old === n : (r.right ?? r).new === n));
+      if (page >= 0) state.page = page;
+    }
+    const index = Math.min(state.page, Math.max(0, pages.length - 1));
+    const page = pages[index];
+    const toolbar = h('div', { class: 'vx-choices' });
+    function switchDiff(layout, number, action) {
+      if (layout === state.layout) state.anchor = null;
+      state.layout = layout;
+      state.page = number;
+      drawDiff();
+      const next = detail.querySelector('[data-vx-action="' + action + '"]:enabled');
+      (next ?? detail.querySelector('button'))?.focus({ preventScroll: true });
+    }
+    if (page) {
+      for (const key of ['unified', 'side-by-side']) {
+        const action = 'diff-' + key;
+        toolbar.append(button(action, t(key === 'unified' ? 'changes.unified' : 'changes.side'),
+          () => { if (key !== state.layout) switchDiff(key, 0, action); }, { 'aria-pressed': state.layout === key }));
+      }
+      if (pages.length > 1) toolbar.append(
+        button('diff-prev', t('changes.previous'), () => switchDiff(state.layout, index - 1, 'diff-prev'),
+          { disabled: !index }, icon('prev')),
+        sentence('changes.page', { i: index + 1, n: pages.length }, ctx),
+        button('diff-next', t('changes.next'), () => switchDiff(state.layout, index + 1, 'diff-next'),
+          { disabled: index === pages.length - 1 }, icon('next')));
+    }
+    for (const id of current.nodes) {
+      const name = doc.entities[id].name;
+      toolbar.append(button('file-node', ctx.tx(name).s, () => actions.select({ type: 'entity', id }),
+        { dataset: { vxAction: 'file-node', vxNode: id }, 'aria-pressed': selected() === current.id },
+        renderLabel(name, ctx)));
+    }
+    const rendered = renderDiffModel({ ...patch, rows: page?.rows ?? [] }, ctx);
+    const lang = patch.lang ?? LANG_BY_EXT.get(patch.path.match(/\.[^./]+$/)?.[0].toLowerCase());
+    if (page && lang !== 'clike' && GRAMMAR_BY_LANG.get(lang) === 'clike') toolbar.append(t('origin.approx'));
+    let hunk = page?.first;
+    for (const header of rendered.querySelectorAll('.vx-hunk')) {
+      header.dataset.vxHunk = String(hunk);
+      header.tabIndex = -1;
+      header.dataset.vxActive = String(hunk++ === anchor?.hunk);
+    }
+    const scroll = rendered.querySelector('.vx-scroll');
+    if (scroll) scroll.tabIndex = 0;
+    detail.append(toolbar, rendered);
+    if (!page && !current.withheld && !current.binary) {
+      detail.append(h('p', null, t(current.skipped ? 'changes.skipped' : 'changes.none')));
+    }
+    if (model.notes.length) detail.append(linkedNotes(model.notes, open, ctx));
+    detail.scrollTop = 0;
+  }
+
+  function update(changed) {
+    if (!changed.has('selection')) return;
+    if (selected() !== state.anchor?.file) state.anchor = null;
+    if (selected() !== current?.id) state.page = 0;
+    renderList();
+    drawDiff();
+  }
+
+  return {
+    mount(el) {
+      root.append(origin(model, view, ctx), h('div', { class: 'vd-browser' }, list, detail));
+      el.append(root);
+      renderList();
+      drawDiff();
+    },
+    update,
+    reveal(id) {
+      const item = items.get(id);
+      const hunk = detail.querySelector('[data-vx-hunk][data-vx-active="true"]');
+      const target = hunk ?? item;
+      target?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      target?.focus({ preventScroll: true });
+      return target?.getBoundingClientRect();
+    },
+    focus(ids) {
+      for (const [id, el] of items) el.classList.toggle('vx-highlight', ids.includes(id));
+    },
+    focusOrder: () => [...items.keys()],
+    unmount() { stop?.(); root.remove(); }
+  };
+}
+
+function panels(host, model, open) {
+  const { viewDef: view, t, doc } = host;
+  const section = (id, order, render) => ({ id, tab: 'doc', title: t('changes.' + id), order, render });
+  return [
+    section('summary', 10, (el, ctx) => {
+      if (view.summary) el.append(renderRich(view.summary, ctx));
+      if (view.why) el.append(h('h4', null, t('changes.why')), renderRich(view.why, ctx));
+      for (const row of view.behavior ?? []) {
+        const block = h('article', { class: 'vx-card' }, h('strong', null, renderLabel(row.topic, ctx)),
+          statusBadge(row.status, ctx));
+        for (const key of ['before', 'after']) block.append(h('h4', null,
+          renderLabel(view.labels?.[key] ?? t('diff.' + key), ctx)), renderRich(row[key], ctx));
+        el.append(block);
+      }
+      for (const note of model.notes) for (const link of note.links) el.append(linkButton(link, open, ctx));
+    }),
+    section('impact', 20, (el, ctx) => {
+      for (const item of view.impacts ?? []) {
+        const id = item.entity;
+        if (id) {
+          const name = doc.entities?.[id]?.name ?? id;
+          el.append(button('impact', ctx.tx(name).s, () => host.actions.select({ type: 'entity', id }),
+            {}, renderLabel(name, ctx)));
+        }
+        if (item.risk) el.append(h('span', { class: 'vx-chip' }, t('changes.' + item.risk)));
+        el.append(h('div', null, statusBadge(item.status, ctx), renderRich(item.text, ctx)));
+      }
+      if (view.regressions?.length) el.append(h('h4', null, t('changes.regressions')),
+        renderBlock({ t: 'list', items: view.regressions }, ctx));
+    }),
+    section('verify', 30, (el, ctx) => {
+      if (view.verify?.length) el.append(renderBlock({ t: 'steps', items: view.verify }, ctx,
+        'views[' + doc.views.indexOf(view) + '].verify'));
+    })
+  ];
+}
+
+function create(host) {
+  const { doc, viewDef: view, t, ctx } = host;
+  const model = changesModel(view, doc.rendered, doc.entities);
+  const index = new Map(model.files.map(f => [f.id, f]));
+  const state = { layout: 'unified', page: 0, anchor: null };
+  const open = link => {
+    state.anchor = link;
+    host.actions.select({ type: 'file', id: link.file });
+  };
+  const panes = view.before && view.after ? ['before', 'after'].map(name => ({
+    def: { ...view[name], type: 'graph', id: view.id + '.' + name, layout: view.layout, basis: view.basis },
+    title: () => view.labels?.[name] ?? t('diff.' + name), key: view.id + '#' + name
+  })) : [];
+  const stage = createPanes(host, panes, {
+    files: (view.files || view.git) && (() => filesView(host, model, state, open)),
+    related: id => index.get(id)?.nodes,
+    describe(sel) {
+      const file = sel.type === 'file' && index.get(sel.id);
+      if (!file) return null;
+      const chips = [...file.nodes].map(id => ({ label: doc.entities[id].name, action: { type: 'entity', id } }));
+      return { title: plainText(file.path, true), kind: 'file', kindLabel: status(file, ctx),
+        sections: chips.length ? [{ title: t('changes.nodes'), chips }] : [] };
+    }
+  });
+  return { ...stage, panels: () => panels(host, model, open) };
+}
+
+const view = { type: 'changes', create };
+
+return { view };
+})();
+
+// engine/src/views/graph/schema.js
+const __vx_59 = (function () {
+const { SHAPES, array, enumeration, object, own, list, record } = __vx_31;
+const { MAX_NODES, MAX_GROUPS, MAX_EDGES, MAX_GROUP_DEPTH, MIN_GRID_COORD, MAX_GRID_COORD, MIN_MANUAL_COORD, MAX_MANUAL_COORD } = __vx_3;
+const { expandedPaths, detached } = __vx_48;
+const { isId, stepId } = __vx_4;
+const { defaultStatus } = __vx_36;
+const { parseRef } = __vx_5;
+const { topology, resolveEndpoint, keyedEdges, visibleModel, connection } = __vx_53;
+
+const variants = new Map([
+  ['architecture', ['layered', 'TB', 'flow', 'process']],
+  ['flowchart', ['layered', 'TB', 'flow', 'process']],
+  ['state', ['layered', 'LR', 'transition', 'state']],
+  ['dependency', ['layered', 'LR', 'dependency', 'process']],
+  ['concept', ['radial', 'TB', 'relation', 'concept']],
+  ['erd', ['layered', 'LR', 'relation', 'data']],
+  ['class', ['layered', 'TB', 'relation', 'data']],
+  ['tree', ['layered', 'TB', 'contains', 'process']],
+  ['network', ['layered', 'LR', 'flow', 'network']]
+]);
+const row = object({ name: 'String', type: 'String', key: enumeration('pk fk uk'), note: 'Label' }, 'name');
+const nodeShape = object({
+  id: 'Id', name: 'Label', kind: 'Kind', icon: 'BuiltinKind', sub: 'Label', summary: 'Text',
+  covers: array('Id'), group: 'Id', rows: array(row), status: 'Status', emphasis: enumeration('primary muted'),
+  x: 'Number', y: 'Number', drill: 'Id'
+}, 'id', SHAPES.Entity.aliases);
+const groupShape = object({
+  id: 'Id', label: 'Label', kind: enumeration('boundary layer lane zone'), parent: 'Id',
+  nodes: array('Id'), collapsed: 'Boolean', summary: 'Text'
+}, 'id label', { name: 'label', title: 'label', description: 'summary', desc: 'summary', text: 'summary' });
+const edgeShape = object({
+  id: 'Id', from: 'Id', to: 'Id', label: 'Label',
+  kind: enumeration('flow async return data event dependency contains inherits implements relation transition sync'),
+  card: { kind: 'tuple', items: ['String', 'String'] }, bidir: 'Boolean', status: 'Status', text: 'Text', refs: 'Refs'
+}, 'from to', SHAPES.Step.aliases);
+const shape = object({
+  ...SHAPES.ViewBase.fields, type: { kind: 'const', value: 'graph' },
+  variant: enumeration([...variants.keys()].join(' ')),
+  layout: object({ mode: enumeration('layered lanes radial grid manual'), dir: enumeration('TB LR'),
+    spacing: enumeration('compact normal roomy'), sameAs: 'Id' }),
+  nodes: array({ kind: 'union', items: ['Id', nodeShape] }, MAX_NODES),
+  groups: array(groupShape, MAX_GROUPS), edges: array(edgeShape, MAX_EDGES),
+  flow: { kind: 'union', items: ['Id', 'Flow'] }, scenario: 'Id'
+}, 'id type title', SHAPES.ViewBase.aliases);
+
+function fill(item, key, value) {
+  if (own(item, key) === undefined && value != null) item[key] = value;
+}
+
+function status(ctx, owner, basis) {
+  const refs = own(owner, 'refs') ?? own(owner, 'ref');
+  const disk = (Array.isArray(refs) ? refs : [refs]).some(ref =>
+    own(ctx.doc.rendered?.sources, parseRef(ref)?.src)?.origin === 'disk');
+  return defaultStatus(basis, disk);
+}
+
+// View normalization runs before the shared flow pass assigns step ids.
+function stepsOf(flow) {
+  const scenarios = list(own(flow, 'scenarios')).filter(record).map(s => {
+    let ordinal = 0;
+    return { id: s.id, extends: s.extends, upto: s.upto, steps: list(s.steps).map(step => {
+      if (!record(step) || step.use !== undefined) return step;
+      ordinal++;
+      return { ...step, id: step.id ?? stepId(s.id, ordinal) };
+    }) };
+  });
+  const paths = expandedPaths({ scenarios });
+  return scenarios.flatMap(s => paths.get(s.id)?.steps ?? []);
+}
+
+function deriveEdges(view, steps, kind) {
+  const index = topology(view);
+  const open = new Set();
+  const pairs = new Map();
+  for (const step of steps) {
+    if (!step.from || !step.to) continue;
+    const from = resolveEndpoint(index, step.from, open).id;
+    const to = resolveEndpoint(index, step.to, open).id;
+    if (!from || !to || from === to) continue;
+    const pair = [from, to].sort().join('>');
+    if (!pairs.has(pair)) pairs.set(pair, Object.assign(Object.create(null), { from, to, kind: 'async' }));
+    if (!step.async && !['event', 'emit'].includes(step.kind)) pairs.get(pair).kind = kind;
+  }
+  return [...pairs.values()];
+}
+
+function normalize(view, ctx) {
+  fill(view, 'level', 2);
+  fill(view, 'variant', 'architecture');
+  const [mode, dir, edgeKind, nodeKind] = variants.get(view.variant) ?? variants.get('architecture');
+  fill(view, 'layout', Object.create(null));
+  if (record(view.layout)) {
+    fill(view.layout, 'mode', mode);
+    fill(view.layout, 'dir', dir);
+    fill(view.layout, 'spacing', 'normal');
+  }
+  if (record(view.flow) && isId(view.id)) view.flow = ctx.addFlow(view.id + '.flow', view.flow);
+  const flow = ctx.flowById(view.flow);
+  const steps = flow && (view.nodes === undefined || view.edges === undefined) ? stepsOf(flow) : [];
+  if (view.nodes === undefined) {
+    const ids = new Set();
+    for (const g of list(view.groups)) for (const id of list(g?.nodes)) if (isId(id)) ids.add(id);
+    for (const s of steps) for (const id of [s.from, s.to, s.at]) if (isId(id)) ids.add(id);
+    view.nodes = [...ids];
+  }
+  for (const [i, raw] of list(view.nodes).entries()) {
+    const n = typeof raw === 'string' ? detached({ id: raw }) : raw;
+    if (!record(n)) continue;
+    view.nodes[i] = n;
+    const entity = ctx.entity(n.id);
+    for (const key of ['name', 'kind', 'icon', 'sub', 'summary', 'status', 'drill']) {
+      const aliases = Object.keys(nodeShape.aliases).filter(k => nodeShape.aliases[k] === key);
+      if (aliases.some(k => own(n, k) !== undefined)) continue;
+      const alias = aliases.find(k => own(entity, k) !== undefined);
+      fill(n, key, detached(own(entity, key) ?? own(entity, alias)));
+    }
+    fill(n, 'kind', nodeKind);
+    fill(n, 'status', entity && status(ctx, entity, ctx.doc.meta?.basis) || defaultStatus(view.basis, false));
+  }
+  for (const g of list(view.groups)) {
+    if (!record(g)) continue;
+    fill(g, 'kind', 'boundary');
+    fill(g, 'collapsed', false);
+  }
+  if (view.edges === undefined && flow) view.edges = deriveEdges(view, steps, edgeKind);
+  for (const e of list(view.edges)) {
+    if (!record(e)) continue;
+    if (e.kind === 'sync') e.kind = 'flow';
+    fill(e, 'kind', edgeKind);
+    fill(e, 'bidir', false);
+    fill(e, 'status', status(ctx, e, view.basis));
+  }
+}
+
+function refs(view) {
+  const refs = [];
+  if (view.flow !== undefined) refs.push({ path: 'flow', space: 'flow', id: view.flow });
+  if (view.scenario !== undefined) refs.push({ path: 'scenario', space: 'scenario', id: view.scenario });
+  for (const [i, n] of list(view.nodes).entries()) {
+    if (n?.drill !== undefined) refs.push({ path: `nodes[${i}].drill`, space: 'view', id: n.drill });
+  }
+  return refs;
+}
+
+function cursors(view) {
+  const flowId = own(view, 'flow');
+  if (!isId(flowId)) return [];
+  return view.scenario === undefined ? [{ key: flowId, flowId }] :
+    [{ key: flowId + '@' + view.id, flowId, scenario: view.scenario }];
+}
+
+function addressables(view, ctx) {
+  const { nodes, groups } = topology(view);
+  const targets = [];
+  for (const [id, n] of nodes) {
+    targets.push({ id, type: 'entity', entity: ctx.entity(id) ? id : undefined, label: n.name });
+  }
+  for (const [id, g] of groups) targets.push({ id, type: 'group', label: g.label });
+  for (const e of keyedEdges(view)) targets.push({ id: e.key, type: 'edge', label: e.label ?? e.key });
+  return targets;
+}
+
+/** @param {object} view @param {string} id @param {object} ctx
+ * @param {Set<string>} [collapsed] @returns {{how:string,id:string|null}}
+ */
+function endpoint(view, id, ctx, collapsed) {
+  return resolveEndpoint(topology(view), id, collapsed);
+}
+
+function validate(view, ctx) {
+  const { report } = ctx;
+  const nodes = list(view.nodes), groups = list(view.groups), edges = list(view.edges);
+  if (!nodes.length) report('E030', 'nodes', 'No nodes');
+  if (nodes.length > MAX_NODES || groups.length > MAX_GROUPS || edges.length > MAX_EDGES) return;
+  const model = visibleModel(view);
+  const ids = new Set(), members = new Map(), occupied = new Set(), covered = new Set();
+  const index = model.index;
+  function register(id, field) {
+    if (!isId(id)) return;
+    if (ids.has(id)) report('E010', field + '.id', id);
+    ids.add(id);
+  }
+  function assign(id, group, path) {
+    if (!index.nodes.has(id) || !index.groups.has(group) || (members.has(id) && members.get(id) !== group)) {
+      report('E032', path, id);
+    } else {
+      members.set(id, group);
+      occupied.add(group);
+    }
+  }
+  const mode = view.layout?.mode;
+  for (const [i, n] of nodes.entries()) {
+    if (!record(n)) continue;
+    const p = `nodes[${i}]`;
+    register(n.id, p);
+    if (!ctx.entity(n.id) && n.name === undefined) report('E030', p, n.id);
+    if (n.group !== undefined) assign(n.id, n.group, p + '.group');
+    for (const [j, key] of list(n.covers).entries()) {
+      if (covered.has(key) || index.nodes.has(key)) report('E030', `${p}.covers[${j}]`, key);
+      covered.add(key);
+    }
+    if (mode === 'manual' || mode === 'grid') {
+      for (const k of ['x', 'y']) {
+        const v = n[k];
+        if (v === undefined) report('E004', p + '.' + k, k);
+        else if (!Number.isFinite(v) || (mode === 'grid'
+          ? !Number.isInteger(v) || v < MIN_GRID_COORD || v > MAX_GRID_COORD
+          : v < MIN_MANUAL_COORD || v > MAX_MANUAL_COORD)) report('E005', p + '.' + k, v);
+      }
+    }
+    const names = typeof n.name === 'string' ? [n.name] : Object.values(n.name ?? {});
+    if (names.some(s => typeof s === 'string' && s.length > 48)) report('W210', p + '.name', n.name);
+    if (['verified', 'measured'].includes(n.status) && !ctx.entity(n.id)?.refs && !ctx.entity(n.id)?.ref) {
+      report(n.status === 'verified' ? 'W240' : 'W260', p + '.status', n.status);
+    }
+  }
+  for (const [i, g] of groups.entries()) {
+    if (!record(g)) continue;
+    const p = `groups[${i}]`;
+    register(g.id, p);
+    for (const [j, id] of list(g.nodes).entries()) assign(id, g.id, `${p}.nodes[${j}]`);
+    if (g.parent !== undefined) {
+      if (!index.groups.has(g.parent) || index.ancestors.get(g.id)?.includes(g.id)) report('E032', p + '.parent', g.parent);
+      else if (index.ancestors.get(g.id)?.length >= MAX_GROUP_DEPTH) report('E006', p + '.parent', g.parent);
+      occupied.add(g.parent);
+    }
+  }
+  groups.forEach((g, i) => {
+    if (record(g) && !occupied.has(g.id)) report('E033', `groups[${i}]`, g.id);
+  });
+  for (const [i, e] of edges.entries()) {
+    if (!record(e)) continue;
+    const p = `edges[${i}]`;
+    register(e.id, p);
+    for (const k of ['from', 'to']) {
+      if (!index.nodes.has(e[k]) && !index.groups.has(e[k])) report('E031', p + '.' + k, e[k]);
+    }
+    if (!list(e.refs).length && ['verified', 'measured'].includes(e.status)) {
+      report(e.status === 'verified' ? 'W240' : 'W260', p + '.status', e.status);
+    }
+  }
+  const seen = new Set([view.id]);
+  for (let id = view.layout?.sameAs; id !== undefined;) {
+    const target = ctx.view(id);
+    if (target?.type !== 'graph' || seen.has(id)) {
+      report('E034', 'layout.sameAs', id);
+      break;
+    }
+    seen.add(id);
+    id = target.layout?.sameAs;
+  }
+  if (nodes.length > 60 || (nodes.length > 25 && !groups.length)) report('W220', 'nodes', nodes.length);
+  if ((view.level === 1 && nodes.length > 9) || (view.level === 2 && nodes.length > 15 && !groups.length)) {
+    report('W221', 'nodes', nodes.length);
+  }
+  const flow = ctx.flow(view.flow);
+  // The shared target index also includes nodes and groups. A via which
+  // matches one of those must still name an explicit edge on a bound graph.
+  const edgeIds = new Set();
+  for (const other of list(ctx.doc.views)) {
+    if (other?.type !== 'graph' || other.flow !== view.flow) continue;
+    for (const edge of list(other.edges)) if (isId(edge?.id)) edgeIds.add(edge.id);
+  }
+  for (const [id, path] of expandedPaths(flow)) {
+    let outside = false;
+    for (const [i, s] of path.steps.entries()) {
+      if (isId(s.via) && !edgeIds.has(s.via) && (index.nodes.has(s.via) || index.groups.has(s.via))) {
+        report('E034', `flow.${path.path}.steps[${i}].via`, s.via, 'Use the id of an edge in a graph bound to this flow.');
+      }
+      const result = connection(model, s);
+      if (result.outside) outside = true;
+      if (result.temporary && index.nodes.has(result.from) && index.nodes.has(result.to)) {
+        report('W300', 'edges', s.id);
+      }
+    }
+    if (outside) report('W301', 'flow.' + path.path, id);
+  }
+}
+
+const schema = { type: 'graph', shape, modes: ['architecture'], normalize, validate,
+  refs, cursors, addressables, endpoint };
+
+return { endpoint, schema };
+})();
+
+// engine/src/views/changes/schema.js
+const __vx_60 = (function () {
+const { SHAPES, object, array, enumeration, list, record } = __vx_31;
+const { MAX_GIT_PATHS, MAX_PATH } = __vx_3;
+const { schema: graph } = __vx_59;
+const { filesFor, fileId } = __vx_57;
+
+const base = SHAPES.ViewBase;
+const fields = graph.shape.fields;
+const sides = ['before', 'after'];
+const side = object({ nodes: fields.nodes, edges: fields.edges, groups: fields.groups,
+  flow: fields.flow, scenario: 'Id' });
+const git = object({ root: 'Path', mode: SHAPES.RenderedDiff.fields.mode,
+  base: 'String', head: 'String', mergeBase: 'Boolean', paths: array('String', MAX_GIT_PATHS),
+  pr: object({ number: { kind: 'number', min: 1, integer: true }, title: 'String', url: 'External' }) });
+// The shared FileDiff also describes resolved Git files. Those flags are never author fields.
+const file = SHAPES.FileDiff.fields;
+const authored = object({ path: file.path, oldPath: file.oldPath, status: file.status, lang: file.lang,
+  binary: file.binary, truncated: file.truncated, stats: file.stats, hunks: file.hunks }, 'path status');
+const shape = object({ ...base.fields, type: { kind: 'const', value: 'changes' },
+  summary: 'Text', why: 'Text', git, files: array(authored),
+  labels: object({ before: 'Label', after: 'Label' }, 'before after'),
+  before: side, after: side, modified: array('Id'), layout: fields.layout,
+  behavior: array(object({ topic: 'Label', before: 'Text', after: 'Text', status: 'Status' }, 'topic before after')),
+  impacts: array(object({ entity: 'Id', text: 'Text', risk: enumeration('low medium high'), status: 'Status' }, 'text')),
+  regressions: array('Text'), verify: array('Text')
+}, 'id type title', base.aliases);
+
+function normalize(view, ctx) {
+  if (view.level === undefined) view.level = 5;
+  if (record(view.git) && view.git.mode === undefined) view.git.mode = 'working';
+  for (const name of sides) {
+    const part = view[name];
+    if (!record(part)) continue;
+    if (record(part.flow)) part.flow = ctx.addFlow(view.id + '.' + name, part.flow);
+    // Reuse graph defaults without adding graph-only fields to a Side.
+    const proxy = { ...part, id: view.id, basis: view.basis, layout: view.layout };
+    graph.normalize(proxy, ctx);
+    part.nodes = proxy.nodes;
+    if (proxy.edges !== undefined) part.edges = proxy.edges;
+    if (view.layout === undefined) view.layout = proxy.layout;
+  }
+}
+
+function validPath(path) {
+  return typeof path === 'string' && path.length > 0 && path.length <= MAX_PATH &&
+    !/^[/~]|[\\:\0]/.test(path) && !path.split('/').includes('..');
+}
+
+function validateGit(git, report) {
+  if (git.root !== undefined && !validPath(git.root)) report('E054', 'git.root', git.root);
+  if (git.mode === 'range' && git.base === undefined) report('E064', 'git.base', 'Missing range base');
+  if (git.mergeBase !== undefined && (git.mode !== 'range' || !git.head)) report('E064', 'git.mergeBase', git.mergeBase);
+  for (const key of ['base', 'head']) {
+    const rev = git[key];
+    if (rev === undefined) continue;
+    if (typeof rev !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._/@^~-]{0,199}$/.test(rev) || rev.includes('..')) {
+      report('E064', 'git.' + key, rev);
+    }
+  }
+  if (list(git.paths).length > MAX_GIT_PATHS) report('E064', 'git.paths', git.paths.length);
+  else list(git.paths).forEach((path, i) => {
+    if (!validPath(path) || path.startsWith('-')) report('E064', 'git.paths[' + i + ']', path);
+  });
+}
+
+function validate(view, ctx) {
+  if (!view.git && !view.files && !(view.before && view.after)) ctx.report('E061', '', view.id);
+  if (record(view.git)) validateGit(view.git, ctx.report);
+  const nodes = new Set();
+  for (const name of sides) {
+    const part = view[name];
+    if (!record(part)) continue;
+    graph.validate({ ...part, id: view.id, level: view.level, layout: view.layout }, {
+      ...ctx, report: (code, path, ...args) => ctx.report(code, path.startsWith('layout.') ? path : name + '.' + path, ...args)
+    });
+    for (const n of list(part.nodes)) nodes.add(n?.id);
+  }
+  list(view.modified).forEach((id, i) => {
+    if (!nodes.has(id)) ctx.report('E034', 'modified[' + i + ']', id);
+  });
+  list(view.impacts).forEach((item, i) => {
+    if (item?.entity !== undefined && !nodes.has(item.entity)) ctx.report('E034', 'impacts[' + i + '].entity', item.entity);
+  });
+}
+
+const schema = {
+  type: 'changes', modes: ['changes'], figure: true, shape, normalize, validate,
+  refs(view) {
+    return sides.flatMap(name => record(view[name]) ? graph.refs(view[name]).map(ref => ({
+      ...ref, path: name + '.' + ref.path, flowId: view[name].flow
+    })) : []);
+  },
+  addressables(view, ctx) {
+    const elements = new Map();
+    for (const name of sides) {
+      if (!record(view[name])) continue;
+      for (const el of graph.addressables(view[name], ctx)) elements.set(el.type + ':' + el.id, el);
+    }
+    filesFor(view, ctx.doc.rendered).forEach((file, i) => {
+      elements.set('file:' + i, { type: 'file', id: fileId(i), label: file?.path });
+    });
+    return [...elements.values()];
+  },
+  cursors(view) {
+    return sides.filter(name => typeof view[name]?.flow === 'string').map(name => ({
+      key: view.id + '#' + name, flowId: view[name].flow, scenario: view[name].scenario
+    }));
+  },
+  endpoint(view, id, ctx, collapsed) {
+    for (const name of sides) {
+      if (!record(view[name])) continue;
+      const result = graph.endpoint(view[name], id, ctx, collapsed);
+      if (result.how !== 'off') return result;
+    }
+    return { how: 'off', id: null };
+  }
+};
+
+return { schema };
+})();
+
+// engine/src/views/changes/strings.js
+const __vx_61 = (function () {
+const strings = {
+  ar: {
+    git: 'فرق من Git', author: 'فرق كتبه المؤلف', notes: 'ملاحظات المؤلف', why: 'سبب التغيير',
+    missing: 'لم يُضمّن فرق من Git لهذا العرض.', empty: 'لا توجد ملفات معروضة.',
+    none: 'لا توجد أسطر مضمّنة.', clear: 'عرض كل الملفات', nodes: 'المكوّنات المرتبطة',
+    unified: 'موحّد', renamed: 'نُقل أو تغيّر اسمه', deleted: 'محذوف',
+    working: 'كل التعديلات غير المثبتة', staged: 'التعديلات المجهّزة', unstaged: 'التعديلات غير المجهّزة',
+    commit: 'تعديل واحد', range: 'نطاق المراجعات', index: 'الفهرس', tree: 'ملفات العمل', initial: 'شجرة فارغة',
+    tracked: 'الملفات المتتبعة فقط', open: 'عرض المقطع', previous: 'الأسطر السابقة', next: 'الأسطر التالية',
+    prevFiles: 'الملفات السابقة', nextFiles: 'الملفات التالية',
+    skipped: 'لم يُضمّن محتوى الملف',
+    low: 'خطر منخفض', medium: 'خطر متوسط', high: 'خطر مرتفع', regressions: 'ما قد يتعطّل',
+    page: 'الصفحة {i} من {n}', pr: 'طلب دمج'
+  },
+  en: {
+    git: 'Git diff', author: 'Author-written diff', notes: 'Author notes', why: 'Why it changed',
+    missing: 'No Git diff was embedded for this view.', empty: 'No files to show.',
+    none: 'No lines embedded.', clear: 'Show all files', nodes: 'Related components',
+    unified: 'Unified', renamed: 'Renamed', deleted: 'Deleted',
+    working: 'All uncommitted changes', staged: 'Staged changes', unstaged: 'Unstaged changes',
+    commit: 'Single commit', range: 'Revision range', index: 'Index', tree: 'Working tree', initial: 'Empty tree',
+    tracked: 'Tracked files only', open: 'Show hunk', previous: 'Previous lines', next: 'Next lines',
+    prevFiles: 'Previous files', nextFiles: 'Next files',
+    skipped: 'File contents skipped',
+    low: 'Low risk', medium: 'Medium risk', high: 'High risk', regressions: 'Possible regressions',
+    page: 'Page {i} of {n}', pr: 'Pull request'
+  }
+};
+
+return { strings };
+})();
+
+// engine/src/views/chart/model.js
+const __vx_62 = (function () {
+const { defaultsOf, overlay } = __vx_16;
+const { evalExpr, parseExpr } = __vx_8;
+
+const samples = 200;
+
+/** @param {number} series @param {number} index */
+function pointId(series, index) { return 'p' + series + '.' + index; }
+
+/** @param {number} n */
+function tickLabel(n) { return String(Number(n.toPrecision(6))); }
+
+function extent(values) {
+  let min = Infinity, max = -Infinity;
+  for (const n of values) {
+    if (!Number.isFinite(n)) continue;
+    min = Math.min(min, n);
+    max = Math.max(max, n);
+  }
+  return { min, max };
+}
+
+/** Normalized coordinates, with positive-only logarithms and ordered categories.
+ * @param {Array<string|number>} values @param {object} [axis] @param {boolean} [zero]
+ * @param {number} [intervals] */
+function chartScale(values, axis = {}, zero = false, intervals = 4) {
+  const log = axis.scale === 'log';
+  if (!log && values.some(v => typeof v === 'string')) {
+    const categories = [...new Set(values)];
+    const positions = new Map(categories.map((v, i) => [v, (i + 0.5) / categories.length]));
+    const ticks = categories.map((value, i) => ({ value, at: positions.get(value), label: String(value), index: i }));
+    return { categories, ticks, at: v => positions.get(v) };
+  }
+  const { min, max } = extent(log ? values.filter(n => n > 0) : values);
+  let lo = axis.min ?? (min === Infinity ? log ? 1 : 0 : zero && !log ? Math.min(min, 0) : min);
+  let hi = axis.max ?? (max === -Infinity ? log ? 10 : 1 : zero && !log ? Math.max(max, 0) : max);
+  if (lo >= hi) {
+    const delta = Math.max(1, Math.abs(lo) * 0.1);
+    if (axis.min === undefined) lo = log ? hi / 10 : hi - delta;
+    if (axis.max === undefined) hi = log ? Math.max(hi, lo) * 10 : Math.max(hi, lo) + delta;
+  }
+  if (!Number.isFinite(lo)) lo = -Number.MAX_VALUE;
+  if (!Number.isFinite(hi)) hi = Number.MAX_VALUE;
+  if (log) lo = Math.max(Number.MIN_VALUE, lo);
+  const magnitude = Math.max(Math.abs(lo), Math.abs(hi), Number.MIN_VALUE);
+  const project = n => log ? Math.log(n) : n / magnitude;
+  const start = project(lo), end = project(hi);
+  const ticks = [];
+  for (let i = 0; i <= intervals; i++) {
+    const at = i / intervals;
+    const value = !i ? lo : i === intervals ? hi :
+      log ? Math.exp(start * (1 - at) + end * at) : lo * (1 - at) + hi * at;
+    ticks.push({ at, value, label: tickLabel(value) });
+  }
+  function at(n) {
+    if (!Number.isFinite(n) || n < lo || n > hi || (log && n <= 0)) return;
+    return end === start ? 0.5 : (project(n) - start) / (end - start);
+  }
+  return { min: lo, max: hi, ticks, at };
+}
+
+function sample(series, domain, params) {
+  if (series.points) return series.points.map(p => Array.isArray(p) ? { x: p[0], y: p[1] } : p);
+  const { ast } = parseExpr(series.fn);
+  const scope = overlay(params);
+  return Array.from({ length: samples }, (_, i) => {
+    const t = i / (samples - 1);
+    const x = domain[0] * (1 - t) + domain[1] * t;
+    scope.x = x;
+    const { value, error } = evalExpr(ast, scope);
+    return { x, y: !error && Number.isFinite(value) ? value : null };
+  });
+}
+
+/** Keep gaps in each series, including non-finite expression samples.
+ * @param {object} view @param {object} [inputs] */
+function chartModel(view, inputs) {
+  if (view.matrix) {
+    const { rows, cols, values, unit } = view.matrix;
+    const scale = chartScale(values.flat());
+    const points = values.flatMap((row, r) => row.map((value, c) => ({
+      id: pointId(r, c), x: cols[c], y: rows[r], r, c, value, fill: scale.at(value)
+    })));
+    return { rows, cols, points, scale, unit };
+  }
+  const params = overlay(defaultsOf(view.params), inputs);
+  const series = view.series.map((s, i) => ({
+    name: s.name, hue: s.hue, marker: i % 5, dash: i % 4,
+    points: sample(s, view.x?.domain, params).map((p, j) => ({ ...p, series: i, id: pointId(i, j) }))
+  }));
+  const all = series.flatMap(s => s.points);
+  const x = chartScale(all.map(p => p.x), view.x);
+  const y = chartScale(all.map(p => p.y), view.y, view.kind === 'bar');
+  const points = [];
+  for (const point of all) {
+    point.u = x.at(point.x);
+    point.v = y.at(point.y);
+    if (point.u !== undefined && point.v !== undefined) points.push(point);
+  }
+  const annotations = (view.annotations ?? []).map(item => ({
+    item, u: item.x === undefined ? 0.5 : x.at(item.x), v: item.y === undefined ? 0.5 : y.at(item.y)
+  }));
+  return { x, y, series, points, all, annotations };
+}
+
+return { pointId, tickLabel, chartScale, chartModel };
+})();
+
+// engine/src/views/chart/plot.js
+const __vx_63 = (function () {
+const { svg } = __vx_0;
+const { plainText } = __vx_9;
+const { tickLabel } = __vx_62;
+
+const hues = ['blue', 'orange', 'green', 'purple', 'pink', 'cyan', 'red', 'teal', 'gray', 'yellow'];
+const dash = ['none', '8 4', '2 4', '8 4 2 4'];
+const shapes = [
+  'M-4 0a4 4 0 1 0 8 0a4 4 0 1 0 -8 0', 'M-4 -4h8v8h-8Z', 'M0 -5L5 4H-5Z',
+  'M0 -5L5 0L0 5L-5 0Z', 'M-4 -4L4 4M4 -4L-4 4'
+];
+
+function node(tag, attrs, props, ...children) {
+  const el = svg(tag, props, ...children);
+  for (const [key, value] of Object.entries(attrs)) el.setAttribute(key, String(value));
+  return el;
+}
+
+function text(x, y, s, anchor = 'middle') {
+  return node('text', { x, y, 'text-anchor': anchor }, null, plainText(String(s), true));
+}
+
+function widthOf(s) { return 14 * [...plainText(String(s), true)].length + 14; }
+
+function ink(s, i) {
+  return 'var(--' + (hues.includes(s.hue) ? s.hue : hues[i % hues.length]) + '-solid)';
+}
+
+function marker(s, x, y) {
+  return node('path', { d: shapes[s.marker], transform: 'translate(' + x + ' ' + y + ')',
+    fill: 'var(--surface)', stroke: 'currentColor', 'stroke-width': 2 });
+}
+
+/** @param {object} s @param {number} i */
+function legendKey(s, i) {
+  return node('svg', { width: 40, height: 16 }, { style: { color: ink(s, i) }, 'aria-hidden': true },
+    node('path', { d: 'M1 8H39', stroke: 'currentColor', 'stroke-width': 2, 'stroke-dasharray': dash[s.dash] }),
+    marker(s, 20, 8));
+}
+
+function heatmap(model, el, size) {
+  const { rows, cols, points } = model;
+  const left = Math.max(...rows.map(widthOf));
+  const cell = Math.max(48, ...cols.map(widthOf), ...points.map(p => widthOf(tickLabel(p.value))),
+    Math.floor((size - left - 12) / cols.length));
+  const width = left + cell * cols.length + 12, height = 44 + rows.length * 36;
+  cols.forEach((label, i) => el.append(text(left + (i + 0.5) * cell, 20, label)));
+  rows.forEach((label, i) => el.append(text(left - 10, 54 + 36 * i, label, 'end')));
+  const coords = points.map(p => {
+    const x = left + cell * p.c, y = 30 + 36 * p.r;
+    const tile = node('rect', { x, y, width: cell - 2, height: 34,
+      fill: 'var(--blue-solid)', opacity: 0.08 + p.fill * 0.42 }, { dataset: { vxCell: p.id } });
+    el.append(tile, text(x + cell / 2, y + 23, tickLabel(p.value)));
+    return { x: x + cell / 2, y: y + 18, point: p };
+  });
+  return { width, height, coords };
+}
+
+function cartesian(model, el, host, size) {
+  const { x, y, series } = model;
+  const kind = host.viewDef.kind;
+  const bars = kind === 'bar';
+  const labelWidth = Math.max(...x.ticks.map(t => widthOf(t.label)));
+  const left = Math.max(40, labelWidth / 2 + 6, ...y.ticks.map(t => widthOf(t.label)));
+  const right = Math.max(28, labelWidth / 2 + 6);
+  const top = 20, bottom = 300;
+  const inner = Math.max(224, size - left - right, bars || x.categories ? 16 * x.ticks.length : 0);
+  const width = left + inner + right, height = bottom + 42;
+  const pad = bars && !x.categories ? Math.min(42, inner / (2 * (new Set(model.all.map(p => p.x)).size || 1))) : 0;
+  const X = u => left + pad + u * (inner - 2 * pad);
+  const Y = v => bottom - v * (bottom - top);
+  const grid = svg('g', { class: 'vx-chart-grid' });
+  el.append(grid);
+  for (const tick of y.ticks) {
+    const b = Y(tick.at);
+    grid.append(node('path', { d: 'M' + left + ' ' + b + 'h' + inner }), text(left - 10, b + 5, tick.label, 'end'));
+  }
+  let end = -Infinity;
+  for (const tick of x.ticks) {
+    const a = X(tick.at), half = widthOf(tick.label) / 2;
+    if (a - half < end) continue;
+    end = a + half;
+    grid.append(node('path', { d: 'M' + a + ' ' + top + 'V' + bottom }), text(a, bottom + 24, tick.label));
+  }
+  const coords = [];
+  const positions = [...new Set(model.points.map(p => X(p.u)))].sort((a, b) => a - b);
+  const group = positions.reduce((gap, a, i) => i ? Math.min(gap, a - positions[i - 1]) : gap, 90);
+  const bar = group * 0.8 / series.length;
+  const base = Y(y.at(0) ?? (y.min > 0 ? 0 : 1));
+  const used = [];
+  series.forEach((s, i) => {
+    const layer = svg('g', { style: { color: ink(s, i) } });
+    el.append(layer);
+    let d = '', next = 'M', last;
+    for (const [j, p] of s.points.entries()) {
+      if (p.u === undefined || p.v === undefined) {
+        next = 'M';
+        continue;
+      }
+      const a = X(p.u) + (bars ? bar * (i - (series.length - 1) / 2) : 0), b = Y(p.v);
+      last = { x: a, y: b, point: p };
+      coords.push(last);
+      if (bars) layer.append(node('rect', { x: a - bar / 2, y: Math.min(base, b), width: bar,
+        height: Math.max(1, Math.abs(base - b)), fill: 'currentColor' }));
+      else if (kind !== 'scatter') {
+        d += next + a + ',' + b;
+        next = 'L';
+      }
+      if (bars || kind === 'scatter' || p.text || !(j % Math.ceil(s.points.length * 14 / inner))) {
+        const mark = marker(s, a, b);
+        mark.dataset.vxPoint = p.id;
+        layer.append(mark);
+      }
+    }
+    if (d) layer.prepend(node('path', { d, fill: 'none', stroke: 'currentColor', 'stroke-width': 2,
+      'stroke-dasharray': dash[s.dash] }));
+    const name = host.tx(s.name).s;
+    if (last && width - last.x > widthOf(name) + 12 && used.every(y => Math.abs(last.y - y) > 22)) {
+      layer.append(text(last.x + 10, last.y, name, 'start'));
+      used.push(last.y);
+    }
+  });
+  for (const [i, a] of model.annotations.entries()) {
+    if (a.u === undefined || a.v === undefined) continue;
+    const tag = text(X(a.u), Y(a.v), i + 1);
+    tag.classList.add('vx-chart-note');
+    el.append(tag);
+  }
+  return { coords, width, height };
+}
+
+/** @param {object} model @param {object} host @param {number} size */
+function plot(model, host, size) {
+  const el = svg('svg', { dir: 'ltr', class: 'vx-chart-svg', 'aria-hidden': true });
+  const { coords, width, height } = model.rows ? heatmap(model, el, size) : cartesian(model, el, host, size);
+  el.setAttribute('width', width);
+  el.setAttribute('height', height);
+  const cross = svg('path', { class: 'vx-chart-cross' });
+  const ring = svg('circle', { class: 'vx-chart-ring' });
+  el.append(cross, ring);
+  function highlight(index) {
+    const { x, y } = coords[index];
+    cross.setAttribute('d', 'M0,' + y + 'H' + width + 'M' + x + ',0V' + height);
+    ring.setAttribute('cx', x);
+    ring.setAttribute('cy', y);
+    ring.setAttribute('r', 8);
+    ring.dataset.vxActive = coords[index].point.id;
+  }
+  return { el, coords, highlight, ring };
+}
+
+return { legendKey, plot };
+})();
+
+// engine/src/views/chart/view.js
+const __vx_64 = (function () {
+const { h, on } = __vx_0;
+const { dataText, renderLabel, plainText } = __vx_9;
+const { effectiveBasis } = __vx_36;
+const { parseRef } = __vx_5;
+const { basisBadge, statusBadge } = __vx_41;
+const { componentContext, inputToggle } = __vx_15;
+const { chartModel, tickLabel } = __vx_62;
+const { legendKey, plot } = __vx_63;
+
+function axis(label, fallback, ctx) {
+  return h('span', null, label?.label ? renderLabel(label.label, ctx) : fallback,
+    label?.unit && ' · ', label?.unit && dataText(label.unit, ctx));
+}
+
+function provenance(host) {
+  const { doc, viewDef: def } = host;
+  const ctx = componentContext(host);
+  const basis = effectiveBasis(doc, { view: def }) ?? 'illustrative';
+  const row = h('header', null, basisBadge(basis, ctx), inputToggle(host, def.params));
+  const src = def.source;
+  if (src) {
+    row.append(host.t('chart.source'), statusBadge(src.status, ctx, src.refs));
+    for (const ref of [src.refs ?? []].flat()) {
+      const id = parseRef(ref)?.src;
+      const source = doc.sources?.[id];
+      if (id) row.append(dataText(source?.cite?.title ?? source?.path ?? id, ctx));
+    }
+    if (src.note) row.append(host.renderRich(src.note));
+  }
+  return row;
+}
+
+function table(model, host) {
+  const { viewDef: def, t } = host;
+  const ctx = componentContext(host);
+  const header = [axis(def.x, 'x', ctx), axis(def.y, 'y', ctx)];
+  if (model.rows) header.push(model.unit ?? t('chart.value'));
+  else header.unshift(t('chart.series'));
+  const details = h('details', null, h('summary', { dataset: { vxAction: 'chart-table' } }, t('chart.table')));
+  on(details, 'toggle', () => {
+    if (!details.open || details.querySelector('table')) return;
+    const body = h('tbody');
+    const data = h('table', { dir: 'ltr' }, h('caption', null, renderLabel(def.title, ctx)),
+      h('thead', null, h('tr', null, ...header.map(title => h('th', null, title)))), body);
+    for (const p of model.all ?? model.points) {
+      const row = model.rows ? [p.x, p.y, p.value] : [host.tx(model.series[p.series].name).s, p.x, p.y ?? '–'];
+      body.append(h('tr', null, ...row.map(value => h('td', null, dataText(String(value), ctx)))));
+    }
+    details.append(data);
+  });
+  return details;
+}
+
+function create(host) {
+  const { viewDef: def, t } = host;
+  const ctx = componentContext(host);
+  const cursor = host.mode === 'figure' ? {} : host.cursor(def.id);
+  let root, model, chart, area, tip, explore;
+  let index = 0, tapped;
+
+  function pointTitle(p) {
+    const prefix = model.rows ? '' : host.tx(model.series[p.series].name).s;
+    return [prefix, p.group, p.label, p.x, def.x?.unit, '·', p.y, def.y?.unit, p.value, model.unit]
+      .filter(v => v !== undefined && v !== '').join(' ');
+  }
+
+  function show(n, scroll = false) {
+    if (!chart.coords[n]) return;
+    index = n;
+    const { x, y, point: p } = chart.coords[n];
+    chart.highlight(index);
+    const title = pointTitle(p);
+    explore.dataset.vxPoint = p.id;
+    explore.setAttribute('aria-label', t('chart.point') + ' · ' + plainText(title, true));
+    tip.replaceChildren(dataText(title, ctx));
+    if (p.text) tip.append(' · ', host.renderRich(p.text), ' ', h('button', {
+      type: 'button', class: 'vx-button', dataset: { vxAction: 'details' }, onclick: select
+    }, t('item.details')));
+    if (scroll) {
+      if (x < area.scrollLeft + 10 || x > area.scrollLeft + area.clientWidth - 10) area.scrollLeft = x - area.clientWidth / 2;
+      if (y < area.scrollTop + 10 || y > area.scrollTop + area.clientHeight - 10) area.scrollTop = y - area.clientHeight / 2;
+    }
+  }
+
+  function select() {
+    const point = chart.coords[index]?.point;
+    if (point?.text) host.actions.select({ type: 'point', id: point.id }, 'reader');
+  }
+
+  function pointer(event) {
+    const box = chart.el.getBoundingClientRect();
+    let nearest = -1, min = Infinity;
+    chart.coords.forEach(({ x, y }, i) => {
+      const d = (event.clientX - box.x - x) ** 2 + (event.clientY - box.y - y) ** 2;
+      if (d < min) { min = d; nearest = i; }
+    });
+    if (nearest !== index) show(nearest);
+    if (event.type === 'click') {
+      if (event.pointerType !== 'touch' || tapped === nearest) select();
+      tapped = nearest;
+    }
+  }
+
+  function key(event) {
+    if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey || event.isComposing) return;
+    const last = chart.coords.length - 1;
+    const stride = model.cols?.length ?? 1;
+    const target = { ArrowLeft: index - 1, ArrowRight: index + 1, ArrowUp: index - stride,
+      ArrowDown: index + stride, Home: 0, End: last };
+    if (!Object.hasOwn(target, event.code)) return;
+    event.preventDefault();
+    show(Math.max(0, Math.min(last, target[event.code])), true);
+  }
+
+  function resize() {
+    chart = plot(model, host, Math.max(0, area.clientWidth - 2));
+    area.replaceChildren(chart.el);
+    on(chart.el, 'pointermove', pointer);
+    on(chart.el, 'click', pointer);
+    explore.disabled = !chart.coords.length;
+    if (explore.disabled) tip.textContent = t('empty.view');
+    else show(Math.min(index, chart.coords.length - 1));
+  }
+
+  function draw() {
+    tapped = undefined;
+    const focused = explore && root.ownerDocument.activeElement === explore;
+    model = chartModel(def, cursor.inputs);
+    const legend = h('div', { class: 'vx-chart-legend' });
+    if (model.series) model.series.forEach((s, i) => {
+      legend.append(h('span', null, legendKey(s, i), renderLabel(s.name, ctx)));
+    });
+    else {
+      legend.append(dataText(tickLabel(model.scale.min), ctx), h('span', { class: 'vx-chart-scale' }),
+        dataText(tickLabel(model.scale.max), ctx));
+      if (model.unit) legend.append(dataText(model.unit, ctx));
+    }
+    area = h('div', { class: 'vx-chart-area', dir: 'ltr' });
+    tip = h('div', { role: 'status', class: 'vx-chart-tip' });
+    explore = h('button', { type: 'button', dir: 'ltr', dataset: { vxAction: 'chart-point' },
+      onclick: select, onkeydown: key }, '← ', t('chart.point'), ' →');
+    const notes = (def.annotations ?? []).map((a, i) => h('p', null, i + 1, ' · ',
+      renderLabel(a.label, ctx), ' ', a.text && host.renderRich(a.text)));
+    root.replaceChildren(provenance(host), legend, h('div', { class: 'vx-chart-axes', dir: 'ltr' },
+      axis(def.y, 'y', ctx), area, axis(def.x, 'x', ctx)),
+    h('div', { class: 'vx-chart-explore' }, explore, tip), ...notes, table(model, host));
+    resize();
+    if (focused) explore.focus({ preventScroll: true });
+  }
+
+  function reveal(id) {
+    const n = chart.coords.findIndex(c => c.point.id === id);
+    if (n < 0) return null;
+    show(n, true);
+    return chart.ring.getBoundingClientRect();
+  }
+
+  return {
+    mount(el) {
+      root = h('section', { class: 'vx-code-stage vx-scroll-stage vx-chart' });
+      el.replaceChildren(root);
+      draw();
+    },
+    update(changed) {
+      if (changed.has('inputs')) index = 0;
+      if (changed.has('inputs') || changed.has('lang')) draw();
+      else if (changed.has('size') || changed.has('local')) resize();
+    },
+    player: () => null,
+    inputs: () => ({ list: def.params ?? [], apply: 'live' }),
+    reveal,
+    focus(ids) { if (ids.length) reveal(ids[0]); },
+    focusOrder: () => model.points.filter(p => p.text).map(p => p.id),
+    describe({ id }) {
+      const p = model.points.find(p => p.id === id);
+      if (p?.text) return { title: pointTitle(p), sections: [{ title: t('chart.value'), blocks: [p.text] }] };
+    },
+    selfCheck: () => host.checkDom(root),
+    unmount() { host.motion.cancel(host); }
+  };
+}
+
+const view = { type: 'chart', create };
+
+return { view };
+})();
+
+// engine/src/views/chart/schema.js
+const __vx_65 = (function () {
+const { SHAPES, array, object, enumeration, list, record } = __vx_31;
+const { MAX_SERIES, MAX_POINTS, MAX_HEATMAP_SIDE } = __vx_3;
+const { effectiveBasis } = __vx_36;
+const { checkInputs, expression, uniqueIds } = __vx_37;
+const { pointId } = __vx_62;
+
+const base = SHAPES.ViewBase;
+const x = { kind: 'union', items: ['Number', 'String'] };
+const axis = object({
+  label: 'Label', unit: 'String', min: 'Number', max: 'Number', scale: enumeration('linear log'),
+  domain: { kind: 'tuple', items: ['Number', 'Number'] }
+});
+const point = object({ x, y: 'Number', label: 'String', text: 'Text', group: 'String' }, 'x y');
+const series = object({
+  id: 'Id', name: 'Label', hue: SHAPES.Legend.fields.hue,
+  points: array({ kind: 'union', items: [{ kind: 'tuple', items: [x, 'Number'] }, point] }, MAX_POINTS),
+  fn: 'Expr'
+}, 'name');
+const names = array('String', MAX_HEATMAP_SIDE);
+const matrix = object({
+  rows: names, cols: names, values: array(array('Number', MAX_HEATMAP_SIDE), MAX_HEATMAP_SIDE), unit: 'String'
+}, 'rows cols values');
+
+function validate(view, ctx) {
+  checkInputs(view.params, 'params', ctx);
+  const allowed = new Set(['x', ...list(view.params).map(p => p?.id)]);
+  const sets = list(view.series);
+  uniqueIds(sets, 'series', ctx);
+  const heat = view.kind === 'heatmap';
+  const bad = field => ctx.report('E076', field, view.kind);
+  if (heat ? !record(view.matrix) || view.series !== undefined : !sets.length || view.matrix !== undefined) bad('');
+  if (record(view.matrix)) {
+    const { rows, cols, values } = view.matrix;
+    if (!list(rows).length || !list(cols).length || list(values).length !== list(rows).length ||
+        list(values).some(row => list(row).length !== list(cols).length)) bad('matrix.values');
+  }
+  for (const key of ['x', 'y']) {
+    const a = view[key];
+    if (Number.isFinite(a?.min) && Number.isFinite(a?.max) && a.min >= a.max) ctx.report('E005', key, a.min);
+    if (a?.scale === 'log' && [a.min, a.max].some(n => Number.isFinite(n) && n <= 0)) bad(key + '.scale');
+  }
+  const domain = view.x?.domain;
+  if (sets.some(s => s?.fn !== undefined) !== (domain !== undefined) ||
+      (Array.isArray(domain) && domain.every(Number.isFinite) && domain[0] >= domain[1])) bad('x.domain');
+  if (view.x?.scale === 'log' && Array.isArray(domain) && domain.some(n => Number.isFinite(n) && n <= 0)) bad('x.domain');
+  if (view.y?.domain !== undefined) bad('y.domain');
+  sets.forEach((s, i) => {
+    if (!record(s)) return;
+    const path = 'series[' + i + ']';
+    if ((s.points === undefined) === (s.fn === undefined) ||
+        (s.fn !== undefined && !['line', 'function'].includes(view.kind)) ||
+        (view.kind === 'function' && s.fn === undefined)) bad(path);
+    if (typeof s.fn === 'string') expression(s.fn, allowed, path + '.fn', ctx);
+    for (const [j, p] of list(s.points).entries()) {
+      const [x, y] = Array.isArray(p) ? p : [p?.x, p?.y];
+      if ((view.x?.scale === 'log' && !(Number.isFinite(x) && x > 0)) ||
+          (view.y?.scale === 'log' && !(Number.isFinite(y) && y > 0))) bad(path + '.points[' + j + ']');
+    }
+  });
+  if (!view.source && ['runtime', 'recorded'].includes(effectiveBasis(ctx.doc, { view }))) ctx.report('W260', 'source');
+  if (view.source && !list(view.source.refs).length) {
+    if (view.source.status === 'verified') ctx.report('W240', 'source.status', 'verified');
+    if (view.source.status === 'measured') ctx.report('W260', 'source.status', 'measured');
+  }
+}
+
+const schema = {
+  type: 'chart', figure: true,
+  shape: object({
+    ...base.fields, type: { kind: 'const', value: 'chart' }, kind: enumeration('line bar scatter heatmap function'),
+    x: axis, y: axis, series: array(series, MAX_SERIES), matrix, params: SHAPES.Flow.fields.inputs,
+    annotations: array(object({ x, y: 'Number', label: 'Label', text: 'Text' }, 'label')),
+    source: object({ status: 'Status', note: 'Text', refs: 'Refs' }, 'status')
+  }, 'id type title kind', base.aliases),
+  normalize(view) {
+    if (view.level === undefined) view.level = 3;
+    for (const a of [view.x, view.y]) if (record(a) && a.scale === undefined) a.scale = 'linear';
+  },
+  validate,
+  refs() { return []; },
+  addressables(view) {
+    const result = [];
+    list(view.series).forEach((s, i) => list(s?.points).forEach((p, j) => {
+      if (p?.text) result.push({ type: 'point', id: pointId(i, j), label: p.label ?? s.name });
+    }));
+    return result;
+  },
+  cursors(view) { return [{ key: view.id }]; }
+};
+
+return { schema };
+})();
+
+// engine/src/views/chart/strings.js
+const __vx_66 = (function () {
+const strings = {
+  ar: { table: 'جدول القيم', series: 'السلسلة', value: 'القيمة', source: 'المصدر', point: 'استعراض النقاط' },
+  en: { table: 'Data table', series: 'Series', value: 'Value', source: 'Source', point: 'Explore points' }
+};
+
+return { strings };
+})();
+
+// engine/src/views/notes/view.js
+const __vx_67 = (function () {
+const { h } = __vx_0;
+const { renderLabel } = __vx_9;
+const { renderBlocks } = __vx_45;
+
+function create(host) {
+  const { doc, viewDef } = host;
+  const path = 'views[' + doc.views.indexOf(viewDef) + '].blocks';
+  let column;
+  function render() {
+    column.setAttribute('aria-label', host.t('notes.notes'));
+    column.replaceChildren(h('h2', null, renderLabel(viewDef.title, host.ctx)));
+    if (viewDef.intro) column.append(host.renderRich(viewDef.intro));
+    if (viewDef.blocks.length) column.append(renderBlocks(viewDef.blocks, host.ctx, path));
+    else if (!viewDef.intro) column.append(h('p', null, host.t('empty.view')));
+  }
+  return {
+    mount(el) {
+      column = h('article', { class: 'vx-notes' });
+      el.replaceChildren(column);
+      render();
+    },
+    update(changed) {
+      if (changed.has('lang')) render();
+    },
+    player() { return null; },
+    reveal(id) {
+      const item = [...column.querySelectorAll('[data-vx-node]')].find(el => el.dataset.vxNode === id);
+      item?.scrollIntoView({ block: 'nearest' });
+      return item?.getBoundingClientRect() ?? null;
+    },
+    focus(ids) {
+      for (const el of column.querySelectorAll('[data-vx-node]')) {
+        el.classList.toggle('vx-highlight', ids.includes(el.dataset.vxNode));
+      }
+    },
+    selfCheck() { return host.checkDom(column); },
+    unmount() { column?.remove(); }
+  };
+}
+
+const view = { create };
+
+return { view };
 })();
 
 // engine/src/core/panzoom.js
-const __vx_56 = (function () {
+const __vx_68 = (function () {
 const { on } = __vx_0;
 const { createKeys } = __vx_1;
 
@@ -7877,12 +10525,159 @@ function createPanZoom(stage, { onChange, single = true }) {
 return { zoomAbout, fit, zoomStep, createPanZoom };
 })();
 
+// engine/src/views/sequence/model.js
+const __vx_69 = (function () {
+const { expandedPaths } = __vx_48;
+const { list, own } = __vx_31;
+const { parseRich } = __vx_6;
+
+/** @param {object} view @param {object} flow @param {object} [entities] */
+function participants(view, flow, entities) {
+  let items = list(view.participants);
+  if (view.participants === undefined) {
+    const paths = expandedPaths(flow);
+    const ids = new Set();
+    // Expansion may visit a parent before its child. Keep document order here.
+    for (const scenario of list(flow?.scenarios)) {
+      for (const step of paths.get(scenario?.id)?.steps ?? []) {
+        for (const id of [step.from, step.to, step.at]) if (typeof id === 'string') ids.add(id);
+      }
+    }
+    items = Array.from(ids);
+  }
+  return items.map((item, index) => {
+    const id = typeof item === 'string' ? item : item?.id;
+    const entity = own(entities, id);
+    return { id, index, name: item?.name ?? entity?.name ?? id, kind: item?.kind ?? entity?.kind ?? 'process', entity };
+  });
+}
+
+/** @param {object} view @param {object} flow @param {object} resolution @param {object} [entities] */
+function sequenceModel(view, flow, resolution, entities) {
+  const lanes = participants(view, flow, entities);
+  const columns = new Map(lanes.map(lane => [lane.id, lane.index]));
+  const byId = new Map();
+  const firstVisit = new Map();
+  let outside = false;
+  const rows = resolution.steps.map((step, index) => {
+    byId.set(step.id, index);
+    const beat = resolution.beatOf[index];
+    const from = step.at ?? step.from, to = step.at ?? step.to;
+    const start = columns.get(from) ?? lanes.length, end = columns.get(to) ?? lanes.length;
+    const missing = [...new Set([from, to])].filter(id => !columns.has(id));
+    if (missing.length) outside = true;
+    if (step.outcome !== 'skip') {
+      for (const id of [from, to]) if (!firstVisit.has(id)) firstVisit.set(id, beat);
+    }
+    return {
+      index, beat, step, from, to, start, end, missing, local: from === to,
+      open: step.async || step.kind === 'response' || step.kind === 'event',
+      dashed: step.kind === 'response' || step.outcome === 'skip',
+      parallel: resolution.beats[beat].length > 1
+    };
+  });
+  const frames = [];
+  for (const box of view.frames ?? []) {
+    if (box.scenario && box.scenario !== resolution.scenarioId) continue;
+    const first = byId.get(box.from), last = byId.get(box.to);
+    if (first <= last) frames.push({ first, last, kind: box.kind, label: box.label });
+  }
+  return { lanes, rows, frames, outside, firstVisit, beats: resolution.beats, reveal: view.reveal };
+}
+
+/** Window by row, extending either end to avoid splitting a parallel beat.
+ * @param {object} model @param {number} pos @param {boolean} [masked] @param {number} [center]
+ */
+function sequencePosition(model, pos, masked = false, center) {
+  const { beats, rows, frames } = model;
+  const current = beats[pos] ?? [];
+  const count = masked || model.reveal !== 'all' ? (current.at(-1) ?? -1) + 1 : rows.length;
+  const anchor = Math.max(0, Math.min(count - 1, center ?? current[0] ?? 0));
+  let first = 0, end = count;
+  if (rows.length > 200 && count) {
+    first = beats[rows[Math.max(0, anchor - 40)].beat][0];
+    end = beats[rows[Math.min(count - 1, anchor + 40)].beat].at(-1) + 1;
+  }
+  const visible = rows.slice(first, end).map(row => ({
+    ...row, state: row.beat === pos ? 'active' : row.beat < pos ? 'visited' : 'upcoming'
+  }));
+  const boxes = frames.filter(f => f.first < end && f.last >= first && f.last < count);
+  const active = new Set();
+  for (const i of current) {
+    if (rows[i].step.outcome === 'skip') continue;
+    active.add(rows[i].from);
+    active.add(rows[i].to);
+  }
+  const lanes = model.lanes.map(({ id }) =>
+    active.has(id) ? 'active' : model.firstVisit.get(id) < pos ? 'visited' : 'upcoming');
+  return { rows: visible, lanes, frames: boxes, first, end, count, current };
+}
+
+/** @param {object[]} steps */
+function travelMs(steps) {
+  let sync = 0, all = 0;
+  for (const step of steps) {
+    all = Math.max(all, step.dur ?? 1);
+    if (!step.async) sync = Math.max(sync, step.dur ?? 1);
+  }
+  return 900 * Math.min(4, Math.max(0.5, sync || all || 1));
+}
+
+function length(item, tx) {
+  const label = value => Array.from(tx(value).s.replace(/`([^`]+)`/g, '$1')).length;
+  let n = label(item.label ?? item.title);
+  if (item.op) n += label(item.op);
+  for (const block of parseRich(tx(item.text).s)) {
+    const lines = block.type === 'list' ? block.items : [block.children];
+    for (const line of lines) for (const token of line) n += Array.from(token.text ?? '').length;
+  }
+  return n;
+}
+
+/** Shared beat semantics for flow, stage and moment players.
+ * @param {object} cursor @param {object} host @param {object[]} items @param {number[][]} beats
+ */
+function beatPlayer(cursor, host, items, beats) {
+  const flow = !!cursor.resolution;
+  let seekTarget;
+  const marks = beats.map(indices => {
+    const group = indices.map(i => items[i]);
+    const outcome = ['error', 'warn', 'retry', 'wait', 'info', 'ok', 'skip'].find(k => group.some(x => x.outcome === k));
+    return { outcome: outcome ?? 'ok', label: group.map(x => host.tx(x.label ?? x.title).s).join(' · ') };
+  });
+  return {
+    kind: 'beats', key: cursor.key, minPos: flow ? -1 : 0, count: beats.length, beats, marks,
+    get pos() { return cursor.pos; },
+    get fork() { return cursor.fork?.pos ?? null; },
+    diverge: null,
+    ms(b) {
+      const group = beats[b].map(i => items[i]);
+      const chars = group.reduce((sum, item) => sum + length(item, host.tx), 0);
+      return (flow ? travelMs(group) : 900) + Math.max(1200, Math.min(12000, chars * 60));
+    },
+    // A one-beat seek (including a row click) is still instantaneous.
+    moved(last, changed) {
+      if (!changed.has('pos')) return false;
+      const seek = seekTarget === cursor.pos;
+      seekTarget = undefined;
+      return !seek && last + 1 === cursor.pos;
+    },
+    seek(b) {
+      seekTarget = b;
+      host.actions.seek(b);
+    }
+  };
+}
+
+return { participants, sequenceModel, sequencePosition, travelMs, beatPlayer };
+})();
+
 // engine/src/views/sequence/schema.js
-const __vx_57 = (function () {
+const __vx_70 = (function () {
 const { SHAPES, object, array, enumeration, list, record } = __vx_31;
 const { MAX_PARTICIPANTS } = __vx_3;
-const { expandedPaths, ORIGIN } = __vx_54;
-const { participants } = __vx_55;
+const { expandedPaths, ORIGIN } = __vx_48;
+const { participants } = __vx_69;
 
 const base = SHAPES.ViewBase;
 const participant = object({ id: 'Id', name: 'Label', kind: 'Kind' }, 'id', { label: 'name', title: 'name' });
@@ -7954,16 +10749,16 @@ return { schema };
 })();
 
 // engine/src/views/sequence/view.js
-const __vx_58 = (function () {
+const __vx_71 = (function () {
 const { h, icon, on } = __vx_0;
-const { zoomAbout } = __vx_56;
+const { zoomAbout } = __vx_68;
 const { renderLabel, sentence } = __vx_9;
 const { rovingTabindex } = __vx_2;
-const { statusBadge } = __vx_40;
+const { statusBadge } = __vx_41;
 const { effectiveBasis, defaultStatus } = __vx_36;
 const { own } = __vx_31;
-const { schema } = __vx_57;
-const { beatPlayer, sequenceModel, sequencePosition, travelMs } = __vx_55;
+const { schema } = __vx_70;
+const { beatPlayer, sequenceModel, sequencePosition, travelMs } = __vx_69;
 
 /** Adapt the view host to the existing component renderers.
  * @param {object} host @param {object} cursor
@@ -8388,12 +11183,347 @@ const view = { type: 'sequence', create };
 return { context, statusOf, evidence, createStage, view };
 })();
 
+// engine/src/views/timeline/model.js
+const __vx_72 = (function () {
+const { list, own, record } = __vx_31;
+
+/** Unnamed spans and chronology cards need stable handles, never authored dependency ids.
+ * @param {object} view
+ */
+function timelineItems(view) {
+  const events = Array.isArray(view.events);
+  const source = list(events ? view.events : view.spans);
+  const ids = new Set([...source.map(item => item?.id), ...source.map(item => item?.lane)]);
+  for (const lane of list(view.lanes)) ids.add(typeof lane === 'string' ? lane : lane?.id);
+  let next = 1;
+  return source.filter(record).map((item, index) => {
+    let id = item.id;
+    if (!id) {
+      do { id = (events ? 'event.' : 'span.') + next++; } while (ids.has(id));
+    }
+    return {
+      id, index, item, label: events ? item.title : item.label, text: item.text,
+      entity: item.entity, lane: events ? null : item.lane, outcome: item.outcome ?? 'ok',
+      start: events ? item.at : item.start, end: events ? item.at : item.end
+    };
+  });
+}
+
+/** @param {object} view @param {object} [entities] */
+function timelineModel(view, entities) {
+  const items = timelineItems(view);
+  const events = Array.isArray(view.events);
+  const byId = new Map(items.map(item => [item.id, item]));
+  const lanes = events ? [{ id: null }] : (view.lanes ?? Array.from(new Set(items.map(item => item.lane))))
+    .map(lane => typeof lane === 'string' ? { id: lane, label: own(entities, lane)?.name ?? lane } : lane);
+  const groups = new Map();
+  const dependencies = [];
+  for (const item of items) {
+    if (!groups.has(item.start)) groups.set(item.start, []);
+    groups.get(item.start).push(item.index);
+    for (const id of item.item.after ?? []) dependencies.push({ from: byId.get(id).index, to: item.index });
+  }
+  const moments = events ? items.map(item => item.start) : Array.from(groups.keys()).sort((a, b) => a - b);
+  const beats = moments.map((time, i) => events ? [i] : groups.get(time));
+  return { items, lanes, events, byId, dependencies, moments, beats };
+}
+
+/** @param {object} model @param {number} pos */
+function timelinePosition(model, pos) {
+  const time = model.moments[pos];
+  const active = [];
+  const states = model.items.map(item => {
+    if (model.events ? item.index === pos : item.start <= time && time <= item.end) {
+      active.push(item);
+      return 'active';
+    }
+    return (model.events ? item.index < pos : item.end < time) ? 'visited' : 'upcoming';
+  });
+  return { time, states, active };
+}
+
+return { timelineItems, timelineModel, timelinePosition };
+})();
+
+// engine/src/views/timeline/layout.js
+const __vx_73 = (function () {
+/** Place true-duration bars and give short bars their own label space.
+ * @param {object} model @param {number} viewport
+ */
+function timelineLayout(model, viewport) {
+  const { events, items, lanes, moments } = model;
+  const ordinal = events && !items.every(item => typeof item.start === 'number');
+  const min = ordinal ? 0 : Math.min(...items.map(item => item.start));
+  const max = ordinal ? Math.max(0, items.length - 1) : Math.max(...items.map(item => item.end));
+  const gutter = events ? 16 : 160;
+  const label = 212;
+  const width = Math.max(560, viewport - gutter - label - 32, events ? (items.length - 1) * 240 : 0);
+  const scale = Math.max(1, Math.abs(min), Math.abs(max));
+  const x = t => min === max ? 0 : width * ((t / scale - min / scale) / (max / scale - min / scale));
+  const positions = moments.map((time, index) => x(ordinal ? index : time));
+  const boxes = items.map(item => {
+    const left = x(ordinal ? item.index : item.start);
+    const bar = Math.max(8, x(ordinal ? item.index : item.end) - left);
+    return { left, bar, width: Math.max(bar, label), index: item.index };
+  });
+  const tracks = [];
+  for (const lane of lanes) {
+    const sorted = boxes.filter(box => items[box.index].lane === lane.id).sort((a, b) => a.left - b.left);
+    const ends = [];
+    const first = tracks.length;
+    for (const box of sorted) {
+      let row = ends.findIndex(right => right + 16 <= box.left);
+      if (row < 0) row = ends.length;
+      ends[row] = box.left + box.width;
+      box.row = first + row;
+      if (!tracks[box.row]) tracks.push({ lane, boxes: [] });
+      tracks[box.row].boxes.push(box);
+    }
+    if (!sorted.length) tracks.push({ lane, boxes: [] });
+    tracks[first].span = Math.max(1, ends.length);
+  }
+  const ticks = [];
+  if (!ordinal) {
+    const count = min === max ? 0 : Math.floor(width / 120);
+    for (let i = 0; i <= count; i++) {
+      const t = count ? i / count : 0;
+      const value = min * (1 - t) + max * t;
+      ticks.push({ left: width * t, label: String(Number(value.toPrecision(6))) });
+    }
+  }
+  return { tracks, boxes, ticks, positions, width, gutter, total: gutter + width + label + 16 };
+}
+
+/** @param {number[]} positions @param {number} x */
+function nearestMoment(positions, x) {
+  return positions.reduce((best, value, i) =>
+    Math.abs(value - x) < Math.abs(positions[best] - x) ? i : best, 0);
+}
+
+/** Route in the gaps above the rows and inside the lane gutter.
+ * @param {object} model @param {object} layout @param {number[]} top
+ */
+function dependencyRoutes(model, layout, top) {
+  return model.dependencies.map(({ from, to }) => {
+    const a = layout.boxes[from], b = layout.boxes[to];
+    const x1 = a.left + a.bar, x2 = b.left + 4;
+    const y1 = top[from], y2 = top[to];
+    const points = [[x1, y1], [x1, y1 - 10]];
+    if (y1 !== y2) points.push([-8, y1 - 10], [-8, y2 - 10]);
+    points.push([x2, y2 - 10], [x2, y2]);
+    return { from, to, points };
+  });
+}
+
+return { timelineLayout, nearestMoment, dependencyRoutes };
+})();
+
+// engine/src/views/timeline/view.js
+const __vx_74 = (function () {
+const { h, svg, icon, clear } = __vx_0;
+const { renderLabel, renderRich } = __vx_9;
+const { renderCode } = __vx_11;
+const { outcomeBadge } = __vx_41;
+const { beatPlayer } = __vx_69;
+const { context, createStage, evidence, statusOf } = __vx_71;
+const { timelineModel, timelinePosition } = __vx_72;
+const { timelineLayout, nearestMoment, dependencyRoutes } = __vx_73;
+
+function dependencies(board, model, layout, buttons) {
+  if (!model.dependencies.length) return;
+  // Read every anchor once before writing paths.
+  const top = buttons.map(button => button.offsetParent.offsetTop + button.offsetTop);
+  const routes = dependencyRoutes(model, layout, top);
+  const layer = svg('svg', { class: 'vx-time-links', 'aria-hidden': true });
+  for (const { from, to, points } of routes) {
+    const path = svg('path', { dataset: { vxEdge: model.items[from].id + '>' + model.items[to].id } });
+    path.setAttribute('d', 'M' + points.join(' L') + ' m-4 -5 l4 5 4 -5');
+    layer.append(path);
+  }
+  board.append(layer);
+  return { layer, routes };
+}
+
+function create(host) {
+  const def = host.viewDef;
+  const cursor = host.cursor(def.id);
+  const stage = createStage(host, cursor);
+  const { root, scroll, scope } = stage;
+  const model = timelineModel(def, host.doc.entities);
+  let player, layout, head, ctx, last, state, links;
+  const buttons = [];
+
+  function build() {
+    ctx = context(host, cursor);
+    player = beatPlayer(cursor, host, model.items, model.beats);
+    layout = timelineLayout(model, scroll.clientWidth);
+    stage.begin();
+    const board = h('div', { class: 'vx-time-board', style: {
+      inlineSize: layout.total + 'px', '--lane': layout.gutter + 'px'
+    } });
+    const axis = h('button', {
+      type: 'button', class: 'vx-time-axis', dataset: { vxKey: 'axis', vxAction: 'seek' },
+      'aria-label': ctx.t('timeline.axis'),
+      onclick(event) {
+        const x = (event.clientX - axis.getBoundingClientRect().left) / stage.touch.scale;
+        player.seek(event.detail ? nearestMoment(layout.positions, x) : cursor.pos);
+      }
+    }, ...layout.ticks.map(tick => h('bdi', { dir: 'ltr', style: { insetInlineStart: tick.left + 'px' } }, tick.label)));
+    const heading = h('div', { class: 'vx-time-heading', dir: 'ltr' },
+      def.unit ? h('bdi', { dir: 'ltr' }, def.unit) : null,
+      def.measured ? icon('measured') : h('bdi', { dir: ctx.dir }, ctx.t('timeline.illustrative')));
+    board.append(h('div', { class: 'vx-time-top' }, heading, axis));
+    const grid = h('div', { class: 'vx-time-grid' });
+    for (const [row, track] of layout.tracks.entries()) {
+      const line = h('div', { class: 'vx-time-track', style: { gridRow: row + 1 } });
+      if (track.span && track.lane.label) {
+        grid.append(h('div', { class: 'vx-time-lane', dir: 'ltr',
+          style: { gridRow: row + 1 + ' / span ' + track.span } },
+        h('div', { dir: ctx.dir }, renderLabel(track.lane.label, ctx))));
+      }
+      for (const box of track.boxes) {
+        const item = model.items[box.index], span = item.item;
+        const label = h('span', { class: 'vx-time-label', dir: ctx.dir },
+          span.kind ? icon(span.kind) : null, renderLabel(item.label, ctx),
+          model.events ? null : icon(item.outcome), evidence(span, ctx));
+        const button = h('button', {
+          type: 'button', class: 'vx-time-span', dir: 'ltr',
+          dataset: { vxAction: 'select', vxKey: 'span.' + item.id, vxSpan: item.id, vxBox: item.id, vxNode: item.id,
+            vxKind: span.kind, vxOutcome: item.outcome },
+          style: { marginInlineStart: box.left + 'px', inlineSize: box.width + 'px' }
+        }, model.events ? h('bdi', { dir: 'ltr' }, item.start) :
+          h('span', { class: 'vx-time-bar', style: { inlineSize: box.bar + 'px' } }), label);
+        line.append(button);
+        buttons[item.index] = button;
+        stage.register(item.id, button, 'span');
+      }
+      grid.append(line);
+    }
+    head = h('div', { class: 'vx-time-head', 'aria-hidden': true });
+    grid.append(head);
+    board.append(grid);
+    scroll.replaceChildren(board);
+    links = dependencies(grid, model, layout, buttons);
+    stage.finish(id => {
+      const index = model.byId.get(id)?.index;
+      return model.dependencies.filter(dep => dep.from === index || dep.to === index)
+        .map(dep => model.items[dep.from === index ? dep.to : dep.from].id);
+    });
+  }
+
+  function selfCheck() {
+    const findings = stage.instance.selfCheck();
+    if (!links) return findings;
+    const origin = links.layer.getBoundingClientRect();
+    const boxes = buttons.map(button => button.getBoundingClientRect());
+    const scale = stage.touch.scale;
+    for (const { from, to, points } of links.routes) {
+      for (let i = 1; i < points.length; i++) {
+        const [x, y] = points[i - 1], [u, v] = points[i];
+        const left = origin.left + Math.min(x, u) * scale, right = origin.left + Math.max(x, u) * scale;
+        const top = origin.top + Math.min(y, v) * scale, bottom = origin.top + Math.max(y, v) * scale;
+        const hit = boxes.findIndex((box, j) => j !== from && j !== to &&
+          right > box.left && left < box.right && bottom > box.top && top < box.bottom);
+        if (hit >= 0) {
+          findings.push({ type: 'edge-through-node', view: def.id,
+            ids: [from, to, hit].map(j => model.items[j].id), note: 'Dependency crosses a span.' });
+          break;
+        }
+      }
+    }
+    return findings;
+  }
+
+  function update(changed = new Set()) {
+    const rebuild = !layout || changed.has('lang') || changed.has('size');
+    if (rebuild) build();
+    host.motion.cancel(scope);
+    const pos = cursor.pos;
+    state = timelinePosition(model, pos);
+    for (const item of model.items) {
+      const button = buttons[item.index];
+      const phase = state.states[item.index];
+      button.dataset.vxActive = String(phase === 'active');
+      button.dataset.vxState = phase;
+      button.setAttribute('aria-label', [ctx.t('sequence.' + phase), ctx.tx(item.label).s,
+        item.start, model.events ? '' : item.end, def.unit, model.events ? '' : ctx.t('outcome.' + item.outcome)]
+        .filter(v => v !== undefined && v !== '').join(' · '));
+    }
+    stage.emphasis();
+    const x = layout.positions[pos];
+    head.style.insetInlineStart = layout.gutter + x + 'px';
+    head.style.transform = '';
+    if (!rebuild && player.moved(last, changed)) {
+      const delta = layout.positions[last] - x;
+      host.motion.tween({
+        scope, ms: 900 / (host.speed ?? 1), ease: t => t * t * (3 - 2 * t),
+        update(t) { head.style.transform = t === 1 ? '' : 'translateX(' + delta * (1 - t) + 'px)'; }
+      });
+    }
+    if (rebuild || changed.has('pos')) scroll.scrollLeft = (layout.gutter + x) * stage.touch.scale - scroll.clientWidth / 2;
+    last = pos;
+  }
+
+  function panels() {
+    return [{ id: 'spans', tab: 'step', order: 10, title: ctx.t(model.events ? 'timeline.events' : 'timeline.spans'),
+      render(el) {
+        clear(el);
+        for (const active of state.active) {
+          const { item, lane, start, end, label, outcome } = active;
+          const name = model.lanes.find(l => l.id === lane)?.label;
+          const time = model.events ? String(start) : start + ' – ' + end;
+          const card = h('article', { class: 'vx-time-detail', dir: ctx.dir },
+            h('h3', null, renderLabel(label, ctx)), name ? renderLabel(name, ctx) : null,
+            h('bdi', { dir: 'ltr' }, time + (def.unit ? ' ' + def.unit : '')),
+            model.events ? null : outcomeBadge(outcome, ctx), evidence(item, ctx, true));
+          if (item.after?.length) card.append(h('div', null, ctx.t('timeline.after'), ' ',
+            ...item.after.map(id => renderLabel(model.byId.get(id).label, ctx))));
+          if (item.text) card.append(renderRich(item.text, ctx));
+          for (const ref of item.refs ?? []) card.append(renderCode({ ref }, ctx));
+          el.append(card);
+        }
+      }
+    }];
+  }
+
+  function describe(selection) {
+    const active = selection?.type === 'span' && model.byId.get(selection.id);
+    if (!active) return null;
+    const { item, label, lane, start, end, outcome } = active;
+    const name = model.lanes.find(l => l.id === lane)?.label;
+    const unit = def.unit ? ' ' + def.unit : '';
+    const rows = [];
+    if (name) rows.push([ctx.t('timeline.lane'), name]);
+    rows.push([ctx.t('timeline.start'), start + unit]);
+    if (!model.events) {
+      rows.push([ctx.t('timeline.end'), end + unit], [ctx.t('timeline.outcome'), ctx.t('outcome.' + outcome)]);
+    }
+    const blocks = [{ t: 'kv', rows }];
+    if (item.text) blocks.push({ t: 'p', text: item.text });
+    return {
+      title: label, kind: item.kind, status: statusOf(item, ctx).status, refs: item.refs,
+      sections: [{ title: ctx.t(model.events ? 'timeline.events' : 'timeline.spans'), blocks }],
+      data: Object.hasOwn(item, 'data') ? [{ title: label, value: item.data }] : []
+    };
+  }
+  return {
+    ...stage.instance,
+    mount(el) { el.append(root); update(); },
+    update, panels, describe, selfCheck, player: () => player
+  };
+}
+
+const view = { type: 'timeline', create };
+
+return { view };
+})();
+
 // engine/src/views/data/schema.js
-const __vx_59 = (function () {
+const __vx_75 = (function () {
 const { SHAPES, array, object, list, record } = __vx_31;
-const { expandedPaths, expressions } = __vx_54;
+const { expandedPaths, expressions } = __vx_48;
 const { MAX_STAGES, MAX_LINEAGE } = __vx_3;
-const { getPath } = __vx_50;
+const { getPath } = __vx_43;
 
 /** @param {string} end */
 function lineageEnd(end) {
@@ -8551,11 +11681,11 @@ return { lineageEnd, payloadSlot, schema };
 })();
 
 // engine/src/views/data/model.js
-const __vx_60 = (function () {
-const { diffJson, walkJson } = __vx_51;
-const { getPath } = __vx_50;
-const { jsonModel } = __vx_52;
-const { lineageEnd, payloadSlot } = __vx_59;
+const __vx_76 = (function () {
+const { diffJson, walkJson } = __vx_42;
+const { getPath } = __vx_43;
+const { jsonModel } = __vx_44;
+const { lineageEnd, payloadSlot } = __vx_75;
 
 // The JSON component already handles identity-matched arrays and type changes.
 // Keep deletion paths in the old coordinates and marks on both sides separately.
@@ -8625,16 +11755,16 @@ return { dataModel, dataPosition };
 })();
 
 // engine/src/views/data/view.js
-const __vx_61 = (function () {
+const __vx_77 = (function () {
 const { h, icon, clear, on } = __vx_0;
 const { dataText, renderLabel, renderRich } = __vx_9;
-const { getPath } = __vx_50;
-const { renderJson } = __vx_52;
+const { getPath } = __vx_43;
+const { renderJson } = __vx_44;
 const { renderCode } = __vx_11;
-const { beatPlayer } = __vx_55;
-const { context, createStage, evidence, statusOf } = __vx_58;
-const { schema } = __vx_59;
-const { dataModel, dataPosition } = __vx_60;
+const { beatPlayer } = __vx_69;
+const { context, createStage, evidence, statusOf } = __vx_71;
+const { schema } = __vx_75;
+const { dataModel, dataPosition } = __vx_76;
 
 // A collapsed field still has a visible anchor for lineage. The JSON viewer
 // below the anchor owns the full value and all expansion controls.
@@ -8850,8 +11980,459 @@ const view = { type: 'data', create };
 return { view };
 })();
 
+// engine/src/views/compare/view.js
+const __vx_78 = (function () {
+const { h, icon } = __vx_0;
+const { renderLabel, renderRich } = __vx_9;
+const { statusBadge } = __vx_41;
+const { view: notes } = __vx_67;
+const { view: sequence } = __vx_71;
+const { view: timeline } = __vx_74;
+const { view: data } = __vx_77;
+const { view: changes } = __vx_58;
+const { createPanes } = __vx_56;
+
+function ribbon(ctx) {
+  return h('span', { class: 'vc-best' }, icon('ribbon'), ctx.t('compare.best'));
+}
+
+function criteria(view, el, ctx) {
+  if (view.criteria?.length) {
+    const rows = h('tbody');
+    for (const row of view.criteria) {
+      const name = h('th', null, renderLabel(row.name, ctx), statusBadge(row.status, ctx),
+        row.note && h('div', { class: 'vc-note' }, renderRich(row.note, ctx)));
+      const different = new Set(row.values.map(value => ctx.tx(value).s)).size > 1;
+      rows.append(h('tr', { dataset: { vxDifferent: different } }, name,
+        ...row.values.map((value, i) => h('td', { dataset: { vxBest: i === row.best } },
+          renderRich(value, ctx), i === row.best && ribbon(ctx)))));
+    }
+    const titles = view.panes.map(pane => h('th', null, renderLabel(pane.title, ctx)));
+    el.append(h('div', { class: 'vx-scroll', tabindex: 0 },
+      h('table', { class: 'vc-table' }, h('thead', null, h('tr', null,
+        h('th', null, ctx.t('compare.criterion')), ...titles)), rows)));
+  }
+  if (view.verdict) el.append(h('h3', null, ctx.t('compare.verdict')), renderRich(view.verdict, ctx));
+  if (view.chooseWhen?.length) {
+    el.append(h('h3', null, ctx.t('compare.when')));
+    for (const { pick, when } of view.chooseWhen) {
+      el.append(h('article', { class: 'vx-card' }, h('strong', null, renderLabel(pick, ctx)), renderRich(when, ctx)));
+    }
+  }
+}
+
+function create(host) {
+  const { doc, viewDef: view } = host;
+  const views = new Map(doc.views.map(v => [v.id, v]));
+  const panes = view.panes.map((p, i) => ({ ...p, title: () => p.title, def: views.get(p.view),
+    key: view.id + '#' + i }));
+  const types = new Map([['notes', notes], ['sequence', sequence], ['timeline', timeline],
+    ['data', data], ['changes', changes]]);
+  const stage = createPanes(host, panes, {
+    child(pane) {
+      const def = pane.def;
+      return types.get(def.type).create({
+        ...host, mode: 'pane', viewDef: def, cursor: () => pane.cursor,
+        get speed() { return host.speed; },
+        get selection() {
+          const sel = host.selection;
+          return sel?.viewId ? { ...sel, viewId: def.id } : sel;
+        },
+        get pendingPrediction() { return host.pendingPrediction; }
+      });
+    }
+  });
+  return {
+    ...stage,
+    panels() {
+      return [{ id: 'criteria', tab: 'doc', title: host.t('compare.criteria'), order: 10,
+        render: (el, ctx) => criteria(view, el, ctx) }];
+    }
+  };
+}
+
+const view = { type: 'compare', create };
+
+return { view };
+})();
+
+// engine/src/views/compare/schema.js
+const __vx_79 = (function () {
+const { SHAPES, object, array, list, record } = __vx_31;
+const { MAX_CRITERIA, MAX_PANES, MIN_PANES } = __vx_3;
+const { detached, viewInfo } = __vx_48;
+const { coerceInput, defaultsOf, overlay } = __vx_16;
+const { evalExpr, parseExpr } = __vx_8;
+const { schema: graph } = __vx_59;
+
+const base = SHAPES.ViewBase;
+const pane = object({ title: 'Label', view: 'Id', scenario: 'Id', values: SHAPES.Scenario.fields.given,
+  hue: SHAPES.Legend.fields.hue }, 'title view', base.aliases);
+const criterion = object({ name: 'Label', values: array('Text'), best: { kind: 'union', items: ['Number', 'Null'] },
+  note: 'Text', status: 'Status' }, 'name values', { label: 'name', title: 'name' });
+
+function targets(view, ctx) {
+  const index = new Map(list(ctx.doc.views).filter(v => record(v) && v.type !== 'compare').map(v => [v.id, v]));
+  return list(view.panes).slice(0, MAX_PANES).map(p => index.get(p?.view));
+}
+
+function normalize(view, ctx) {
+  if (view.level === undefined) view.level = 5;
+  if (view.align !== undefined) return;
+  const shared = new Set();
+  // A forward reference may still have shorthand nodes or an inline flow.
+  view.align = targets(view, ctx).some(target => {
+    if (target?.type !== 'graph') return false;
+    let nodes = target.nodes;
+    if (nodes === undefined) {
+      const copy = detached(target);
+      graph.normalize(copy, { ...ctx, addFlow: id => id,
+        flowById: id => record(target.flow) ? target.flow : ctx.flowById(id) });
+      nodes = copy.nodes;
+    }
+    const ids = new Set(list(nodes).map(n => typeof n === 'string' ? n : n?.id).filter(Boolean));
+    for (const id of ids) {
+      if (shared.has(id)) return true;
+      shared.add(id);
+    }
+    return false;
+  });
+}
+
+function sameOptions(a, b) {
+  if (a === b) return true;
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+  return a.every((o, i) => {
+    const p = b[i];
+    if (o?.value !== p?.value) return false;
+    if (!record(o?.label) || !record(p?.label)) return o?.label === p?.label;
+    return o.label.ar === p.label.ar && o.label.en === p.label.en;
+  });
+}
+
+function fits(input, value, scope) {
+  if (!input || !coerceInput(input, value).ok) return false;
+  if (input.type === 'list' && !Array.isArray(value)) return false;
+  if (['number', 'range'].includes(input.type) && typeof value !== 'number') return false;
+  if (!input.validate) return true;
+  const result = parseExpr(input.validate);
+  return !result.error && !!evalExpr(result.ast, scope).value;
+}
+
+function validate(view, ctx) {
+  const count = list(view.panes).length;
+  if (count < MIN_PANES || count > MAX_PANES) ctx.report('E060', 'panes', count);
+  const controls = new Map();
+  targets(view, ctx).forEach((target, i) => {
+    const p = view.panes[i], path = 'panes[' + i + ']';
+    if (!target) return ctx.report('E060', path + '.view', p?.view);
+    if (!record(p)) return;
+    const flow = ctx.flow(target.flow);
+    const scenario = list(flow?.scenarios).find(s => s?.id === (p.scenario ?? target.scenario));
+    if (p.scenario !== undefined && !scenario) ctx.report('E043', path + '.scenario', p.scenario);
+    const inputs = list(flow?.inputs ?? target.inputs ?? target.params).filter(record);
+    const byId = new Map();
+    for (const input of inputs) {
+      byId.set(input.id, input);
+      const other = controls.get(input.id);
+      if (other && (other.type !== input.type || !sameOptions(other.options, input.options))) {
+        ctx.report('E065', path + '.view', input.id);
+      }
+      controls.set(input.id, input);
+    }
+    if (!record(p.values)) return;
+    const scope = overlay(overlay(defaultsOf(inputs), scenario?.given ?? target.values), p.values);
+    for (const [id, value] of Object.entries(p.values)) {
+      if (!fits(byId.get(id), value, scope)) ctx.report('E046', path + '.values.' + id, id);
+    }
+  });
+  list(view.criteria).forEach((row, i) => {
+    const path = 'criteria[' + i + ']';
+    if (list(row?.values).length !== count) ctx.report('E060', path + '.values', count);
+    const best = row?.best;
+    if (best != null && (!Number.isInteger(best) || best < 0 || best >= count)) ctx.report('E060', path + '.best', best);
+  });
+}
+
+const schema = {
+  type: 'compare', figure: false, modes: ['compare'],
+  shape: object({ ...base.fields, type: { kind: 'const', value: 'compare' },
+    panes: array(pane, MAX_PANES, MIN_PANES), align: 'Boolean', criteria: array(criterion, MAX_CRITERIA),
+    verdict: 'Text', chooseWhen: array(object({ pick: 'Label', when: 'Text' }, 'pick when'))
+  }, 'id type title panes', base.aliases),
+  normalize, validate,
+  // Pane references have the more specific E060 rule above.
+  refs() { return []; },
+  addressables(view, ctx) {
+    const items = new Map();
+    for (const target of targets(view, ctx)) {
+      if (!target) continue;
+      for (const item of viewInfo(ctx.doc, target).elements) items.set(item.type + ':' + item.id, item);
+    }
+    return [...items.values()];
+  },
+  cursors(view, ctx) {
+    const cursors = [{ key: view.id }];
+    targets(view, ctx).forEach((target, i) => {
+      if (target?.type === 'timeline' || target?.stages) cursors.push({ key: view.id + '#' + i });
+      if (typeof target?.flow !== 'string') return;
+      const p = view.panes[i];
+      cursors.push({ key: view.id + '#' + i, flowId: target.flow,
+        scenario: p.scenario ?? target.scenario, values: p.values });
+    });
+    return cursors;
+  }
+};
+
+return { schema };
+})();
+
+// engine/src/views/compare/strings.js
+const __vx_80 = (function () {
+const strings = {
+  ar: { criterion: 'المعيار' },
+  en: { criterion: 'Criterion' }
+};
+
+return { strings };
+})();
+
+// engine/src/core/tree.js
+const __vx_81 = (function () {
+const { checkTree, visibleText } = __vx_17;
+const { on } = __vx_0;
+
+/**
+ * @param {HTMLElement} root
+ * @param {(event:object)=>void} send
+ * @returns {{render:(tree:object)=>{ok:boolean,error:string|null},destroy:()=>void}}
+ */
+function createTreeRenderer(root, send) {
+  const data = new WeakMap();
+  const keys = new WeakMap();
+  let frame = null;
+  let move;
+
+  function emit(el, name, type, event) {
+    const message = { name, type };
+    if (data.has(el)) message.data = data.get(el);
+    if (type === 'keydown') message.key = event.code;
+    else {
+      const box = root.getBoundingClientRect();
+      message.x = event.clientX - box.left;
+      message.y = event.clientY - box.top;
+    }
+    if (type !== 'pointermove') return send(message);
+    move = message;
+    if (frame === null) {
+      frame = requestAnimationFrame(() => {
+        frame = null;
+        send(move);
+      });
+    }
+  }
+
+  function build(node, keyed) {
+    if (typeof node === 'string') return document.createTextNode(visibleText(node));
+    const el = node.ns === 'html' ? document.createElement(node.tag)
+      : document.createElementNS('http://www.w3.org/2000/svg', node.tag);
+    if (node.tag === 'button') el.type = 'button';
+    for (const [name, value] of Object.entries(node.attrs)) {
+      switch (name) {
+        case 'key':
+          keys.set(el, value);
+          keyed.set(value, el);
+          break;
+        case 'data': data.set(el, value); break;
+        case 'on':
+          for (const [type, handler] of Object.entries(value)) {
+            on(el, type, event => emit(el, handler, type, event));
+          }
+          break;
+        case 'style':
+          for (const [prop, css] of Object.entries(value)) el.style.setProperty(prop, css);
+          break;
+        case 'class':
+          for (const token of value.split(/\s+/)) el.classList.add('vxc-' + token);
+          break;
+        case 'disabled': el.disabled = value; break;
+        default: el.setAttribute(name, visibleText(String(value)));
+      }
+    }
+    for (const child of node.children) el.appendChild(build(child, keyed));
+    return el;
+  }
+
+  function cancelMove() {
+    if (frame !== null) cancelAnimationFrame(frame);
+    frame = null;
+    move = null;
+  }
+
+  function render(tree) {
+    const result = checkTree(tree);
+    if (!result.ok) return result;
+    const keyed = new Map();
+    const next = build(tree, keyed);
+    const active = document.activeElement;
+    const restore = active !== root && root.contains(active);
+    const path = [];
+    if (restore && !keys.has(active)) {
+      for (let el = active; el !== root; el = el.parentNode) {
+        path.unshift(Array.prototype.indexOf.call(el.parentNode.childNodes, el));
+      }
+    }
+    cancelMove();
+    root.replaceChildren(next);
+    if (restore) {
+      const target = keys.has(active) ? keyed.get(keys.get(active)) :
+        path.reduce((el, index) => el?.childNodes[index], root);
+      target?.focus?.({ preventScroll: true });
+    }
+    return result;
+  }
+
+  return { render, destroy() { cancelMove(); root.replaceChildren(); } };
+}
+
+return { createTreeRenderer };
+})();
+
+// engine/src/views/custom/view.js
+const __vx_82 = (function () {
+const { h } = __vx_0;
+const { createTreeRenderer } = __vx_81;
+const { componentContext, inputToggle, environment, observeStage, errorCard } = __vx_15;
+
+function create(host) {
+  const { viewDef: def, sandbox } = host;
+  const ctx = componentContext(host);
+  const cursor = host.cursor(def.id);
+  let root, stage, tree, session, stop, sent;
+  let disposed = false, failed = false;
+
+  function env() {
+    return { ...environment(stage, ctx), inputs: cursor.inputs, data: def.data };
+  }
+
+  function fail(error) {
+    if (disposed || failed) return;
+    failed = true;
+    tree.destroy();
+    stage.replaceChildren(errorCard(host, error));
+    if (session) sandbox.close(session);
+    session = null;
+  }
+
+  function refresh() {
+    if (disposed || !session || failed) return;
+    const next = env();
+    if (Object.keys(next).every(k => next[k] === sent[k])) return;
+    sent = next;
+    session.render(next).catch(fail);
+  }
+
+  async function open() {
+    try {
+      sent = env();
+      const handle = await sandbox.openView(def.code.file, {
+        env: sent, entities: Object.keys(host.doc.entities ?? {}),
+        select(id) {
+          if (!disposed && !failed) host.actions.select({ type: 'entity', id }, 'reader');
+        },
+        onTree(value) {
+          if (disposed || failed) return;
+          const result = tree.render(value);
+          if (!result.ok) fail(result.error);
+        }
+      });
+      if (disposed || failed) return sandbox.close(handle);
+      session = handle;
+      refresh();
+    } catch (error) {
+      fail(error);
+    }
+  }
+
+  function mount(el) {
+    stage = h('div', {
+      class: 'vx-custom-tree', dataset: { vxTree: '' }, role: 'group', 'aria-label': host.tx(def.title).s,
+      style: def.height ? { blockSize: def.height + 'px', flex: 'none' } : {}
+    }, host.t('custom.loading'));
+    root = h('section', { class: 'vx-scroll-stage vx-code-stage vx-custom' },
+      inputToggle(host, def.inputs), stage);
+    el.replaceChildren(root);
+    tree = createTreeRenderer(stage, event => session?.event(event).catch(fail));
+    stop = observeStage(host, stage, refresh);
+    open();
+  }
+
+  return {
+    mount,
+    update(changed) {
+      if (changed.has('lang')) {
+        stage.setAttribute('aria-label', host.tx(def.title).s);
+        root.querySelector('.vx-code-inputs')?.replaceWith(inputToggle(host, def.inputs));
+      }
+      refresh();
+    },
+    player: () => null,
+    inputs: () => ({ list: def.inputs ?? [], apply: 'live' }),
+    reveal: () => null, focus() {},
+    selfCheck: () => host.checkDom(root),
+    unmount() {
+      disposed = true;
+      stop();
+      tree.destroy();
+      if (session) sandbox.close(session);
+    }
+  };
+}
+
+const view = { type: 'custom', create };
+
+return { view };
+})();
+
+// engine/src/views/custom/schema.js
+const __vx_83 = (function () {
+const { SHAPES, object } = __vx_31;
+const { MIN_HEIGHT, MAX_HEIGHT } = __vx_3;
+const { codeFile, checkFile, checkInputs } = __vx_37;
+
+const base = SHAPES.ViewBase;
+const schema = {
+  type: 'custom', figure: false,
+  shape: object({
+    ...base.fields, type: { kind: 'const', value: 'custom' },
+    code: codeFile, data: 'Json', inputs: SHAPES.Flow.fields.inputs,
+    height: { kind: 'number', min: MIN_HEIGHT, max: MAX_HEIGHT }
+  }, 'id type title code', base.aliases),
+  normalize(view) { if (view.level === undefined) view.level = 3; },
+  validate(view, ctx) {
+    checkFile(view.code, 'code', ctx);
+    checkInputs(view.inputs, 'inputs', ctx);
+  },
+  refs() { return []; },
+  addressables() { return []; },
+  cursors(view) { return [{ key: view.id }]; }
+};
+
+return { schema };
+})();
+
+// engine/src/views/custom/strings.js
+const __vx_84 = (function () {
+const strings = {
+  ar: { loading: 'جارٍ التشغيل…', hide: 'إخفاء المدخلات' },
+  en: { loading: 'Starting…', hide: 'Hide inputs' }
+};
+
+return { strings };
+})();
+
 // engine/src/views/data/strings.js
-const __vx_62 = (function () {
+const __vx_85 = (function () {
 const strings = {
   ar: { stage: 'المرحلة', lineage: 'مسار الحقول', before: 'قبل', after: 'بعد', input: 'المدخل', output: 'المخرج' },
   en: { stage: 'Stage', lineage: 'Field lineage', before: 'Before', after: 'After', input: 'Input', output: 'Output' }
@@ -8861,7 +12442,7 @@ return { strings };
 })();
 
 // engine/src/core/measure.js
-const __vx_63 = (function () {
+const __vx_86 = (function () {
 const { h, on } = __vx_0;
 
 /**
@@ -8945,437 +12526,8 @@ function createMeasure(relayout) {
 return { bilingualLabel, createMeasure };
 })();
 
-// engine/src/views/graph/model.js
-const __vx_64 = (function () {
-const { edgeKey, isId } = __vx_4;
-const { list, own, record } = __vx_31;
-
-/** Build the containment and coverage indexes once per view.
- * @param {object} view @returns {object}
- */
-function topology(view) {
-  const nodes = new Map(), groups = new Map(), parent = new Map(), covers = new Map();
-  const declared = new Set();
-  for (const n of list(own(view, 'nodes'))) {
-    const id = typeof n === 'string' ? n : own(n, 'id');
-    if (!isId(id)) continue;
-    nodes.set(id, typeof n === 'string' ? { id } : n);
-    if (isId(own(n, 'group'))) parent.set(id, n.group);
-    for (const key of list(own(n, 'covers'))) if (!covers.has(key)) covers.set(key, id);
-  }
-  for (const g of list(own(view, 'groups'))) {
-    if (!isId(own(g, 'id'))) continue;
-    groups.set(g.id, g);
-    if (own(g, 'collapsed')) declared.add(g.id);
-    if (isId(own(g, 'parent'))) parent.set(g.id, g.parent);
-    for (const key of list(own(g, 'nodes'))) if (nodes.has(key)) parent.set(key, g.id);
-  }
-  const ancestors = new Map(), members = new Map();
-  for (const key of [...nodes.keys(), ...groups.keys()]) {
-    const chain = [];
-    for (let p = parent.get(key); groups.has(p) && !chain.includes(p); p = parent.get(p)) {
-      chain.unshift(p);
-      if (nodes.has(key)) members.set(p, (members.get(p) ?? 0) + 1);
-    }
-    ancestors.set(key, chain);
-  }
-  return { nodes, groups, parent, covers, ancestors, declared, members };
-}
-
-/** @param {object} index @param {string} key @param {Set<string>} [collapsed]
- * @returns {{how:string,id:string|null}}
- */
-function resolveEndpoint(index, key, collapsed = index.declared) {
-  const direct = index.nodes.has(key);
-  const id = direct ? key : index.covers.get(key);
-  if (!id) return { how: 'off', id: null };
-  const group = index.ancestors.get(id).find(g => collapsed.has(g));
-  return group ? { how: 'group', id: group } : { how: direct ? 'node' : 'covers', id };
-}
-
-/** @param {object} view @returns {object[]} */
-function keyedEdges(view) {
-  const counts = new Map();
-  const edges = [];
-  for (const edge of list(own(view, 'edges'))) {
-    if (!record(edge)) continue;
-    const pair = edgeKey(own(edge, 'from'), own(edge, 'to'));
-    if (!pair) continue;
-    const n = (counts.get(pair) ?? 0) + 1;
-    counts.set(pair, n);
-    edges.push({ ...edge, key: own(edge, 'id') ?? edgeKey(edge.from, edge.to, n) });
-  }
-  return edges;
-}
-
-/** @param {number} scale @returns {string} */
-function zoomBand(scale) {
-  return scale < 0.5 ? 'blocks' : scale < 0.85 ? 'compact' : 'full';
-}
-
-/** @param {object} node @param {object} entities @returns {string[]} */
-function filtersOf(node, entities) {
-  const tags = list(own(own(entities, node.id), 'tags')).filter(tag => typeof tag === 'string');
-  const kind = own(node, 'kind'), status = own(node, 'status');
-  return [...(typeof kind === 'string' ? ['kind:' + kind] : []), ...(typeof status === 'string' ? ['status:' + status] : []),
-    ...tags.map(tag => 'tag:' + tag)];
-}
-
-/** Filters are an emphasis layer. They never remove a playback endpoint.
- * @param {object} view
- * @param {{collapsed?:Set<string>,filters?:Set<string>,level?:number,zoom?:number,band?:string,entities?:object}} [options]
- * @returns {object}
- */
-function visibleModel(view, options = {}) {
-  const index = topology(view);
-  const band = options.band ?? zoomBand(options.zoom ?? 1);
-  const collapsed = new Set(options.collapsed ?? index.declared);
-  if (band === 'blocks') {
-    for (const id of index.groups.keys()) if (!index.parent.has(id)) collapsed.add(id);
-  }
-  const representative = new Map(), matches = new Set();
-  for (const [id, chain] of index.ancestors) {
-    representative.set(id, chain.find(g => collapsed.has(g)) ?? id);
-  }
-  const nodes = [], groups = [], edges = [];
-  for (const [id, node] of index.nodes) {
-    const visible = representative.get(id);
-    if (!options.filters?.size || filtersOf(node, options.entities).some(f => options.filters.has(f))) {
-      matches.add(visible);
-    }
-    if (visible === id) nodes.push({ ...node, group: index.parent.get(id), dimmed: !matches.has(id) });
-  }
-  for (const [id, group] of index.groups) {
-    if (representative.get(id) !== id) continue;
-    groups.push({ ...group, collapsed: collapsed.has(id), count: index.members.get(id) ?? 0,
-      depth: index.ancestors.get(id).length, dimmed: collapsed.has(id) && !matches.has(id) });
-  }
-  const bundles = new Map(), byKey = new Map(), pairs = new Map();
-  for (const edge of keyedEdges(view)) {
-    const from = representative.get(edge.from), to = representative.get(edge.to);
-    if (!from || !to || (from === to && (edge.from !== from || edge.to !== to))) continue;
-    const pair = edgeKey(from, to);
-    const bundle = collapsed.has(from) || collapsed.has(to);
-    const bucket = pair + (edge.bidir ? ':both' : '');
-    let item = bundle && bundles.get(bucket);
-    if (!item) {
-      item = { ...edge, from, to, count: 0, keys: [] };
-      edges.push(item);
-      if (!pairs.has(pair)) pairs.set(pair, item);
-      if (bundle) bundles.set(bucket, item);
-    }
-    item.keys.push(edge.key);
-    item.count++;
-    byKey.set(edge.key, item);
-  }
-  return { id: view.id, layout: view.layout ?? {}, level: options.level ?? view.level, band,
-    nodes, groups, edges, index, representative, matches, collapsed, byKey, pairs };
-}
-
-/** @param {object} model @param {object} step @returns {object} */
-function connection(model, step) {
-  const resolve = key => resolveEndpoint(model.index, key, model.collapsed).id;
-  if (step.at) return { to: resolve(step.at), local: true, outside: !resolve(step.at) };
-  const from = resolve(step.from), to = resolve(step.to);
-  if (!from || !to) return { from, to, outside: true };
-  if (from === to) return { to, local: true };
-  const via = isId(step.via) && model.byKey.get(step.via);
-  const edge = via && ((via.from === from && via.to === to) || (via.to === from && via.from === to))
-    ? via : model.pairs.get(edgeKey(from, to)) ?? model.pairs.get(edgeKey(to, from));
-  return { from, to, edge: edge?.key, reverse: edge?.to === from, temporary: !edge };
-}
-
-return { topology, resolveEndpoint, keyedEdges, zoomBand, filtersOf, visibleModel, connection };
-})();
-
-// engine/src/views/graph/schema.js
-const __vx_65 = (function () {
-const { SHAPES, array, enumeration, object, own, list, record } = __vx_31;
-const { MAX_NODES, MAX_GROUPS, MAX_EDGES, MAX_GROUP_DEPTH, MIN_GRID_COORD, MAX_GRID_COORD, MIN_MANUAL_COORD, MAX_MANUAL_COORD } = __vx_3;
-const { expandedPaths, detached } = __vx_54;
-const { isId, stepId } = __vx_4;
-const { defaultStatus } = __vx_36;
-const { parseRef } = __vx_5;
-const { topology, resolveEndpoint, keyedEdges, visibleModel, connection } = __vx_64;
-
-const variants = new Map([
-  ['architecture', ['layered', 'TB', 'flow', 'process']],
-  ['flowchart', ['layered', 'TB', 'flow', 'process']],
-  ['state', ['layered', 'LR', 'transition', 'state']],
-  ['dependency', ['layered', 'LR', 'dependency', 'process']],
-  ['concept', ['radial', 'TB', 'relation', 'concept']],
-  ['erd', ['layered', 'LR', 'relation', 'data']],
-  ['class', ['layered', 'TB', 'relation', 'data']],
-  ['tree', ['layered', 'TB', 'contains', 'process']],
-  ['network', ['layered', 'LR', 'flow', 'network']]
-]);
-const row = object({ name: 'String', type: 'String', key: enumeration('pk fk uk'), note: 'Label' }, 'name');
-const nodeShape = object({
-  id: 'Id', name: 'Label', kind: 'Kind', icon: 'BuiltinKind', sub: 'Label', summary: 'Text',
-  covers: array('Id'), group: 'Id', rows: array(row), status: 'Status', emphasis: enumeration('primary muted'),
-  x: 'Number', y: 'Number', drill: 'Id'
-}, 'id', SHAPES.Entity.aliases);
-const groupShape = object({
-  id: 'Id', label: 'Label', kind: enumeration('boundary layer lane zone'), parent: 'Id',
-  nodes: array('Id'), collapsed: 'Boolean', summary: 'Text'
-}, 'id label', { name: 'label', title: 'label', description: 'summary', desc: 'summary', text: 'summary' });
-const edgeShape = object({
-  id: 'Id', from: 'Id', to: 'Id', label: 'Label',
-  kind: enumeration('flow async return data event dependency contains inherits implements relation transition sync'),
-  card: { kind: 'tuple', items: ['String', 'String'] }, bidir: 'Boolean', status: 'Status', text: 'Text', refs: 'Refs'
-}, 'from to', SHAPES.Step.aliases);
-const shape = object({
-  ...SHAPES.ViewBase.fields, type: { kind: 'const', value: 'graph' },
-  variant: enumeration([...variants.keys()].join(' ')),
-  layout: object({ mode: enumeration('layered lanes radial grid manual'), dir: enumeration('TB LR'),
-    spacing: enumeration('compact normal roomy'), sameAs: 'Id' }),
-  nodes: array({ kind: 'union', items: ['Id', nodeShape] }, MAX_NODES),
-  groups: array(groupShape, MAX_GROUPS), edges: array(edgeShape, MAX_EDGES),
-  flow: { kind: 'union', items: ['Id', 'Flow'] }, scenario: 'Id'
-}, 'id type title', SHAPES.ViewBase.aliases);
-
-function fill(item, key, value) {
-  if (own(item, key) === undefined && value != null) item[key] = value;
-}
-
-function status(ctx, owner, basis) {
-  const refs = own(owner, 'refs') ?? own(owner, 'ref');
-  const disk = (Array.isArray(refs) ? refs : [refs]).some(ref =>
-    own(ctx.doc.rendered?.sources, parseRef(ref)?.src)?.origin === 'disk');
-  return defaultStatus(basis, disk);
-}
-
-// View normalization runs before the shared flow pass assigns step ids.
-function stepsOf(flow) {
-  const scenarios = list(own(flow, 'scenarios')).filter(record).map(s => {
-    let ordinal = 0;
-    return { id: s.id, extends: s.extends, upto: s.upto, steps: list(s.steps).map(step => {
-      if (!record(step) || step.use !== undefined) return step;
-      ordinal++;
-      return { ...step, id: step.id ?? stepId(s.id, ordinal) };
-    }) };
-  });
-  const paths = expandedPaths({ scenarios });
-  return scenarios.flatMap(s => paths.get(s.id)?.steps ?? []);
-}
-
-function deriveEdges(view, steps, kind) {
-  const index = topology(view);
-  const open = new Set();
-  const pairs = new Map();
-  for (const step of steps) {
-    if (!step.from || !step.to) continue;
-    const from = resolveEndpoint(index, step.from, open).id;
-    const to = resolveEndpoint(index, step.to, open).id;
-    if (!from || !to || from === to) continue;
-    const pair = [from, to].sort().join('>');
-    if (!pairs.has(pair)) pairs.set(pair, Object.assign(Object.create(null), { from, to, kind: 'async' }));
-    if (!step.async && !['event', 'emit'].includes(step.kind)) pairs.get(pair).kind = kind;
-  }
-  return [...pairs.values()];
-}
-
-function normalize(view, ctx) {
-  fill(view, 'level', 2);
-  fill(view, 'variant', 'architecture');
-  const [mode, dir, edgeKind, nodeKind] = variants.get(view.variant) ?? variants.get('architecture');
-  fill(view, 'layout', Object.create(null));
-  if (record(view.layout)) {
-    fill(view.layout, 'mode', mode);
-    fill(view.layout, 'dir', dir);
-    fill(view.layout, 'spacing', 'normal');
-  }
-  if (record(view.flow) && isId(view.id)) view.flow = ctx.addFlow(view.id + '.flow', view.flow);
-  const flow = ctx.flowById(view.flow);
-  const steps = flow && (view.nodes === undefined || view.edges === undefined) ? stepsOf(flow) : [];
-  if (view.nodes === undefined) {
-    const ids = new Set();
-    for (const g of list(view.groups)) for (const id of list(g?.nodes)) if (isId(id)) ids.add(id);
-    for (const s of steps) for (const id of [s.from, s.to, s.at]) if (isId(id)) ids.add(id);
-    view.nodes = [...ids];
-  }
-  for (const [i, raw] of list(view.nodes).entries()) {
-    const n = typeof raw === 'string' ? detached({ id: raw }) : raw;
-    if (!record(n)) continue;
-    view.nodes[i] = n;
-    const entity = ctx.entity(n.id);
-    for (const key of ['name', 'kind', 'icon', 'sub', 'summary', 'status', 'drill']) {
-      const aliases = Object.keys(nodeShape.aliases).filter(k => nodeShape.aliases[k] === key);
-      if (aliases.some(k => own(n, k) !== undefined)) continue;
-      const alias = aliases.find(k => own(entity, k) !== undefined);
-      fill(n, key, detached(own(entity, key) ?? own(entity, alias)));
-    }
-    fill(n, 'kind', nodeKind);
-    fill(n, 'status', entity && status(ctx, entity, ctx.doc.meta?.basis) || defaultStatus(view.basis, false));
-  }
-  for (const g of list(view.groups)) {
-    if (!record(g)) continue;
-    fill(g, 'kind', 'boundary');
-    fill(g, 'collapsed', false);
-  }
-  if (view.edges === undefined && flow) view.edges = deriveEdges(view, steps, edgeKind);
-  for (const e of list(view.edges)) {
-    if (!record(e)) continue;
-    if (e.kind === 'sync') e.kind = 'flow';
-    fill(e, 'kind', edgeKind);
-    fill(e, 'bidir', false);
-    fill(e, 'status', status(ctx, e, view.basis));
-  }
-}
-
-function refs(view) {
-  const refs = [];
-  if (view.flow !== undefined) refs.push({ path: 'flow', space: 'flow', id: view.flow });
-  if (view.scenario !== undefined) refs.push({ path: 'scenario', space: 'scenario', id: view.scenario });
-  for (const [i, n] of list(view.nodes).entries()) {
-    if (n?.drill !== undefined) refs.push({ path: `nodes[${i}].drill`, space: 'view', id: n.drill });
-  }
-  return refs;
-}
-
-function cursors(view) {
-  const flowId = own(view, 'flow');
-  if (!isId(flowId)) return [];
-  return view.scenario === undefined ? [{ key: flowId, flowId }] :
-    [{ key: flowId + '@' + view.id, flowId, scenario: view.scenario }];
-}
-
-function addressables(view, ctx) {
-  const { nodes, groups } = topology(view);
-  const targets = [];
-  for (const [id, n] of nodes) {
-    targets.push({ id, type: 'entity', entity: ctx.entity(id) ? id : undefined, label: n.name });
-  }
-  for (const [id, g] of groups) targets.push({ id, type: 'group', label: g.label });
-  for (const e of keyedEdges(view)) targets.push({ id: e.key, type: 'edge', label: e.label ?? e.key });
-  return targets;
-}
-
-/** @param {object} view @param {string} id @param {object} ctx
- * @param {Set<string>} [collapsed] @returns {{how:string,id:string|null}}
- */
-function endpoint(view, id, ctx, collapsed) {
-  return resolveEndpoint(topology(view), id, collapsed);
-}
-
-function validate(view, ctx) {
-  const { report } = ctx;
-  const nodes = list(view.nodes), groups = list(view.groups), edges = list(view.edges);
-  if (!nodes.length) report('E030', 'nodes', 'No nodes');
-  if (nodes.length > MAX_NODES || groups.length > MAX_GROUPS || edges.length > MAX_EDGES) return;
-  const model = visibleModel(view);
-  const ids = new Set(), members = new Map(), occupied = new Set(), covered = new Set();
-  const index = model.index;
-  function register(id, field) {
-    if (!isId(id)) return;
-    if (ids.has(id)) report('E010', field + '.id', id);
-    ids.add(id);
-  }
-  function assign(id, group, path) {
-    if (!index.nodes.has(id) || !index.groups.has(group) || (members.has(id) && members.get(id) !== group)) {
-      report('E032', path, id);
-    } else {
-      members.set(id, group);
-      occupied.add(group);
-    }
-  }
-  const mode = view.layout?.mode;
-  for (const [i, n] of nodes.entries()) {
-    if (!record(n)) continue;
-    const p = `nodes[${i}]`;
-    register(n.id, p);
-    if (!ctx.entity(n.id) && n.name === undefined) report('E030', p, n.id);
-    if (n.group !== undefined) assign(n.id, n.group, p + '.group');
-    for (const [j, key] of list(n.covers).entries()) {
-      if (covered.has(key) || index.nodes.has(key)) report('E030', `${p}.covers[${j}]`, key);
-      covered.add(key);
-    }
-    if (mode === 'manual' || mode === 'grid') {
-      for (const k of ['x', 'y']) {
-        const v = n[k];
-        if (v === undefined) report('E004', p + '.' + k, k);
-        else if (!Number.isFinite(v) || (mode === 'grid'
-          ? !Number.isInteger(v) || v < MIN_GRID_COORD || v > MAX_GRID_COORD
-          : v < MIN_MANUAL_COORD || v > MAX_MANUAL_COORD)) report('E005', p + '.' + k, v);
-      }
-    }
-    const names = typeof n.name === 'string' ? [n.name] : Object.values(n.name ?? {});
-    if (names.some(s => typeof s === 'string' && s.length > 48)) report('W210', p + '.name', n.name);
-    if (['verified', 'measured'].includes(n.status) && !ctx.entity(n.id)?.refs && !ctx.entity(n.id)?.ref) {
-      report(n.status === 'verified' ? 'W240' : 'W260', p + '.status', n.status);
-    }
-  }
-  for (const [i, g] of groups.entries()) {
-    if (!record(g)) continue;
-    const p = `groups[${i}]`;
-    register(g.id, p);
-    for (const [j, id] of list(g.nodes).entries()) assign(id, g.id, `${p}.nodes[${j}]`);
-    if (g.parent !== undefined) {
-      if (!index.groups.has(g.parent) || index.ancestors.get(g.id)?.includes(g.id)) report('E032', p + '.parent', g.parent);
-      else if (index.ancestors.get(g.id)?.length >= MAX_GROUP_DEPTH) report('E006', p + '.parent', g.parent);
-      occupied.add(g.parent);
-    }
-  }
-  groups.forEach((g, i) => {
-    if (record(g) && !occupied.has(g.id)) report('E033', `groups[${i}]`, g.id);
-  });
-  for (const [i, e] of edges.entries()) {
-    if (!record(e)) continue;
-    const p = `edges[${i}]`;
-    register(e.id, p);
-    for (const k of ['from', 'to']) {
-      if (!index.nodes.has(e[k]) && !index.groups.has(e[k])) report('E031', p + '.' + k, e[k]);
-    }
-    if (!list(e.refs).length && ['verified', 'measured'].includes(e.status)) {
-      report(e.status === 'verified' ? 'W240' : 'W260', p + '.status', e.status);
-    }
-  }
-  const seen = new Set([view.id]);
-  for (let id = view.layout?.sameAs; id !== undefined;) {
-    const target = ctx.view(id);
-    if (target?.type !== 'graph' || seen.has(id)) {
-      report('E034', 'layout.sameAs', id);
-      break;
-    }
-    seen.add(id);
-    id = target.layout?.sameAs;
-  }
-  if (nodes.length > 60 || (nodes.length > 25 && !groups.length)) report('W220', 'nodes', nodes.length);
-  if ((view.level === 1 && nodes.length > 9) || (view.level === 2 && nodes.length > 15 && !groups.length)) {
-    report('W221', 'nodes', nodes.length);
-  }
-  const flow = ctx.flow(view.flow);
-  // The shared target index also includes nodes and groups. A via which
-  // matches one of those must still name an explicit edge on a bound graph.
-  const edgeIds = new Set();
-  for (const other of list(ctx.doc.views)) {
-    if (other?.type !== 'graph' || other.flow !== view.flow) continue;
-    for (const edge of list(other.edges)) if (isId(edge?.id)) edgeIds.add(edge.id);
-  }
-  for (const [id, path] of expandedPaths(flow)) {
-    let outside = false;
-    for (const [i, s] of path.steps.entries()) {
-      if (isId(s.via) && !edgeIds.has(s.via) && (index.nodes.has(s.via) || index.groups.has(s.via))) {
-        report('E034', `flow.${path.path}.steps[${i}].via`, s.via, 'Use the id of an edge in a graph bound to this flow.');
-      }
-      const result = connection(model, s);
-      if (result.outside) outside = true;
-      if (result.temporary && index.nodes.has(result.from) && index.nodes.has(result.to)) {
-        report('W300', 'edges', s.id);
-      }
-    }
-    if (outside) report('W301', 'flow.' + path.path, id);
-  }
-}
-
-const schema = { type: 'graph', shape, modes: ['architecture'], normalize, validate,
-  refs, cursors, addressables, endpoint };
-
-return { endpoint, schema };
-})();
-
 // engine/src/views/graph/strings.js
-const __vx_66 = (function () {
+const __vx_87 = (function () {
 const ar = Object.create(null);
 const en = Object.create(null);
 const names = [
@@ -9408,717 +12560,22 @@ const strings = { ar, en };
 return { strings };
 })();
 
-// engine/src/views/graph/route.js
-const __vx_67 = (function () {
-/** @param {object} box @returns {{x:number,y:number}} */
-function center(box) {
-  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-}
-
-/** @param {object} a @param {object} b @param {number} [gap] @returns {boolean} */
-function intersects(a, b, gap = 0) {
-  return a.x < b.x + b.width + gap && b.x < a.x + a.width + gap &&
-    a.y < b.y + b.height + gap && b.y < a.y + a.height + gap;
-}
-
-function inside(p, box) {
-  return p.x >= box.x && p.x <= box.x + box.width && p.y >= box.y && p.y <= box.y + box.height;
-}
-
-function clip(box, p) {
-  const c = center(box);
-  const dx = p.x - c.x, dy = p.y - c.y;
-  const k = 0.5 / (Math.max(Math.abs(dx) / box.width, Math.abs(dy) / box.height) || 1);
-  return { x: c.x + dx * k, y: c.y + dy * k };
-}
-
-// Intersect the parameter intervals in which the segment lies inside each slab.
-function crosses(a, b, box, gap) {
-  let lo = 0, hi = 1;
-  for (const axis of ['x', 'y']) {
-    const min = box[axis] - gap;
-    const max = box[axis] + box[axis === 'x' ? 'width' : 'height'] + gap;
-    const delta = b[axis] - a[axis];
-    if (!delta) {
-      if (a[axis] <= min || a[axis] >= max) return false;
-    } else {
-      const p = (min - a[axis]) / delta, q = (max - a[axis]) / delta;
-      lo = Math.max(lo, Math.min(p, q));
-      hi = Math.min(hi, Math.max(p, q));
-      if (hi <= lo) return false;
-    }
-  }
-  return true;
-}
-
-/** @param {object[]} points @param {object} box @param {number} [gap] @returns {boolean} */
-function crossesBox(points, box, gap = 0) {
-  for (let i = 1; i < points.length; i++) if (crosses(points[i - 1], points[i], box, gap)) return true;
-  return false;
-}
-
-const distance = (p, q) => Math.hypot(p.x - q.x, p.y - q.y);
-const mix = (a, b, k) => ({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k });
-const xy = p => p.x + ' ' + p.y;
-
-function smooth(points) {
-  let d = 'M' + xy(points[0]);
-  for (let i = 1; i + 1 < points.length; i++) {
-    const p = points[i], a = points[i - 1], b = points[i + 1];
-    const r = Math.min(10, distance(p, a) / 2, distance(p, b) / 2);
-    if (r) d += ' L' + xy(mix(p, a, r / distance(p, a))) + ' Q' + xy(p) + ' ' + xy(mix(p, b, r / distance(p, b)));
-  }
-  return d + ' L' + xy(points.at(-1));
-}
-
-function endpoints(a, b, bends) {
-  const outer = bends.filter(p => !inside(p, a) && !inside(p, b));
-  return [clip(a, outer[0] ?? center(b)), ...outer, clip(b, outer.at(-1) ?? center(a))];
-}
-
-// Keep the layered route up to the obstruction. Move the approach across
-// the top of the receiving node, leaving group boundaries traversable.
-function approach(a, b, boxes, points) {
-  if (b.y + b.height < a.y) return approach(b, a, boxes, points.reverse()).reverse();
-  if (a.y + a.height >= b.y) return points;
-  const blocked = path => boxes.find(box => box !== a && box !== b && crossesBox(path, box, 3));
-  let hit = blocked(points);
-  if (!hit) return points;
-  const low = b.x + 10, high = b.x + b.width - 10;
-  const landing = x => Math.max(low, Math.min(high, x));
-  const desired = points.at(-1).x;
-  // A steep fan-out can clip a taller sibling at either end of a rank.
-  // Keep the lateral movement in the gap between ranks.
-  if (points.length > 2 && points[1].y > a.y + a.height + 8 && points.at(-2).y < b.y - 8 &&
-      (hit.y <= a.y + a.height || hit.y + hit.height >= b.y)) {
-    const start = { x: Math.max(a.x + 10, Math.min(a.x + a.width - 10, points[0].x)), y: a.y + a.height };
-    const end = { x: landing(desired), y: b.y };
-    points = [start, { x: start.x, y: points[1].y - 8 }, ...points.slice(1, -1),
-      { x: end.x, y: points.at(-2).y + 8 }, end];
-    hit = blocked(points);
-    if (!hit) return points;
-  }
-  const choices = [hit.x - 8, hit.x + hit.width + 8];
-  const cost = x => Math.abs(x - desired) + 2 * Math.abs(x - landing(x));
-  for (const x of choices.sort((l, r) => cost(l) - cost(r))) {
-    const above = hit.y - 6, below = hit.y + hit.height + 6;
-    const path = points.slice(0, -1).filter((p, i) => !i || p.y < above - Math.abs(x - p.x) / 2);
-    if (path[0].y >= above) continue;
-    path.push({ x, y: above }, { x, y: below });
-    if (below >= b.y) continue;
-    path.push({ x: landing(x), y: b.y });
-    if (!blocked(path)) return path;
-  }
-  return points;
-}
-
-/** Geometry for one edge, also used for temporary playback connectors.
- * @param {object} a @param {object} b @param {object[]} boxes
- * @param {object[]} [bends] @param {number} [offset] @returns {object}
- */
-function route(a, b, boxes, bends = [], offset = 0) {
-  const p = center(a), q = center(b);
-  let points;
-  if (a === b) {
-    const x = a.x + a.width, y = p.y, r = 32 + Math.abs(offset);
-    points = [{ x, y: y - 10 }, { x: x + r, y: y - 24 }, { x: x + r, y: y + 24 }, { x, y: y + 10 }];
-  } else {
-    if (!bends.length && offset) {
-      const m = mix(p, q, 0.5), k = offset / (distance(p, q) || 1);
-      bends = [{ x: m.x - (q.y - p.y) * k, y: m.y + (q.x - p.x) * k }];
-    }
-    points = approach(a, b, boxes, endpoints(a, b, bends));
-  }
-  const lengths = [0];
-  for (let i = 1; i < points.length; i++) lengths.push(lengths[i - 1] + distance(points[i], points[i - 1]));
-  return { points, d: smooth(points), lengths };
-}
-
-/** @param {object} path @param {number} t @returns {object} */
-function pointAt(path, t) {
-  const { lengths, points } = path;
-  const s = lengths.at(-1) * t;
-  let i = 1;
-  while (i < lengths.length - 1 && s > lengths[i]) i++;
-  return mix(points[i - 1], points[i], (s - lengths[i - 1]) / (lengths[i] - lengths[i - 1] || 1));
-}
-
-/** An unlabeled edge still has a focusable control at its midpoint.
- * @param {object} path @returns {object}
- */
-function edgeBox(path) {
-  if (path.label) return path.label;
-  const middle = pointAt(path, 0.5);
-  return { x: middle.x - 16, y: middle.y - 16, width: 32, height: 32 };
-}
-
-function plate(path, size, obstacles) {
-  const { width, height } = size;
-  function at(p) {
-    return { x: p.x - width / 2, y: p.y - height / 2, width, height };
-  }
-  const free = b => !obstacles.some(other => intersects(b, other, 4));
-  // Search outwards along the actual path before using a nearby free spot.
-  const steps = Math.min(256, Math.ceil(path.lengths.at(-1) / 4));
-  for (let i = 0; i <= steps; i++) {
-    const delta = i / (2 * (steps || 1));
-    for (const k of [0.5 - delta, 0.5 + delta]) {
-      const box = at(pointAt(path, k));
-      if (free(box)) return box;
-    }
-  }
-  const p = pointAt(path, 0.5);
-  // Once past the rightmost obstacle a free plate is guaranteed.
-  let right = p.x;
-  for (const b of obstacles) right = Math.max(right, b.x + b.width);
-  for (let radius = 16; radius < right - p.x + width; radius += 16) {
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const box = at({ x: p.x + dx * radius, y: p.y + dy * radius });
-      if (free(box)) return box;
-    }
-  }
-  return at({ x: right + width / 2 + 4, y: p.y });
-}
-
-/** The same inset row positions the controls and protects the title.
- * @param {object} group @returns {object}
- */
-function titleBox(group) {
-  return { x: group.x + 36, y: group.y + 4, width: group.titleWidth, height: group.title };
-}
-
-/** Only the title strip of an expanded group is an obstacle.
- * @param {Map} boxes @returns {object[]}
- */
-function obstaclesFor(boxes) {
-  return [...boxes.values()].map(b => b.expanded ? titleBox(b) : b);
-}
-
-/** @param {object} model @param {Map} boxes @param {Map} labels @param {Map} [hints] @param {boolean} [fallback]
- * @returns {Map}
- */
-function routes(model, boxes, labels, hints = new Map(), fallback = false) {
-  const paths = new Map(), counts = new Map(), used = new Map();
-  const obstacles = obstaclesFor(boxes);
-  const plates = obstacles.slice();
-  // Paths may cross borders, but their labels must clear all four sides.
-  for (const { expanded, x, y, width, height } of boxes.values()) {
-    if (!expanded) continue;
-    plates.push({ x, y, width, height: 0 }, { x, y: y + height, width, height: 0 },
-      { x, y, width: 0, height }, { x: x + width, y, width: 0, height });
-  }
-  const pair = e => [e.from, e.to].sort().join('>');
-  for (const e of model.edges) counts.set(pair(e), (counts.get(pair(e)) ?? 0) + 1);
-  for (const edge of model.edges) {
-    const a = boxes.get(edge.from), b = boxes.get(edge.to);
-    if (!a || !b) continue;
-    const key = pair(edge), i = used.get(key) ?? 0;
-    used.set(key, i + 1);
-    const offset = a === b ? i * 16 : (i - (counts.get(key) - 1) / 2) * (edge.from < edge.to ? 36 : -36);
-    const path = route(a, b, obstacles, fallback ? [] : hints.get(edge.key), offset);
-    const label = edge.count > 1 ? { width: 48, height: 28 } : labels.get(edge.key);
-    if (label?.width && label?.height) {
-      path.label = plate(path, label, plates);
-      plates.push(path.label);
-    }
-    paths.set(edge.key, path);
-  }
-  return paths;
-}
-
-return { center, intersects, crossesBox, route, pointAt, edgeBox, titleBox, obstaclesFor, routes };
-})();
-
-// engine/src/views/graph/layout.js
-const __vx_68 = (function () {
-const { edgeBox, intersects, routes } = __vx_67;
-
-const pad = 16;
-const gap = 40;
-
-/** Padded rectangle in stage coordinates, excluding the floating controls.
- * @param {object} viewport @param {object} [insets] @returns {object}
- */
-function fitArea(viewport, { top = 0, right = 0, bottom = 0, left = 0 } = {}) {
-  const padding = 32;
-  return {
-    x: left + padding, y: top + padding,
-    width: Math.max(1, viewport.width - left - right - 2 * padding),
-    height: Math.max(1, viewport.height - top - bottom - 2 * padding)
-  };
-}
-
-/** Fit can go below the manual zoom floor when the whole drawing requires it.
- * @param {object} bounds @param {object} area @param {number} [maxScale] @returns {object}
- */
-function fitBounds(bounds, area, maxScale = 2.5) {
-  const k = Math.min(maxScale, area.width / (bounds.width || 1), area.height / (bounds.height || 1));
-  return {
-    x: area.x + area.width / 2 - ((bounds.x ?? 0) + bounds.width / 2) * k,
-    y: area.y + area.height / 2 - ((bounds.y ?? 0) + bounds.height / 2) * k,
-    k
-  };
-}
-
-/** Choose the larger fit beside or between the corner controls.
- * @param {object} bounds @param {object} viewport @param {object} insets
- */
-function stageArea(bounds, viewport, { top = 0, bottom = 0, left = 0, right = 0 } = {}) {
-  const rows = fitArea(viewport, { top, bottom });
-  const sides = fitArea(viewport, { left, right });
-  const scale = fitBounds(bounds, sides).k;
-  if (scale <= fitBounds(bounds, rows).k) return rows;
-  // Keep the drawing centred on the stage if both side margins fit.
-  const margin = Math.max(left, right);
-  const centered = fitArea(viewport, { left: margin, right: margin });
-  return fitBounds(bounds, centered).k >= scale ? centered : sides;
-}
-
-function bounds(items) {
-  let x = Infinity, y = Infinity, right = -Infinity, bottom = -Infinity;
-  for (const item of items) {
-    x = Math.min(x, item.x);
-    y = Math.min(y, item.y);
-    right = Math.max(right, item.x + (item.width ?? 0));
-    bottom = Math.max(bottom, item.y + (item.height ?? 0));
-  }
-  if (!items.length) return { x: 0, y: 0, width: 0, height: 0 };
-  return { x, y, width: right - x, height: bottom - y };
-}
-
-function geometry(model, sizes) {
-  const children = new Map(), boxes = new Map();
-  children.set(null, []);
-  for (const g of model.groups) if (!g.collapsed) children.set(g.id, []);
-  for (const item of [...model.nodes, ...model.groups]) {
-    const { id } = item;
-    if (boxes.has(id)) continue;
-    const size = sizes.nodes.get(id);
-    const width = Math.min(240, Math.max(120, Math.ceil(size?.width || 0)));
-    const height = Math.max(44, Math.ceil(size?.height || 0));
-    const expanded = children.has(id);
-    const header = sizes.titles?.get(id);
-    const title = expanded ? Math.max(32, Math.ceil(header?.height ?? 0)) : height;
-    const titleWidth = Math.ceil(header?.width ?? width);
-    boxes.set(id, { x: 0, y: 0, width, height, title, titleWidth, expanded, rank: 0 });
-    const parent = model.index.parent.get(id);
-    (children.get(parent) ?? children.get(null)).push(id);
-  }
-  const leaves = [...boxes.keys()].filter(id => !children.has(id));
-  return { model, sizes, boxes, children, leaves, hints: new Map(), horizontal: model.layout.dir === 'LR' };
-}
-
-function layered(state, dagre) {
-  const { model, boxes, children, hints, sizes, horizontal } = state;
-  const graph = new dagre.graphlib.Graph({ compound: true, multigraph: true });
-  graph.setGraph({ rankdir: horizontal ? 'LR' : 'TB', nodesep: 40, ranksep: 64, edgesep: 16,
-    marginx: 24, marginy: 24 });
-  graph.setDefaultEdgeLabel(() => ({}));
-  const ids = new Map();
-  const extra = model.layout.spacing === 'roomy' ? 24 : model.layout.spacing === 'compact' ? -12 : 0;
-  for (const [id, b] of boxes) {
-    const key = 'n' + ids.size;
-    ids.set(id, key);
-    graph.setNode(key, { width: b.width + extra, height: b.height + extra });
-  }
-  for (const [parent, members] of children) {
-    if (parent) for (const id of members) graph.setParent(ids.get(id), ids.get(parent));
-  }
-  function leaf(id) {
-    const seen = new Set();
-    while (children.has(id)) {
-      if (seen.has(id)) throw new Error('Cyclic group');
-      seen.add(id);
-      id = children.get(id)[0];
-    }
-    return ids.get(id);
-  }
-  const refs = [];
-  for (const [i, e] of model.edges.entries()) {
-    const v = leaf(e.from), w = leaf(e.to), name = 'e' + i;
-    if (!v || !w || v === w) continue;
-    const label = sizes.edgeLabels?.get(e.key);
-    graph.setEdge(v, w, label ? { width: label.width, height: label.height, labelpos: 'c' } : {}, name);
-    refs.push({ v, w, name, key: e.key });
-  }
-  dagre.layout(graph);
-  for (const [id, b] of boxes) {
-    const { x, y, rank } = graph.node(ids.get(id));
-    if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('Invalid coordinate');
-    b.x = x - b.width / 2;
-    b.y = y - b.height / 2;
-    b.rank = rank ?? (horizontal ? x : y);
-  }
-  for (const ref of refs) {
-    const points = graph.edge(ref.v, ref.w, ref.name).points;
-    if (points.some(p => !Number.isFinite(p.x) || !Number.isFinite(p.y))) throw new Error('Invalid route');
-    hints.set(ref.key, points.slice(1, -1).map(({ x, y }) => ({ x, y })));
-  }
-}
-
-function shift(state, id, dx, dy) {
-  const box = state.boxes.get(id);
-  box.x += dx;
-  box.y += dy;
-  for (const child of state.children.get(id) ?? []) shift(state, child, dx, dy);
-}
-
-function enclose(state, id, children) {
-  const group = state.boxes.get(id);
-  if (!group || !children.length) return;
-  const rect = bounds(children.map(key => state.boxes.get(key)));
-  // Leave a vertical approach to the first member beside the header.
-  group.width = Math.max(group.titleWidth + 44, rect.width + 2 * pad);
-  group.height = rect.height + group.title + 2 * pad;
-  group.x = rect.x - (group.width - rect.width) / 2;
-  group.y = rect.y - group.title - pad;
-  group.rank = Math.min(...children.map(key => state.boxes.get(key).rank));
-}
-
-// Reserve real title space bottom-up. A move translates the entire subtree.
-function pack(state, grid = false) {
-  const { children, boxes, horizontal } = state;
-  let moved = false;
-  function arrange(id) {
-    const members = children.get(id);
-    if (!members) return;
-    for (const child of members) arrange(child);
-    const placed = [];
-    let x = 0, y = 0, row = 0;
-    const cols = Math.ceil(Math.sqrt(members.length));
-    for (const [i, child] of members.entries()) {
-      const box = boxes.get(child);
-      if (grid) {
-        if (i && i % cols === 0) { x = 0; y += row + gap; row = 0; }
-        shift(state, child, x - box.x, y - box.y);
-        x += box.width + gap;
-        row = Math.max(row, box.height);
-        box.rank = y;
-      } else {
-        // Separate siblings only. A parent intentionally contains its children.
-        let collision;
-        while ((collision = placed.find(other => intersects(box, other, 8)))) {
-          const dx = collision.x + collision.width + gap - box.x;
-          const dy = collision.y + collision.height + gap - box.y;
-          const across = horizontal ? dy > dx : dx <= dy;
-          shift(state, child, across ? dx : 0, across ? 0 : dy);
-          moved = true;
-        }
-      }
-      placed.push(box);
-    }
-    enclose(state, id, members);
-  }
-  arrange(null);
-  if (moved || grid) state.hints.clear();
-}
-
-function flowRanks(model, leaves) {
-  const incoming = new Map(leaves.map(id => [id, 0])), out = new Map(), rank = new Map();
-  for (const { from, to } of model.edges) {
-    if (from === to || !incoming.has(from) || !incoming.has(to)) continue;
-    if (!out.has(from)) out.set(from, []);
-    out.get(from).push(to);
-    incoming.set(to, incoming.get(to) + 1);
-  }
-  const queue = leaves.filter(id => !incoming.get(id));
-  for (const id of queue) {
-    for (const to of out.get(id) ?? []) {
-      rank.set(to, Math.max(rank.get(to) ?? 0, (rank.get(id) ?? 0) + 1));
-      incoming.set(to, incoming.get(to) - 1);
-      if (!incoming.get(to)) queue.push(to);
-    }
-  }
-  return rank;
-}
-
-// Members with the same flow rank occupy adjacent tracks in their lane.
-// Reserve the widest rank before starting the next lane.
-function tracks(model, lanes, leaves, rank) {
-  const bands = new Map([...lanes, null].map(id => [id, new Map()]));
-  for (const id of leaves) {
-    const lane = [id, ...model.index.ancestors.get(id)].find(k => bands.has(k));
-    const band = bands.get(lane ?? null), r = rank.get(id) ?? 0;
-    if (!band.has(r)) band.set(r, []);
-    band.get(r).push(id);
-  }
-  const result = new Map();
-  let start = 0;
-  for (const band of bands.values()) {
-    let width = 0;
-    for (const members of band.values()) {
-      members.forEach((id, i) => result.set(id, start + i));
-      width = Math.max(width, members.length);
-    }
-    start += width;
-  }
-  return result;
-}
-
-function place(state, mode) {
-  const { model, boxes, leaves, horizontal } = state;
-  const step = model.layout.spacing === 'roomy' ? 96 : model.layout.spacing === 'compact' ? 40 : 64;
-  const width = Math.max(120, ...leaves.map(id => boxes.get(id).width)) + step;
-  const height = Math.max(44, ...leaves.map(id => boxes.get(id).height)) + step;
-  const rank = flowRanks(model, leaves);
-  const lanes = model.groups.filter(g => g.kind === 'lane').map(g => g.id);
-  const band = mode === 'lanes' ? tracks(model, lanes, leaves, rank) : null;
-  let ring = 0, start = 0;
-  for (const [i, id] of leaves.entries()) {
-    const b = boxes.get(id), n = model.index.nodes.get(id);
-    if (mode === 'radial') {
-      if (i >= start + (ring || 1 / 6) * 6) { start = i; ring++; }
-      const angle = 2 * Math.PI * (i - start) / (6 * ring || 1);
-      b.x = Math.cos(angle) * width * ring - b.width / 2;
-      b.y = Math.sin(angle) * height * ring - b.height / 2;
-      b.rank = ring;
-    } else if (mode === 'lanes') {
-      const cross = band.get(id);
-      b.rank = rank.get(id) ?? 0;
-      b.x = (horizontal ? b.rank : cross) * width;
-      b.y = (horizontal ? cross : b.rank) * height;
-    } else {
-      const grid = mode === 'grid';
-      b.x = (n?.x ?? i) * (grid ? width : 1);
-      b.y = (n?.y ?? 0) * (grid ? height : 1);
-      b.rank = n?.y ?? 0;
-    }
-  }
-  pack(state);
-  if (mode === 'lanes') {
-    const all = bounds([...boxes.values()]);
-    for (const id of lanes) {
-      const b = boxes.get(id);
-      if (!b.expanded || model.index.parent.has(id)) continue;
-      if (horizontal) { b.x = all.x; b.width = all.width; }
-      else { b.y = all.y; b.height = all.height; }
-    }
-  }
-}
-
-/** Reproject a cached layout onto a semantic tier or a sameAs subset.
- * @param {object} model @param {Map} source @param {object} sizes
- * @param {Map} [hints] @param {boolean} [fallback] @returns {object}
- */
-function project(model, source, sizes, hints = new Map(), fallback = false) {
-  const boxes = new Map();
-  for (const item of [...model.nodes, ...model.groups]) {
-    const box = source.get(item.id);
-    if (box) boxes.set(item.id, item.collapsed && box.expanded ? { ...box, expanded: false } : box);
-  }
-  const paths = routes(model, boxes, sizes.edgeLabels ?? new Map(), hints, fallback);
-  const items = [...boxes.values()];
-  for (const path of paths.values()) {
-    items.push(...path.points, edgeBox(path));
-  }
-  return { boxes, paths, bounds: bounds(items), fallback };
-}
-
-/** @param {object} model @param {{nodes:Map,titles?:Map,edgeLabels?:Map}} sizes
- * @param {object} [dagre] @returns {object}
- */
-function layout(model, sizes, dagre = globalThis.dagre) {
-  const state = geometry(model, sizes);
-  let fallback = false;
-  if (!model.layout.mode || model.layout.mode === 'layered') {
-    try {
-      layered(state, dagre);
-      pack(state);
-    } catch {
-      fallback = true;
-      pack(state, true);
-    }
-  } else place(state, model.layout.mode);
-  return project(model, state.boxes, sizes, state.hints, fallback);
-}
-
-return { fitArea, fitBounds, stageArea, project, layout };
-})();
-
-// engine/src/views/graph/packets.js
-const __vx_69 = (function () {
-const { h, icon } = __vx_0;
-const { renderLabel } = __vx_9;
-const { parseRich } = __vx_6;
-const { connection, resolveEndpoint } = __vx_64;
-const { obstaclesFor, pointAt, route } = __vx_67;
-
-function count(text) {
-  let n = 0;
-  const tokens = parseRich(text);
-  while (tokens.length) {
-    const token = tokens.pop();
-    if (token.items) for (const row of token.items) tokens.push(...row);
-    if (token.children) tokens.push(...token.children);
-    if (token.text) n += [...token.text].length;
-  }
-  return n;
-}
-
-/** @param {object} cursor @param {object} host @returns {object|null} */
-function beatPlayer(cursor, host) {
-  const r = cursor?.resolution;
-  if (!r) return null;
-  const marks = r.beats.map(indices => {
-    const steps = indices.map(i => r.steps[i]);
-    const outcome = ['error', 'warn', 'wait', 'retry', 'skip', 'info'].find(k => steps.some(s => s.outcome === k));
-    return { outcome: outcome ?? 'ok', label: steps.map(s => host.tx(s.label).s).join(' · ') };
-  });
-  return {
-    kind: 'beats', key: cursor.key, minPos: -1, count: r.beats.length, pos: cursor.pos,
-    beats: r.beats, marks, fork: cursor.fork?.pos ?? null, diverge: null,
-    ms(b) {
-      let chars = 0;
-      for (const i of r.beats[b] ?? []) {
-        const s = r.steps[i];
-        chars += count(host.tx(s.label).s) + count(host.tx(s.text).s);
-      }
-      return moveMs(r, b) + Math.max(1200, Math.min(12000, 60 * chars));
-    },
-    seek: b => host.actions.seek(b)
-  };
-}
-
-function moveMs(resolution, b) {
-  const steps = (resolution.beats[b] ?? []).map(i => resolution.steps[i]);
-  const blocking = steps.filter(s => !s.async);
-  const d = Math.max(0.5, ...(blocking.length ? blocking : steps).map(s => s.dur ?? 1));
-  return 900 * Math.min(4, d);
-}
-
-/** At a given position, previous passes and current effects are separate.
- * @param {object} model @param {object} cursor @param {object} flow @returns {object}
- */
-function marksAt(model, cursor, flow) {
-  const marks = new Map(), participants = new Set(), current = [], outside = [];
-  const resolve = id => resolveEndpoint(model.index, id, model.collapsed).id;
-  function mark(id) {
-    if (!marks.has(id)) marks.set(id, { count: 0, outcomes: [], badges: [] });
-    return marks.get(id);
-  }
-  const r = cursor?.resolution, pos = cursor?.pos ?? -1;
-  if (!r) return { marks, participants, current, outside };
-  const scenario = flow?.scenarios.find(s => s.id === r.scenarioId);
-  const failure = scenario?.failure;
-  for (const id of failure?.affected ?? []) {
-    const target = resolve(id) ?? model.byKey.get(id)?.key;
-    if (target) mark(target).affected = true;
-  }
-  const state = pos < 0 ? r.initial : r.states[pos];
-  for (const [id, text] of Object.entries(state?.badges ?? {})) {
-    const target = resolve(id);
-    if (target) mark(target).badges.push(text);
-  }
-  for (const input of flow?.inputs ?? []) {
-    const target = resolve(input.target);
-    if (!target || !Object.hasOwn(r.inputs, input.id)) continue;
-    const value = r.inputs[input.id];
-    if (input.type === 'toggle') {
-      if (value) mark(target).up = true;
-      else mark(target).down = true;
-    } else {
-      const option = input.options?.find(o => o.value === value);
-      mark(target).badges.push(option?.label ?? String(value));
-    }
-  }
-  for (const [beat, indices] of r.beats.entries()) {
-    for (const index of indices) {
-      const step = r.steps[index], link = connection(model, step);
-      const ids = [link.from, link.to, link.edge].filter(Boolean);
-      for (const id of ids) participants.add(id);
-      if (step.id === failure?.step && link.to) mark(link.to).failure = failure.state;
-      if (beat < pos && step.outcome !== 'skip') {
-        for (const id of ids) {
-          const value = mark(id);
-          value.count++;
-          value.last = step.outcome;
-        }
-      }
-      if (beat !== pos) continue;
-      for (const id of step.focus ?? []) participants.add(resolve(id));
-      if (link.outside && (link.from || link.to)) outside.push(step.id);
-      if (link.from) {
-        if (link.to) mark(link.from).sender = true;
-        else mark(link.from).active = true;
-      }
-      if (link.to) {
-        const target = mark(link.to);
-        target.active = true;
-        if (link.local) (target.work ??= []).push(step.id);
-        if (step.outcome !== 'ok') target.outcomes.push(step);
-      }
-      if (link.edge) {
-        mark(link.edge).active = true;
-        mark(link.edge).outcomes.push(step);
-      }
-      if (link.from && link.to) current.push({ ...link, step });
-    }
-  }
-  return { marks, participants, current, outside };
-}
-
-/** @param {object} link @param {object} geometry @returns {object} */
-function travelPath(link, geometry) {
-  if (link.edge) return geometry.paths.get(link.edge);
-  const boxes = geometry.boxes;
-  return route(boxes.get(link.from), boxes.get(link.to), obstaclesFor(boxes));
-}
-
-function short(text) {
-  const chars = [...text];
-  return chars.length > 18 ? chars.slice(0, 17).join('') + '…' : text;
-}
-
-/** Dock the final mark first. Only a one-beat advance adds a transient pill.
- * @param {HTMLElement} layer @param {object} link @param {object} path @param {SVGPathElement} stroke
- * @param {object} ctx @param {object} cursor @param {boolean} animate @param {object} scope
- */
-function packet(layer, link, path, stroke, ctx, cursor, animate, scope) {
-  const { step, reverse } = link;
-  const picked = ctx.tx(step.label);
-  const label = typeof step.label === 'string' ? short(picked.s) : { [picked.lang]: short(picked.s) };
-  const pill = h('span', { class: 'vg-packet', dir: ctx.dir, title: picked.s,
-    dataset: { vxStep: step.id, outcome: step.outcome } }, icon(step.kind), renderLabel(label, ctx));
-  const end = pointAt(path, reverse ? 0 : 1);
-  function place(p) {
-    pill.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -50%)`;
-  }
-  function dock() {
-    delete pill.dataset.vxPacket;
-    pill.dataset.vxDocked = step.id;
-    place(end);
-  }
-  layer.append(pill);
-  dock();
-  if (!animate) return;
-  delete pill.dataset.vxDocked;
-  pill.dataset.vxPacket = step.id;
-  const length = stroke.getTotalLength();
-  function update(t) { place(stroke.getPointAtLength(length * (reverse ? 1 - t : t))); }
-  update(0);
-  ctx.motion.tween({ scope, ms: moveMs(cursor.resolution, cursor.pos) / (ctx.speed || 1),
-    ease: t => t * t * (3 - 2 * t), update, done: dock });
-}
-
-return { beatPlayer, marksAt, travelPath, packet };
-})();
-
 // engine/src/views/graph/view.js
-const __vx_70 = (function () {
+const __vx_88 = (function () {
 const { h, svg, icon, on, clear } = __vx_0;
-const { createMeasure } = __vx_63;
-const { createPanZoom, zoomStep } = __vx_56;
+const { createMeasure } = __vx_86;
+const { createPanZoom, zoomStep } = __vx_68;
 const { renderLabel, sentence } = __vx_9;
-const { statusBadge } = __vx_40;
+const { statusBadge } = __vx_41;
 const { defaultStatus, effectiveBasis } = __vx_36;
 const { own } = __vx_31;
 const { dirOf } = __vx_6;
-const { schema } = __vx_65;
-const { strings } = __vx_66;
-const { visibleModel, keyedEdges, filtersOf, zoomBand } = __vx_64;
-const { fitBounds, layout, project, stageArea } = __vx_68;
-const { center, edgeBox, pointAt, intersects, crossesBox, titleBox } = __vx_67;
-const { marksAt, beatPlayer, packet, travelPath } = __vx_69;
+const { schema } = __vx_59;
+const { strings } = __vx_87;
+const { visibleModel, keyedEdges, filtersOf, zoomBand } = __vx_53;
+const { fitBounds, layout, project, stageArea } = __vx_52;
+const { center, edgeBox, pointAt, intersects, crossesBox, titleBox } = __vx_51;
+const { marksAt, beatPlayer, packet, travelPath } = __vx_54;
 
 function hue(kind) {
   switch (kind) {
@@ -11148,327 +13605,8 @@ const view = { type: 'graph', create };
 return { view };
 })();
 
-// engine/src/ui/blocks.js
-const __vx_71 = (function () {
-const { h, icon, mml } = __vx_0;
-const { dataText, plainText, renderLabel, renderLink, renderRich, visibleText } = __vx_9;
-const { DEFAULT_FIGURE_HEIGHT } = __vx_3;
-const { parseRef } = __vx_5;
-const { statusBadge, basisBadge } = __vx_40;
-const { renderCode } = __vx_11;
-const { renderJson } = __vx_52;
-
-/**
- * @typedef {object} ComponentContext
- * @property {object} doc Resolved document
- * @property {'ar'|'en'} lang
- * @property {'rtl'|'ltr'} dir
- * @property {(key:string,params?:object)=>string} t
- * @property {(text:unknown)=>{s:string,lang:string,dir:string}} tx
- * @property {(number:number,opts?:Intl.NumberFormatOptions)=>string} fmt
- * @property {{openView:(id:string)=>void,select:(sel:{type:string,id:string})=>void,
- *   openSource:(ref:unknown)=>void,pickScenario:(flow:string,scenario:string)=>void,
- *   seekStep:(flow:string,scenario:string,step:string)=>void,showTerm:(id:string)=>void}} actions
- * @property {boolean} externalLinks
- * @property {(el:HTMLElement,viewId:string)=>void} mountFigure
- * @property {{get:(id:string)=>number[]|undefined,set:(id:string,value:number[])=>void}} checks
- */
-
-function heading(title, ctx) {
-  return title ? h('h3', null, renderLabel(title, ctx)) : null;
-}
-
-function list(items, ctx, ordered = false) {
-  return h(ordered ? 'ol' : 'ul', null, ...items.map(item =>
-    h('li', { dir: ctx.tx(item).dir }, renderRich(item, ctx))));
-}
-
-function disclosure(ref, content, ctx) {
-  const region = h('div', { hidden: true, dir: ctx.dir });
-  const button = h('button', {
-    type: 'button', 'aria-expanded': false, dataset: { vxAction: 'excerpt' },
-    onclick() {
-      if (!region.hasChildNodes()) region.append(renderCode({ ref }, ctx));
-      region.hidden = !region.hidden;
-      button.setAttribute('aria-expanded', String(!region.hidden));
-    }
-  }, content);
-  return h('div', null, button, region);
-}
-
-function references(refs, ctx, expand) {
-  const el = h('div', { class: 'vx-refs' });
-  for (const ref of Array.isArray(refs) ? refs : refs ? [refs] : []) {
-    const parsed = parseRef(ref);
-    if (!parsed) continue;
-    const { src, lines } = parsed;
-    const source = Object.hasOwn(ctx.doc.sources ?? {}, src) && ctx.doc.sources[src];
-    const name = source?.path ?? source?.symbol ?? source?.cite?.title ?? src;
-    const range = lines ? ':' + lines[0] + (lines[1] === lines[0] ? '' : '-' + lines[1]) : '';
-    const label = h('bdi', { dir: 'ltr' }, ...visibleText(name + range.replace('-', '–'), ctx));
-    el.append(expand ? disclosure(ref, label, ctx) : renderLink('#src:' + src + range, label, ctx));
-  }
-  return el;
-}
-
-function callout(block, ctx) {
-  const { tone, title, text, limits, refs } = block;
-  return h('aside', { class: 'vx-callout', dataset: { vxTone: tone } },
-    h('header', { class: 'vx-toolbar' }, icon(tone), ctx.t('tone.' + tone), heading(title, ctx)),
-    renderRich(text, ctx),
-    limits && h('strong', null, ctx.t('analogy.limits')), limits && renderRich(limits, ctx),
-    refs && references(refs, ctx, false));
-}
-
-function table(block, ctx) {
-  const head = h('tr', null, ...block.head.map(cell => h('th', null, renderLabel(cell, ctx))));
-  const body = h('tbody');
-  for (const row of block.rows) {
-    body.append(h('tr', null, ...row.map(cell => {
-      const { dir } = ctx.tx(cell);
-      return h('td', null, h('bdi', { dir }, renderRich(cell, ctx)));
-    })));
-  }
-  return h('div', { class: 'vx-scroll' }, h('table', { dir: ctx.dir }, h('thead', null, head), body));
-}
-
-function comparison({ before, after, marks, labels, title }, ctx) {
-  return h('div', null, heading(title, ctx), h('div', { class: 'vx-comparison' },
-    renderJson({ value: before, before: after, marks, title: labels?.[0] ?? ctx.t('diff.before') }, ctx, { original: true }),
-    renderJson({ value: after, before, marks, title: labels?.[1] ?? ctx.t('diff.after') }, ctx)));
-}
-
-function evidence(block, ctx) {
-  const { title, basis } = block;
-  const header = h('header', { class: 'vx-toolbar', dir: ctx.dir },
-    heading(title, ctx), basisBadge(basis, ctx),
-    basis === 'illustrative' && h('span', null, ctx.t('log.illustrative')));
-  const body = h('div', { class: 'vx-scroll', dir: 'ltr' });
-  if (block.t === 'log') {
-    const pre = h('pre', { dir: 'ltr' });
-    for (const item of block.lines) {
-      const { level = 'info', highlight, text } = typeof item === 'string' ? { text: item } : item;
-      pre.append(h('div', {
-        class: 'vx-code-line', dataset: { vxStatus: level, vxActive: Boolean(highlight) }
-      }, icon(level === 'info' ? 'dot' : level), h('bdi', { dir: 'ltr' }, ...visibleText(text, ctx))));
-    }
-    body.append(pre);
-  } else {
-    header.prepend(h('code', { dir: 'ltr' }, ...visibleText(block.error, ctx)));
-    for (const frame of block.frames) {
-      const line = h('span', { class: 'vx-frame', dir: 'ltr', dataset: { vxOurs: Boolean(frame.ours) } },
-        frame.ours && icon('dot'), h('code', { dir: 'ltr' }, ...visibleText(frame.fn, ctx)),
-        frame.at && h('code', { dir: 'ltr' }, ...visibleText(frame.at, ctx)),
-        frame.ours && h('bdi', { dir: ctx.dir }, ctx.t('trace.ours')));
-      body.append(frame.ref ? disclosure(frame.ref, line, ctx) : line);
-    }
-  }
-  return h('section', { class: 'vx-code', dir: 'ltr' }, header, body);
-}
-
-// The enclosing inspector can pass its path directly. For a block rendered on
-// its own, locate the very same object, including duplicate-looking checklists.
-function pathTo(value, target, path = '') {
-  if (value === target) return path;
-  if (value && typeof value === 'object') {
-    for (const key of Object.keys(value)) {
-      const next = Array.isArray(value) ? '[' + key + ']' : /^[A-Za-z_$][\w$]*$/.test(key)
-        ? (path ? '.' : '') + key : '[' + JSON.stringify(key) + ']';
-      const result = pathTo(value[key], target, path + next);
-      if (result !== undefined) return result;
-    }
-  }
-}
-
-function checklist(block, ctx, path) {
-  const id = path ?? pathTo(ctx.doc, block);
-  const saved = id == null ? [] : ctx.checks.get(id) ?? [];
-  const root = h('section', null, heading(block.title, ctx));
-  const boxes = [];
-  function save() {
-    if (id != null) ctx.checks.set(id, boxes.flatMap((box, i) => box.checked ? [i] : []));
-  }
-  block.items.forEach((item, i) => {
-    const box = h('input', {
-      type: 'checkbox', checked: saved.includes(i), 'aria-label': plainText(ctx.tx(item).s),
-      dataset: { vxAction: 'check', vxStep: i }, onchange: save
-    });
-    boxes.push(box);
-    root.append(h('div', { class: 'vx-check' }, box, h('div', null, renderRich(item, ctx))));
-  });
-  root.append(h('button', {
-    type: 'button', dataset: { vxAction: 'clear-checks' },
-    onclick() {
-      for (const box of boxes) box.checked = false;
-      save();
-    }
-  }, ctx.t('steps.clear')));
-  return root;
-}
-
-const hues = new Map();
-for (const names of [
-  'blue actor ui client', 'purple service process function worker model agent tool auth',
-  'orange decision', 'cyan store data cache queue file event', 'gray external network note start end',
-  'teal concept state', 'green success', 'red error'
-]) {
-  const [hue, ...kinds] = names.split(' ');
-  for (const kind of kinds) hues.set(kind, hue);
-}
-
-function card(item, ctx) {
-  const kind = item.kind ?? 'process';
-  const custom = ctx.doc.legend?.find(entry => entry.key === kind);
-  const glyph = h('span', { dataset: { vxHue: custom?.hue ?? hues.get(kind) } },
-    icon(custom ? custom.icon ?? 'process' : kind));
-  const title = renderLabel(item.title, ctx);
-  // Stretch only the title link, leaving links in the body independently operable.
-  return h('article', { class: 'vx-card' },
-    h('h3', null, glyph, item.link ? renderLink(item.link, title, ctx) : title),
-    item.text && renderRich(item.text, ctx), statusBadge(item.status, ctx));
-}
-
-function hypothesis(item, ctx) {
-  const state = h('span', { class: 'vx-badge', dataset: { vxStatus: item.state } },
-    icon(item.state), ctx.t('hyp.' + item.state));
-  return h('article', { class: 'vx-card' }, state, renderRich(item.claim, ctx),
-    item.for && h('strong', null, ctx.t('hyp.for')), item.for && list(item.for, ctx),
-    item.against && h('strong', null, ctx.t('hyp.against')), item.against && list(item.against, ctx),
-    item.refs && references(item.refs, ctx, true));
-}
-
-function quiz(block, ctx) {
-  const root = h('section', null, renderRich(block.q, ctx));
-  const why = h('div', { role: 'status' });
-  block.options.forEach((option, i) => {
-    const button = h('button', {
-      type: 'button', 'aria-label': plainText(ctx.tx(option).s), dataset: { vxAction: 'quiz', vxOption: i },
-      onclick() {
-        const right = i === block.answer;
-        button.dataset.vxStatus = right ? 'ok' : 'error';
-        const word = ctx.t(right ? 'quiz.right' : 'quiz.wrong');
-        button.replaceChildren(icon(right ? 'check' : 'cross'), word);
-        button.setAttribute('aria-label', plainText(ctx.tx(option).s) + ' ' + word);
-        why.replaceChildren(h('strong', null, word));
-        if (block.why) why.append(renderRich(block.why, ctx));
-      }
-    }, icon('question'));
-    root.append(h('div', { class: 'vx-option' }, button, h('div', null, renderRich(option, ctx))));
-  });
-  root.append(why);
-  return root;
-}
-
-function content(block, ctx, path) {
-  switch (block.t) {
-    case 'p': return renderRich(block.text, ctx);
-    case 'h': return heading(block.text, ctx);
-    case 'list': return list(block.items, ctx, block.ordered);
-    case 'callout': return callout(block, ctx);
-    case 'kv': return h('dl', { class: 'vx-kv' }, ...block.rows.flatMap(([key, value]) =>
-      [h('dt', null, renderLabel(key, ctx)), h('dd', null, renderRich(value, ctx))]));
-    case 'table': return table(block, ctx);
-    case 'code': return renderCode(block, ctx);
-    case 'json': return renderJson(block, ctx);
-    case 'diff': return comparison(block, ctx);
-    case 'log':
-    case 'trace': return evidence(block, ctx);
-    case 'steps': return checklist(block, ctx, path);
-    case 'proscons': return h('section', null, heading(block.title, ctx),
-      h('div', { class: 'vx-proscons' }, ...['pros', 'cons'].map((key, i) =>
-        h('div', null, ...block[key].map(text => h('div', { class: 'vx-check' },
-          icon(i ? 'minus' : 'plus'), h('div', null, renderRich(text, ctx))))))));
-    case 'cards': return h('div', { class: 'vx-cards' }, ...block.items.map(item => card(item, ctx)));
-    case 'hypotheses': return h('div', { class: 'vx-cards' }, ...block.items.map(item => hypothesis(item, ctx)));
-    case 'quiz': return quiz(block, ctx);
-    case 'formula': {
-      const math = block.mml && mml(block.mml);
-      return h('div', null, h('div', { dir: 'ltr', class: 'vx-scroll' },
-        math ?? h('code', { dir: 'ltr' }, ...visibleText(block.tex, ctx))),
-      !math && h('p', null, ctx.t('formula.failed')), block.text && renderRich(block.text, ctx));
-    }
-    case 'figure': {
-      const el = h('div', {
-        style: { blockSize: (block.height ?? DEFAULT_FIGURE_HEIGHT) + 'px' },
-        dataset: { vxView: block.view }
-      });
-      ctx.mountFigure(el, block.view);
-      return h('figure', null, el, h('button', {
-        type: 'button', dataset: { vxAction: 'open-figure' }, onclick: () => ctx.actions.openView(block.view)
-      }, ctx.t('figure.open')));
-    }
-    default: return renderRich(block, ctx);
-  }
-}
-
-/** @param {string|object} block @param {ComponentContext} ctx @param {string} [path] @returns {HTMLElement} */
-function renderBlock(block, ctx, path) {
-  return h('div', {
-    dir: ctx.dir, class: 'vx-block', dataset: { vxBlock: block.t ?? 'p' }
-  }, content(block, ctx, path));
-}
-
-/** @param {Array<string|object>} blocks @param {ComponentContext} ctx
- * @param {string} [path] Document path of the block list. @returns {DocumentFragment}
- */
-function renderBlocks(blocks, ctx, path) {
-  const result = document.createDocumentFragment();
-  blocks.forEach((block, i) => result.append(renderBlock(block, ctx, path == null ? undefined : path + '[' + i + ']')));
-  return result;
-}
-
-return { renderBlock, renderBlocks };
-})();
-
-// engine/src/views/notes/view.js
-const __vx_72 = (function () {
-const { h } = __vx_0;
-const { renderLabel } = __vx_9;
-const { renderBlocks } = __vx_71;
-
-function create(host) {
-  const { doc, viewDef } = host;
-  const path = 'views[' + doc.views.indexOf(viewDef) + '].blocks';
-  let column;
-  function render() {
-    column.setAttribute('aria-label', host.t('notes.notes'));
-    column.replaceChildren(h('h2', null, renderLabel(viewDef.title, host.ctx)));
-    if (viewDef.intro) column.append(host.renderRich(viewDef.intro));
-    if (viewDef.blocks.length) column.append(renderBlocks(viewDef.blocks, host.ctx, path));
-    else if (!viewDef.intro) column.append(h('p', null, host.t('empty.view')));
-  }
-  return {
-    mount(el) {
-      column = h('article', { class: 'vx-notes' });
-      el.replaceChildren(column);
-      render();
-    },
-    update(changed) {
-      if (changed.has('lang')) render();
-    },
-    player() { return null; },
-    reveal(id) {
-      const item = [...column.querySelectorAll('[data-vx-node]')].find(el => el.dataset.vxNode === id);
-      item?.scrollIntoView({ block: 'nearest' });
-      return item?.getBoundingClientRect() ?? null;
-    },
-    focus(ids) {
-      for (const el of column.querySelectorAll('[data-vx-node]')) {
-        el.classList.toggle('vx-highlight', ids.includes(el.dataset.vxNode));
-      }
-    },
-    selfCheck() { return host.checkDom(column); },
-    unmount() { column?.remove(); }
-  };
-}
-
-const view = { create };
-
-return { view };
-})();
-
 // engine/src/views/notes/schema.js
-const __vx_73 = (function () {
+const __vx_89 = (function () {
 const { SHAPES, object, array } = __vx_31;
 const { MAX_BLOCKS, MIN_LEVEL } = __vx_3;
 
@@ -11491,7 +13629,7 @@ return { schema };
 })();
 
 // engine/src/views/notes/strings.js
-const __vx_74 = (function () {
+const __vx_90 = (function () {
 const strings = {
   ar: { notes: 'ملاحظات' },
   en: { notes: 'Notes' }
@@ -11501,7 +13639,7 @@ return { strings };
 })();
 
 // engine/src/views/sequence/strings.js
-const __vx_75 = (function () {
+const __vx_91 = (function () {
 const strings = {
   ar: {
     lanes: 'المشاركون', parallel: 'بالتوازي', active: 'حالي', visited: 'سابق', upcoming: 'قادم',
@@ -11519,7 +13657,7 @@ return { strings };
 })();
 
 // engine/src/core/theme.js
-const __vx_76 = (function () {
+const __vx_92 = (function () {
 const tokens = ['bg', 'surface', 'surface-2', 'border', 'text', 'text-2', 'text-3', 'focus'];
 for (const hue of ['blue', 'purple', 'orange', 'green', 'red', 'cyan', 'gray', 'yellow', 'teal', 'pink']) {
   tokens.push(hue + '-solid', hue + '-soft', hue + '-ink');
@@ -11559,11 +13697,11 @@ return { applyTheme, colors };
 })();
 
 // engine/src/core/replay.js
-const __vx_77 = (function () {
+const __vx_93 = (function () {
 const { MAX_CANVAS_PIXELS, DEFAULT_FONT, DEFAULT_STROKE } = __vx_3;
 const { checkDisplayList, visibleText } = __vx_17;
 const { dirOf } = __vx_6;
-const { colors } = __vx_76;
+const { colors } = __vx_92;
 
 const aliases = new Map([
   ['text', 'text'], ['muted', 'text-2'], ['line', 'border'], ['surface', 'surface'], ['accent', 'focus']
@@ -11717,7 +13855,7 @@ return { worldTransform, replay };
 })();
 
 // engine/src/views/simulation/model.js
-const __vx_78 = (function () {
+const __vx_94 = (function () {
 const { MAX_FRAME_DELTA_MS, MAX_TICK_STEPS } = __vx_3;
 
 /** Seconds waiting for the Worker, never more than one batch behind.
@@ -11764,16 +13902,16 @@ return { advance, samples, stripPath };
 })();
 
 // engine/src/views/simulation/view.js
-const __vx_79 = (function () {
+const __vx_95 = (function () {
 const { h, on, svg } = __vx_0;
 const { createKeys } = __vx_1;
 const { speeds } = __vx_7;
 const { dataText, renderLabel } = __vx_9;
-const { replay, worldTransform } = __vx_77;
+const { replay, worldTransform } = __vx_93;
 const { defaultsOf } = __vx_16;
-const { basisBadge } = __vx_40;
+const { basisBadge } = __vx_41;
 const { componentContext, inputToggle, environment, errorCard, observeStage } = __vx_15;
-const { advance, samples, stripPath } = __vx_78;
+const { advance, samples, stripPath } = __vx_94;
 
 function readouts(el, host) {
   const { viewDef: def } = host;
@@ -12036,7 +14174,7 @@ return { view };
 })();
 
 // engine/src/views/simulation/schema.js
-const __vx_80 = (function () {
+const __vx_96 = (function () {
 const { SHAPES, object, array, list, record } = __vx_31;
 const caps = __vx_3;
 const { codeFile, checkFile, checkInputs, uniqueIds } = __vx_37;
@@ -12085,7 +14223,7 @@ return { schema };
 })();
 
 // engine/src/views/simulation/strings.js
-const __vx_81 = (function () {
+const __vx_97 = (function () {
 const strings = {
   ar: { time: 'زمن المحاكاة', readouts: 'نتائج المحاكاة', none: 'لم تُذكر افتراضات' },
   en: { time: 'Simulated time', readouts: 'Simulation results', none: 'No assumptions supplied' }
@@ -12094,347 +14232,12 @@ const strings = {
 return { strings };
 })();
 
-// engine/src/views/timeline/model.js
-const __vx_82 = (function () {
-const { list, own, record } = __vx_31;
-
-/** Unnamed spans and chronology cards need stable handles, never authored dependency ids.
- * @param {object} view
- */
-function timelineItems(view) {
-  const events = Array.isArray(view.events);
-  const source = list(events ? view.events : view.spans);
-  const ids = new Set([...source.map(item => item?.id), ...source.map(item => item?.lane)]);
-  for (const lane of list(view.lanes)) ids.add(typeof lane === 'string' ? lane : lane?.id);
-  let next = 1;
-  return source.filter(record).map((item, index) => {
-    let id = item.id;
-    if (!id) {
-      do { id = (events ? 'event.' : 'span.') + next++; } while (ids.has(id));
-    }
-    return {
-      id, index, item, label: events ? item.title : item.label, text: item.text,
-      entity: item.entity, lane: events ? null : item.lane, outcome: item.outcome ?? 'ok',
-      start: events ? item.at : item.start, end: events ? item.at : item.end
-    };
-  });
-}
-
-/** @param {object} view @param {object} [entities] */
-function timelineModel(view, entities) {
-  const items = timelineItems(view);
-  const events = Array.isArray(view.events);
-  const byId = new Map(items.map(item => [item.id, item]));
-  const lanes = events ? [{ id: null }] : (view.lanes ?? Array.from(new Set(items.map(item => item.lane))))
-    .map(lane => typeof lane === 'string' ? { id: lane, label: own(entities, lane)?.name ?? lane } : lane);
-  const groups = new Map();
-  const dependencies = [];
-  for (const item of items) {
-    if (!groups.has(item.start)) groups.set(item.start, []);
-    groups.get(item.start).push(item.index);
-    for (const id of item.item.after ?? []) dependencies.push({ from: byId.get(id).index, to: item.index });
-  }
-  const moments = events ? items.map(item => item.start) : Array.from(groups.keys()).sort((a, b) => a - b);
-  const beats = moments.map((time, i) => events ? [i] : groups.get(time));
-  return { items, lanes, events, byId, dependencies, moments, beats };
-}
-
-/** @param {object} model @param {number} pos */
-function timelinePosition(model, pos) {
-  const time = model.moments[pos];
-  const active = [];
-  const states = model.items.map(item => {
-    if (model.events ? item.index === pos : item.start <= time && time <= item.end) {
-      active.push(item);
-      return 'active';
-    }
-    return (model.events ? item.index < pos : item.end < time) ? 'visited' : 'upcoming';
-  });
-  return { time, states, active };
-}
-
-return { timelineItems, timelineModel, timelinePosition };
-})();
-
-// engine/src/views/timeline/layout.js
-const __vx_83 = (function () {
-/** Place true-duration bars and give short bars their own label space.
- * @param {object} model @param {number} viewport
- */
-function timelineLayout(model, viewport) {
-  const { events, items, lanes, moments } = model;
-  const ordinal = events && !items.every(item => typeof item.start === 'number');
-  const min = ordinal ? 0 : Math.min(...items.map(item => item.start));
-  const max = ordinal ? Math.max(0, items.length - 1) : Math.max(...items.map(item => item.end));
-  const gutter = events ? 16 : 160;
-  const label = 212;
-  const width = Math.max(560, viewport - gutter - label - 32, events ? (items.length - 1) * 240 : 0);
-  const scale = Math.max(1, Math.abs(min), Math.abs(max));
-  const x = t => min === max ? 0 : width * ((t / scale - min / scale) / (max / scale - min / scale));
-  const positions = moments.map((time, index) => x(ordinal ? index : time));
-  const boxes = items.map(item => {
-    const left = x(ordinal ? item.index : item.start);
-    const bar = Math.max(8, x(ordinal ? item.index : item.end) - left);
-    return { left, bar, width: Math.max(bar, label), index: item.index };
-  });
-  const tracks = [];
-  for (const lane of lanes) {
-    const sorted = boxes.filter(box => items[box.index].lane === lane.id).sort((a, b) => a.left - b.left);
-    const ends = [];
-    const first = tracks.length;
-    for (const box of sorted) {
-      let row = ends.findIndex(right => right + 16 <= box.left);
-      if (row < 0) row = ends.length;
-      ends[row] = box.left + box.width;
-      box.row = first + row;
-      if (!tracks[box.row]) tracks.push({ lane, boxes: [] });
-      tracks[box.row].boxes.push(box);
-    }
-    if (!sorted.length) tracks.push({ lane, boxes: [] });
-    tracks[first].span = Math.max(1, ends.length);
-  }
-  const ticks = [];
-  if (!ordinal) {
-    const count = min === max ? 0 : Math.floor(width / 120);
-    for (let i = 0; i <= count; i++) {
-      const t = count ? i / count : 0;
-      const value = min * (1 - t) + max * t;
-      ticks.push({ left: width * t, label: String(Number(value.toPrecision(6))) });
-    }
-  }
-  return { tracks, boxes, ticks, positions, width, gutter, total: gutter + width + label + 16 };
-}
-
-/** @param {number[]} positions @param {number} x */
-function nearestMoment(positions, x) {
-  return positions.reduce((best, value, i) =>
-    Math.abs(value - x) < Math.abs(positions[best] - x) ? i : best, 0);
-}
-
-/** Route in the gaps above the rows and inside the lane gutter.
- * @param {object} model @param {object} layout @param {number[]} top
- */
-function dependencyRoutes(model, layout, top) {
-  return model.dependencies.map(({ from, to }) => {
-    const a = layout.boxes[from], b = layout.boxes[to];
-    const x1 = a.left + a.bar, x2 = b.left + 4;
-    const y1 = top[from], y2 = top[to];
-    const points = [[x1, y1], [x1, y1 - 10]];
-    if (y1 !== y2) points.push([-8, y1 - 10], [-8, y2 - 10]);
-    points.push([x2, y2 - 10], [x2, y2]);
-    return { from, to, points };
-  });
-}
-
-return { timelineLayout, nearestMoment, dependencyRoutes };
-})();
-
-// engine/src/views/timeline/view.js
-const __vx_84 = (function () {
-const { h, svg, icon, clear } = __vx_0;
-const { renderLabel, renderRich } = __vx_9;
-const { renderCode } = __vx_11;
-const { outcomeBadge } = __vx_40;
-const { beatPlayer } = __vx_55;
-const { context, createStage, evidence, statusOf } = __vx_58;
-const { timelineModel, timelinePosition } = __vx_82;
-const { timelineLayout, nearestMoment, dependencyRoutes } = __vx_83;
-
-function dependencies(board, model, layout, buttons) {
-  if (!model.dependencies.length) return;
-  // Read every anchor once before writing paths.
-  const top = buttons.map(button => button.offsetParent.offsetTop + button.offsetTop);
-  const routes = dependencyRoutes(model, layout, top);
-  const layer = svg('svg', { class: 'vx-time-links', 'aria-hidden': true });
-  for (const { from, to, points } of routes) {
-    const path = svg('path', { dataset: { vxEdge: model.items[from].id + '>' + model.items[to].id } });
-    path.setAttribute('d', 'M' + points.join(' L') + ' m-4 -5 l4 5 4 -5');
-    layer.append(path);
-  }
-  board.append(layer);
-  return { layer, routes };
-}
-
-function create(host) {
-  const def = host.viewDef;
-  const cursor = host.cursor(def.id);
-  const stage = createStage(host, cursor);
-  const { root, scroll, scope } = stage;
-  const model = timelineModel(def, host.doc.entities);
-  let player, layout, head, ctx, last, state, links;
-  const buttons = [];
-
-  function build() {
-    ctx = context(host, cursor);
-    player = beatPlayer(cursor, host, model.items, model.beats);
-    layout = timelineLayout(model, scroll.clientWidth);
-    stage.begin();
-    const board = h('div', { class: 'vx-time-board', style: {
-      inlineSize: layout.total + 'px', '--lane': layout.gutter + 'px'
-    } });
-    const axis = h('button', {
-      type: 'button', class: 'vx-time-axis', dataset: { vxKey: 'axis', vxAction: 'seek' },
-      'aria-label': ctx.t('timeline.axis'),
-      onclick(event) {
-        const x = (event.clientX - axis.getBoundingClientRect().left) / stage.touch.scale;
-        player.seek(event.detail ? nearestMoment(layout.positions, x) : cursor.pos);
-      }
-    }, ...layout.ticks.map(tick => h('bdi', { dir: 'ltr', style: { insetInlineStart: tick.left + 'px' } }, tick.label)));
-    const heading = h('div', { class: 'vx-time-heading', dir: 'ltr' },
-      def.unit ? h('bdi', { dir: 'ltr' }, def.unit) : null,
-      def.measured ? icon('measured') : h('bdi', { dir: ctx.dir }, ctx.t('timeline.illustrative')));
-    board.append(h('div', { class: 'vx-time-top' }, heading, axis));
-    const grid = h('div', { class: 'vx-time-grid' });
-    for (const [row, track] of layout.tracks.entries()) {
-      const line = h('div', { class: 'vx-time-track', style: { gridRow: row + 1 } });
-      if (track.span && track.lane.label) {
-        grid.append(h('div', { class: 'vx-time-lane', dir: 'ltr',
-          style: { gridRow: row + 1 + ' / span ' + track.span } },
-        h('div', { dir: ctx.dir }, renderLabel(track.lane.label, ctx))));
-      }
-      for (const box of track.boxes) {
-        const item = model.items[box.index], span = item.item;
-        const label = h('span', { class: 'vx-time-label', dir: ctx.dir },
-          span.kind ? icon(span.kind) : null, renderLabel(item.label, ctx),
-          model.events ? null : icon(item.outcome), evidence(span, ctx));
-        const button = h('button', {
-          type: 'button', class: 'vx-time-span', dir: 'ltr',
-          dataset: { vxAction: 'select', vxKey: 'span.' + item.id, vxSpan: item.id, vxBox: item.id, vxNode: item.id,
-            vxKind: span.kind, vxOutcome: item.outcome },
-          style: { marginInlineStart: box.left + 'px', inlineSize: box.width + 'px' }
-        }, model.events ? h('bdi', { dir: 'ltr' }, item.start) :
-          h('span', { class: 'vx-time-bar', style: { inlineSize: box.bar + 'px' } }), label);
-        line.append(button);
-        buttons[item.index] = button;
-        stage.register(item.id, button, 'span');
-      }
-      grid.append(line);
-    }
-    head = h('div', { class: 'vx-time-head', 'aria-hidden': true });
-    grid.append(head);
-    board.append(grid);
-    scroll.replaceChildren(board);
-    links = dependencies(grid, model, layout, buttons);
-    stage.finish(id => {
-      const index = model.byId.get(id)?.index;
-      return model.dependencies.filter(dep => dep.from === index || dep.to === index)
-        .map(dep => model.items[dep.from === index ? dep.to : dep.from].id);
-    });
-  }
-
-  function selfCheck() {
-    const findings = stage.instance.selfCheck();
-    if (!links) return findings;
-    const origin = links.layer.getBoundingClientRect();
-    const boxes = buttons.map(button => button.getBoundingClientRect());
-    const scale = stage.touch.scale;
-    for (const { from, to, points } of links.routes) {
-      for (let i = 1; i < points.length; i++) {
-        const [x, y] = points[i - 1], [u, v] = points[i];
-        const left = origin.left + Math.min(x, u) * scale, right = origin.left + Math.max(x, u) * scale;
-        const top = origin.top + Math.min(y, v) * scale, bottom = origin.top + Math.max(y, v) * scale;
-        const hit = boxes.findIndex((box, j) => j !== from && j !== to &&
-          right > box.left && left < box.right && bottom > box.top && top < box.bottom);
-        if (hit >= 0) {
-          findings.push({ type: 'edge-through-node', view: def.id,
-            ids: [from, to, hit].map(j => model.items[j].id), note: 'Dependency crosses a span.' });
-          break;
-        }
-      }
-    }
-    return findings;
-  }
-
-  function update(changed = new Set()) {
-    const rebuild = !layout || changed.has('lang') || changed.has('size');
-    if (rebuild) build();
-    host.motion.cancel(scope);
-    const pos = cursor.pos;
-    state = timelinePosition(model, pos);
-    for (const item of model.items) {
-      const button = buttons[item.index];
-      const phase = state.states[item.index];
-      button.dataset.vxActive = String(phase === 'active');
-      button.dataset.vxState = phase;
-      button.setAttribute('aria-label', [ctx.t('sequence.' + phase), ctx.tx(item.label).s,
-        item.start, model.events ? '' : item.end, def.unit, model.events ? '' : ctx.t('outcome.' + item.outcome)]
-        .filter(v => v !== undefined && v !== '').join(' · '));
-    }
-    stage.emphasis();
-    const x = layout.positions[pos];
-    head.style.insetInlineStart = layout.gutter + x + 'px';
-    head.style.transform = '';
-    if (!rebuild && player.moved(last, changed)) {
-      const delta = layout.positions[last] - x;
-      host.motion.tween({
-        scope, ms: 900 / (host.speed ?? 1), ease: t => t * t * (3 - 2 * t),
-        update(t) { head.style.transform = t === 1 ? '' : 'translateX(' + delta * (1 - t) + 'px)'; }
-      });
-    }
-    if (rebuild || changed.has('pos')) scroll.scrollLeft = (layout.gutter + x) * stage.touch.scale - scroll.clientWidth / 2;
-    last = pos;
-  }
-
-  function panels() {
-    return [{ id: 'spans', tab: 'step', order: 10, title: ctx.t(model.events ? 'timeline.events' : 'timeline.spans'),
-      render(el) {
-        clear(el);
-        for (const active of state.active) {
-          const { item, lane, start, end, label, outcome } = active;
-          const name = model.lanes.find(l => l.id === lane)?.label;
-          const time = model.events ? String(start) : start + ' – ' + end;
-          const card = h('article', { class: 'vx-time-detail', dir: ctx.dir },
-            h('h3', null, renderLabel(label, ctx)), name ? renderLabel(name, ctx) : null,
-            h('bdi', { dir: 'ltr' }, time + (def.unit ? ' ' + def.unit : '')),
-            model.events ? null : outcomeBadge(outcome, ctx), evidence(item, ctx, true));
-          if (item.after?.length) card.append(h('div', null, ctx.t('timeline.after'), ' ',
-            ...item.after.map(id => renderLabel(model.byId.get(id).label, ctx))));
-          if (item.text) card.append(renderRich(item.text, ctx));
-          for (const ref of item.refs ?? []) card.append(renderCode({ ref }, ctx));
-          el.append(card);
-        }
-      }
-    }];
-  }
-
-  function describe(selection) {
-    const active = selection?.type === 'span' && model.byId.get(selection.id);
-    if (!active) return null;
-    const { item, label, lane, start, end, outcome } = active;
-    const name = model.lanes.find(l => l.id === lane)?.label;
-    const unit = def.unit ? ' ' + def.unit : '';
-    const rows = [];
-    if (name) rows.push([ctx.t('timeline.lane'), name]);
-    rows.push([ctx.t('timeline.start'), start + unit]);
-    if (!model.events) {
-      rows.push([ctx.t('timeline.end'), end + unit], [ctx.t('timeline.outcome'), ctx.t('outcome.' + outcome)]);
-    }
-    const blocks = [{ t: 'kv', rows }];
-    if (item.text) blocks.push({ t: 'p', text: item.text });
-    return {
-      title: label, kind: item.kind, status: statusOf(item, ctx).status, refs: item.refs,
-      sections: [{ title: ctx.t(model.events ? 'timeline.events' : 'timeline.spans'), blocks }],
-      data: Object.hasOwn(item, 'data') ? [{ title: label, value: item.data }] : []
-    };
-  }
-  return {
-    ...stage.instance,
-    mount(el) { el.append(root); update(); },
-    update, panels, describe, selfCheck, player: () => player
-  };
-}
-
-const view = { type: 'timeline', create };
-
-return { view };
-})();
-
 // engine/src/views/timeline/schema.js
-const __vx_85 = (function () {
+const __vx_98 = (function () {
 const { SHAPES, object, array, enumeration, list, record } = __vx_31;
 const { MAX_LANES, MAX_SPANS, MAX_EVENTS } = __vx_3;
 const { effectiveBasis } = __vx_36;
-const { timelineItems } = __vx_82;
+const { timelineItems } = __vx_72;
 
 const base = SHAPES.ViewBase;
 const step = SHAPES.Step.fields;
@@ -12556,7 +14359,7 @@ return { schema };
 })();
 
 // engine/src/views/timeline/strings.js
-const __vx_86 = (function () {
+const __vx_99 = (function () {
 const strings = {
   ar: {
     axis: 'اختر الوقت', spans: 'عند مؤشر الوقت', events: 'الأحداث', after: 'بعد',
@@ -12572,88 +14375,98 @@ return { strings };
 })();
 
 // engine/src/generated/registry.js
-const __vx_87 = (function () {
+const __vx_100 = (function () {
 const { view: binding0 } = __vx_35;
 const { schema: binding1 } = __vx_38;
 const { strings: binding2 } = __vx_39;
-const { view: binding3 } = __vx_43;
-const { schema: binding4 } = __vx_44;
-const { strings: binding5 } = __vx_45;
-const { view: binding6 } = __vx_47;
-const { schema: binding7 } = __vx_48;
-const { strings: binding8 } = __vx_49;
-const { view: binding9 } = __vx_61;
-const { schema: binding10 } = __vx_59;
-const { strings: binding11 } = __vx_62;
-const { view: binding12 } = __vx_70;
-const { schema: binding13 } = __vx_65;
-const { strings: binding14 } = __vx_66;
-const { view: binding15 } = __vx_72;
-const { schema: binding16 } = __vx_73;
-const { strings: binding17 } = __vx_74;
-const { view: binding18 } = __vx_58;
-const { schema: binding19 } = __vx_57;
-const { strings: binding20 } = __vx_75;
-const { view: binding21 } = __vx_79;
-const { schema: binding22 } = __vx_80;
-const { strings: binding23 } = __vx_81;
-const { view: binding24 } = __vx_84;
-const { schema: binding25 } = __vx_85;
-const { strings: binding26 } = __vx_86;
-const { tracer: binding27 } = __vx_25;
-const { tracer: binding28 } = __vx_20;
-const { tracer: binding29 } = __vx_21;
-const { tracer: binding30 } = __vx_26;
-const { tracer: binding31 } = __vx_29;
-const { tracer: binding32 } = __vx_18;
-const { tracer: binding33 } = __vx_30;
-const { tracer: binding34 } = __vx_22;
-const { tracer: binding35 } = __vx_19;
-const { tracer: binding36 } = __vx_23;
-const { tracer: binding37 } = __vx_24;
-const { tracer: binding38 } = __vx_28;
-const { tracer: binding39 } = __vx_12;
-const { tracer: binding40 } = __vx_27;
+const { view: binding3 } = __vx_58;
+const { schema: binding4 } = __vx_60;
+const { strings: binding5 } = __vx_61;
+const { view: binding6 } = __vx_64;
+const { schema: binding7 } = __vx_65;
+const { strings: binding8 } = __vx_66;
+const { view: binding9 } = __vx_78;
+const { schema: binding10 } = __vx_79;
+const { strings: binding11 } = __vx_80;
+const { view: binding12 } = __vx_82;
+const { schema: binding13 } = __vx_83;
+const { strings: binding14 } = __vx_84;
+const { view: binding15 } = __vx_77;
+const { schema: binding16 } = __vx_75;
+const { strings: binding17 } = __vx_85;
+const { view: binding18 } = __vx_88;
+const { schema: binding19 } = __vx_59;
+const { strings: binding20 } = __vx_87;
+const { view: binding21 } = __vx_67;
+const { schema: binding22 } = __vx_89;
+const { strings: binding23 } = __vx_90;
+const { view: binding24 } = __vx_71;
+const { schema: binding25 } = __vx_70;
+const { strings: binding26 } = __vx_91;
+const { view: binding27 } = __vx_95;
+const { schema: binding28 } = __vx_96;
+const { strings: binding29 } = __vx_97;
+const { view: binding30 } = __vx_74;
+const { schema: binding31 } = __vx_98;
+const { strings: binding32 } = __vx_99;
+const { tracer: binding33 } = __vx_25;
+const { tracer: binding34 } = __vx_20;
+const { tracer: binding35 } = __vx_21;
+const { tracer: binding36 } = __vx_26;
+const { tracer: binding37 } = __vx_29;
+const { tracer: binding38 } = __vx_18;
+const { tracer: binding39 } = __vx_30;
+const { tracer: binding40 } = __vx_22;
+const { tracer: binding41 } = __vx_19;
+const { tracer: binding42 } = __vx_23;
+const { tracer: binding43 } = __vx_24;
+const { tracer: binding44 } = __vx_28;
+const { tracer: binding45 } = __vx_12;
+const { tracer: binding46 } = __vx_27;
 const VIEWS = Object.create(null);
 const SCHEMAS = Object.create(null);
 const TRACERS = Object.create(null);
 VIEWS["algorithm"] = { view: binding0, schema: binding1, strings: binding2 };
 SCHEMAS["algorithm"] = binding1;
-VIEWS["chart"] = { view: binding3, schema: binding4, strings: binding5 };
-SCHEMAS["chart"] = binding4;
-VIEWS["custom"] = { view: binding6, schema: binding7, strings: binding8 };
-SCHEMAS["custom"] = binding7;
-VIEWS["data"] = { view: binding9, schema: binding10, strings: binding11 };
-SCHEMAS["data"] = binding10;
-VIEWS["graph"] = { view: binding12, schema: binding13, strings: binding14 };
-SCHEMAS["graph"] = binding13;
-VIEWS["notes"] = { view: binding15, schema: binding16, strings: binding17 };
-SCHEMAS["notes"] = binding16;
-VIEWS["sequence"] = { view: binding18, schema: binding19, strings: binding20 };
-SCHEMAS["sequence"] = binding19;
-VIEWS["simulation"] = { view: binding21, schema: binding22, strings: binding23 };
-SCHEMAS["simulation"] = binding22;
-VIEWS["timeline"] = { view: binding24, schema: binding25, strings: binding26 };
-SCHEMAS["timeline"] = binding25;
-TRACERS["bfs"] = binding27;
-TRACERS["binary-search"] = binding28;
-TRACERS["bubble-sort"] = binding29;
-TRACERS["dfs"] = binding30;
-TRACERS["fibonacci"] = binding31;
-TRACERS["frames"] = binding32;
-TRACERS["index"] = binding33;
-TRACERS["insertion-sort"] = binding34;
-TRACERS["linear-search"] = binding35;
-TRACERS["merge-sort"] = binding36;
-TRACERS["quick-sort"] = binding37;
-TRACERS["stack-queue"] = binding38;
-TRACERS["strings"] = binding39;
-TRACERS["tree-traversal"] = binding40;
+VIEWS["changes"] = { view: binding3, schema: binding4, strings: binding5 };
+SCHEMAS["changes"] = binding4;
+VIEWS["chart"] = { view: binding6, schema: binding7, strings: binding8 };
+SCHEMAS["chart"] = binding7;
+VIEWS["compare"] = { view: binding9, schema: binding10, strings: binding11 };
+SCHEMAS["compare"] = binding10;
+VIEWS["custom"] = { view: binding12, schema: binding13, strings: binding14 };
+SCHEMAS["custom"] = binding13;
+VIEWS["data"] = { view: binding15, schema: binding16, strings: binding17 };
+SCHEMAS["data"] = binding16;
+VIEWS["graph"] = { view: binding18, schema: binding19, strings: binding20 };
+SCHEMAS["graph"] = binding19;
+VIEWS["notes"] = { view: binding21, schema: binding22, strings: binding23 };
+SCHEMAS["notes"] = binding22;
+VIEWS["sequence"] = { view: binding24, schema: binding25, strings: binding26 };
+SCHEMAS["sequence"] = binding25;
+VIEWS["simulation"] = { view: binding27, schema: binding28, strings: binding29 };
+SCHEMAS["simulation"] = binding28;
+VIEWS["timeline"] = { view: binding30, schema: binding31, strings: binding32 };
+SCHEMAS["timeline"] = binding31;
+TRACERS["bfs"] = binding33;
+TRACERS["binary-search"] = binding34;
+TRACERS["bubble-sort"] = binding35;
+TRACERS["dfs"] = binding36;
+TRACERS["fibonacci"] = binding37;
+TRACERS["frames"] = binding38;
+TRACERS["index"] = binding39;
+TRACERS["insertion-sort"] = binding40;
+TRACERS["linear-search"] = binding41;
+TRACERS["merge-sort"] = binding42;
+TRACERS["quick-sort"] = binding43;
+TRACERS["stack-queue"] = binding44;
+TRACERS["strings"] = binding45;
+TRACERS["tree-traversal"] = binding46;
 return { VIEWS, SCHEMAS, TRACERS };
 })();
 
 // engine/src/shared/codes.js
-const __vx_88 = (function () {
+const __vx_101 = (function () {
 // The phase belongs to the rule. The input schema is chosen independently.
 const definitions = {
   E001: ["schema", "The supported vx version is 1",
@@ -12854,17 +14667,17 @@ return { CODES };
 })();
 
 // engine/src/shared/validate.js
-const __vx_89 = (function () {
+const __vx_102 = (function () {
 const C = __vx_3;
-const { CODES } = __vx_88;
+const { CODES } = __vx_101;
 const { BLOCKS, SHAPES, describe, list, own, record, registered, typesOf } = __vx_31;
-const { detached, expandedPaths, expressions, ORIGIN, templateFields } = __vx_54;
+const { detached, expandedPaths, expressions, ORIGIN, templateFields } = __vx_48;
 const { parseExpr, evalExpr, namesOf } = __vx_8;
 const { defaultsOf, overlay, coerceInput } = __vx_16;
 const { effectiveBasis } = __vx_36;
 const { classifyLink, dirOf } = __vx_6;
 const { parseRef } = __vx_5;
-const { getPath } = __vx_50;
+const { getPath } = __vx_43;
 const { GRAMMAR_BY_LANG } = __vx_10;
 
 const MAX_FINDINGS = 100;
@@ -14079,7 +15892,7 @@ return { validate };
 })();
 
 // engine/src/core/sandbox.js
-const __vx_90 = (function () {
+const __vx_103 = (function () {
 const caps = __vx_3;
 const { isId } = __vx_4;
 const { messages: msg, eventTypes, plain, checkFrames, checkDisplayList, checkTree, visibleText } = __vx_17;
@@ -14656,7 +16469,7 @@ return { createSandboxPolicy, createSandbox };
 })();
 
 // engine/src/core/store.js
-const __vx_91 = (function () {
+const __vx_104 = (function () {
 /**
  * Actions supply shallow patches. Each flush observes one snapshot, even if
  * a listener dispatches another action during notification.
@@ -14711,7 +16524,7 @@ return { createStore };
 })();
 
 // engine/src/core/motion.js
-const __vx_92 = (function () {
+const __vx_105 = (function () {
 /**
  * @param {{now?: () => number, raf?: (fn: FrameRequestCallback) => number,
  *   caf?: (id: number) => void}} [clock]
@@ -14797,9 +16610,9 @@ return { createMotion };
 })();
 
 // engine/src/core/prefs.js
-const __vx_93 = (function () {
+const __vx_106 = (function () {
 const { langsOf } = __vx_6;
-const { getPath } = __vx_50;
+const { getPath } = __vx_43;
 const { record } = __vx_31;
 
 const themes = ['auto', 'light', 'dark'];
@@ -14871,10 +16684,10 @@ return { themes, preferences, resolvePrefs, createPrefs };
 })();
 
 // engine/src/shared/tour.js
-const __vx_94 = (function () {
+const __vx_107 = (function () {
 const { MAX_GENERATED_STOPS, MAX_LEVEL, MIN_LEVEL } = __vx_3;
-const { startCursor, resolve, landing } = __vx_53;
-const { detached, viewInfo } = __vx_54;
+const { startCursor, resolve, landing } = __vx_47;
+const { detached, viewInfo } = __vx_48;
 const { list, own, record } = __vx_31;
 const { renderTemplates } = __vx_8;
 
@@ -14970,218 +16783,16 @@ function generatedTour(doc) {
 return { generatedTour };
 })();
 
-// engine/src/core/cursors.js
-const __vx_95 = (function () {
-const { landing, resolve, select, startCursor } = __vx_53;
-const { defaultsOf, overlay } = __vx_16;
-const { own } = __vx_31;
-const { viewInfo } = __vx_54;
-const { pickText } = __vx_6;
-const { beatDuration } = __vx_7;
-
-const priority = ['error', 'retry', 'wait', 'warn', 'skip', 'info', 'ok'];
-
-/** @param {object} doc @returns {object} */
-function firstView(doc) {
-  return doc.views.filter(v => !v.hidden).reduce((a, b) => !a || a.level > b.level ? b : a, null)
-    ?? doc.views[0];
-}
-
-/** @param {object} doc @param {object} view */
-function boundFlow(doc, view) {
-  if (!view || view.type === 'timeline') return;
-  // An interactive notes-only page can narrate its sole standalone flow in
-  // the shell. The notes view itself has no player or flow fields.
-  if (view.type === 'notes' && doc.meta.modes?.includes('interactive') &&
-      doc.views.every(v => v.type === 'notes')) {
-    const ids = Object.keys(doc.flows ?? {});
-    if (ids.length === 1) return ids[0];
-  }
-  return viewInfo(doc, view).flows[0] ?? (typeof view.flow === 'string' ? view.flow : view.flow?.id);
-}
-
-function base(key, kind, list = []) {
-  return { key, kind, scenarioId: null, mode: null, inputs: defaultsOf(list), list,
-    drafts: Object.create(null), fork: null, resolution: null, minPos: 0, pos: 0 };
-}
-
-function flowCursor(doc, id, fixed, key, values, pane) {
-  const flow = own(doc.flows, id);
-  if (!flow) return;
-  const start = startCursor(flow, { scenario: fixed });
-  const inputs = overlay(start.inputs, values);
-  const scenarioId = start.mode === 'auto' ? select(flow, inputs).scenarioId : start.scenarioId;
-  const cursor = { ...base(key, 'flow', flow.inputs), flow, flowId: id, locked: values,
-    scenarioId, mode: start.mode, inputs, minPos: -1, resolution: resolve(flow, scenarioId, inputs) };
-  if (pane) delete cursor.pos;
-  else cursor.pos = -1;
-  return cursor;
-}
-
-/** Replace a flow resolution, comparing authored beats before projecting a position.
- * @param {object} cursor @param {object} changes @param {number} pos */
-function reflow(cursor, changes, pos) {
-  const next = { ...cursor, ...changes };
-  next.resolution = resolve(next.flow, next.scenarioId, next.inputs);
-  const result = landing(cursor.resolution, next.resolution, pos);
-  const changed = result.k !== cursor.resolution.beats.length || result.k !== next.resolution.beats.length;
-  next.fork = changed ? { pos: result.k, prev: cursor.scenarioId } : null;
-  if (cursor.pos !== undefined) next.pos = result.pos;
-  return { cursor: next, ...result, changed };
-}
-
-/** @param {object} cursor @param {object} inputs */
-function recompute(cursor, inputs) {
-  const { tracer, view } = cursor;
-  const frames = view.frames ?? tracer?.run(inputs);
-  const items = Array.isArray(frames) ? frames : [];
-  return { ...cursor, inputs, items, beats: items.map((_, i) => [i]), pos: 0, drafts: Object.create(null) };
-}
-
-function standalone(view, tracers) {
-  const tracer = own(tracers, view.algo);
-  const controls = tracer?.inputsFor?.(view.values) ?? tracer?.inputs ?? [];
-  const list = new Map(controls.map(input => [input.id, input]));
-  for (const input of view.inputs ?? view.params ?? []) list.set(input.id, { ...list.get(input.id), ...input });
-  const cursor = { ...base(view.id, view.type, [...list.values()]), view, tracer };
-  if (view.type === 'algorithm') {
-    const defaults = overlay(tracer?.defaults, cursor.inputs);
-    return recompute(cursor, overlay(defaults, view.values));
-  }
-  if (view.type === 'timeline' && view.events) {
-    cursor.items = view.events;
-    cursor.beats = view.events.map((_, i) => [i]);
-  } else if (view.type === 'timeline') {
-    cursor.items = view.spans ?? view.events;
-    const groups = new Map();
-    cursor.items.forEach((item, i) => {
-      const time = item.start ?? item.at;
-      if (!groups.has(time)) groups.set(time, []);
-      groups.get(time).push(i);
-    });
-    cursor.beats = [...groups.keys()].sort((a, b) => a < b ? -1 : a > b ? 1 : 0).map(t => groups.get(t));
-  } else if (view.stages) {
-    cursor.items = view.stages;
-    cursor.beats = view.stages.map((_, i) => [i]);
-  }
-  return cursor;
-}
-
-/** Lazily allocate the active cursor and any private pane cursors.
- * @param {object} state @param {object} view */
-function activate(state, view) {
-  const { doc, split } = state;
-  const cursors = new Map(state.cursors);
-  const paneKeys = [];
-  let key = view.id;
-  if (split || view.type === 'compare' || view.type === 'changes') {
-    function add(name, target, scenario, values) {
-      const paneKey = key + '#' + name;
-      const id = boundFlow(doc, target);
-      if (!id) return;
-      if (!cursors.has(paneKey)) {
-        cursors.set(paneKey, flowCursor(doc, id, scenario ?? target.scenario, paneKey, values, true));
-      }
-      paneKeys.push(paneKey);
-    }
-    if (split) split.scenarios.forEach((id, i) => add(i, view, id));
-    else if (view.panes) view.panes.forEach((p, i) =>
-      add(i, doc.views.find(v => v.id === p.view), p.scenario, p.values));
-    else for (const side of ['before', 'after']) add(side, view[side]);
-    if (!cursors.has(key)) cursors.set(key, { ...base(key, 'compare'), minPos: -1, pos: -1 });
-  } else {
-    const id = boundFlow(doc, view);
-    if (id) {
-      key = view.scenario ? id + '@' + view.id : id;
-      if (!cursors.has(key)) cursors.set(key, flowCursor(doc, id, view.scenario, key));
-    } else if (['algorithm', 'simulation', 'timeline', 'chart', 'custom'].includes(view.type) || view.stages) {
-      if (!cursors.has(key)) cursors.set(key, standalone(view, state.tracers));
-    } else key = null;
-  }
-  return { ...state, viewId: view.id, cursorKey: key, cursors, paneKeys };
-}
-
-/** @param {object} state @param {string} [key] */
-function cursorAt(state, key = state.cursorKey) {
-  const cursor = state.cursors.get(key);
-  if (!cursor || cursor.pos !== undefined) return cursor;
-  const g = state.cursors.get(key.split('#')[0])?.pos ?? -1;
-  return { ...cursor, pos: Math.min(g, cursor.resolution.beats.length - 1) };
-}
-
-/** @param {object} state @returns {object[]} */
-function inputCursors(state) {
-  return state.paneKeys.length ? state.paneKeys.map(key => cursorAt(state, key)) : [cursorAt(state)].filter(Boolean);
-}
-
-/** @param {object} cursor @param {number} [pos] */
-function beatItems(cursor, pos = cursor.pos) {
-  const source = cursor.resolution ?? cursor;
-  return (source.beats?.[pos] ?? []).map(i => (source.steps ?? cursor.items)[i]);
-}
-
-/** @param {object[]} items */
-function severity(items) {
-  return priority.find(value => items.some(item => item.outcome === value)) ?? 'ok';
-}
-
-/** @param {object} state @param {Function} [seek] */
-function playerFor(state, seek) {
-  const cursor = cursorAt(state);
-  if (!cursor) return null;
-  const panes = inputCursors(state);
-  const beats = panes.reduce((longest, c) => {
-    const list = c.resolution?.beats ?? c.beats ?? [];
-    return list.length > longest.length ? list : longest;
-  }, []);
-  if (!beats.length) return null;
-  const { key, minPos, pos } = cursor;
-  return {
-    kind: 'beats', key, minPos, pos, beats, count: beats.length, fork: cursor.fork?.pos ?? null,
-    get diverge() {
-      if (panes.length !== 2 || panes[0].flowId !== panes[1].flowId) return null;
-      const { k } = landing(panes[0].resolution, panes[1].resolution, pos);
-      return k < beats.length ? k : null;
-    },
-    get marks() {
-      return beats.map((_, b) => {
-        const items = panes.flatMap(p => beatItems(p, b));
-        return { outcome: severity(items), label: items.map(item =>
-          pickText(item.label ?? item.title ?? item.event ?? '', state.lang).s).join(' · ') };
-      });
-    },
-    ms(b) {
-      return Math.max(...panes.map(p => beatDuration(beatItems(p, b), state.lang, 1, p.kind)));
-    },
-    seek
-  };
-}
-
-/** Live, read-only view of the cursor. @param {object} store @param {string} key */
-function cursorHandle(store, key) {
-  const read = () => cursorAt(store.get(), key);
-  return {
-    key, get scenarioId() { return read().scenarioId; }, get mode() { return read().mode; },
-    get resolution() { return read().resolution; }, get pos() { return read().pos; },
-    get inputs() { return read().inputs; }, get drafts() { return read().drafts; },
-    get fork() { return read().fork; },
-    subscribe(fn) { return store.subscribe(state => cursorAt(state, key), fn); }
-  };
-}
-
-return { firstView, boundFlow, reflow, recompute, activate, cursorAt, inputCursors, beatItems, severity, playerFor, cursorHandle };
-})();
-
 // engine/src/core/hash.js
-const __vx_96 = (function () {
+const __vx_108 = (function () {
 const { parseSel, formatSel } = __vx_4;
 const { coerceInput, defaultsOf, overlay } = __vx_16;
 const { parseExpr, evalExpr } = __vx_8;
-const { viewInfo } = __vx_54;
+const { viewInfo } = __vx_48;
 const { own, record } = __vx_31;
-const { generatedTour } = __vx_94;
-const { preferences } = __vx_93;
-const { activate, cursorAt, firstView, inputCursors, playerFor } = __vx_95;
+const { generatedTour } = __vx_107;
+const { preferences } = __vx_106;
+const { activate, cursorAt, firstView, inputCursors, playerFor } = __vx_49;
 
 const maxInputs = 2000;
 
@@ -15345,8 +16956,8 @@ return { selectionFor, checkedValues, decodeHash, encodeHash, createHistory };
 })();
 
 // engine/src/shared/index.js
-const __vx_97 = (function () {
-const { detached, expandedPaths, viewInfo } = __vx_54;
+const __vx_109 = (function () {
+const { detached, expandedPaths, viewInfo } = __vx_48;
 const { list, own, record } = __vx_31;
 const { MAX_VIEWS, MAX_FLOWS } = __vx_3;
 
@@ -15452,16 +17063,16 @@ return { usageIndex, dependencies, dependents };
 })();
 
 // engine/src/core/actions.js
-const __vx_98 = (function () {
-const { beatOfStep, expandScenario, pickScenario: pick, select: choose, startCursor } = __vx_53;
+const __vx_110 = (function () {
+const { beatOfStep, expandScenario, pickScenario: pick, select: choose, startCursor } = __vx_47;
 const { defaultsOf, overlay } = __vx_16;
-const { generatedTour } = __vx_94;
-const { dependencies, dependents, usageIndex } = __vx_97;
+const { generatedTour } = __vx_107;
+const { dependencies, dependents, usageIndex } = __vx_109;
 const { langsOf } = __vx_6;
-const { activate, beatItems, boundFlow, cursorAt, firstView, inputCursors, playerFor, recompute, reflow } = __vx_95;
-const { checkedValues, selectionFor } = __vx_96;
+const { activate, beatItems, boundFlow, cursorAt, firstView, inputCursors, playerFor, recompute, reflow } = __vx_49;
+const { checkedValues, selectionFor } = __vx_108;
 const { speeds } = __vx_7;
-const { resolvePrefs, themes } = __vx_93;
+const { resolvePrefs, themes } = __vx_106;
 
 function put(state, cursor) {
   return { ...state, cursors: new Map(state.cursors).set(cursor.key, cursor) };
@@ -15651,6 +17262,14 @@ function pause(state) {
   return { ...state, playing: null, paused: false };
 }
 
+// A static projection must also stop keyboard and API playback. Keep the
+// shared position intact for the return to the side-by-side panes.
+function setPaneMode(state, paneMode) {
+  const cursor = cursorAt(state);
+  if (cursor?.kind !== 'compare' || state.split) return state;
+  return put(pause(state), { ...cursor, paneMode });
+}
+
 /** @param {object} state */
 function next(state) {
   if (!playerFor(state) || state.pending) return state;
@@ -15719,6 +17338,7 @@ function select(state, { sel, origin = 'reader' }) {
   if (sel === null) return clearSelection(state);
   const selection = selectionFor(state.doc, current(state), sel);
   if (!selection) return state;
+  if (selection.type === 'file' && current(state).type === 'changes') state = setPaneMode(state, 'files');
   return { ...(origin === 'auto' ? state : interrupt(state)), selection, focusCleared: false, reach: null,
     inspector: { tab: 'item', open: state.docked } };
 }
@@ -15968,7 +17588,7 @@ function initialState(doc, prefs = {}, hash = {}, options = {}) {
 const transitions = {
   go, level, setLang, setTheme, pickScenario, followInputs, input, applyInputs, applyPreset, setAlgorithmValues,
   seek, next, prev, play, advance, pause, restart, setSpeed, select, clearSelection, seekStep,
-  compareWith, closeSplit, clearFocus, toggleGroup, setViewport, setFocusPane, setTab,
+  compareWith, closeSplit, clearFocus, toggleGroup, setViewport, setFocusPane, setPaneMode, setTab,
   toggleInspector, setOverlay, setFilter, setPending, answerPrediction, configure, tourStart, tourGo, tourAnswer,
   tourExit, tourNext, applyHash, interrupt, setDocked, setInputsOpen, showEntity, showReach, startPlayback, resetInputs,
   setPredict: (state, predict) => ({ ...state, predict, pending: predict || state.tour ? state.pending : false }),
@@ -15999,17 +17619,17 @@ return { closeSplit, go, level, setLang, setTheme, pickScenario, followInputs, i
 })();
 
 // engine/src/version.js
-const __vx_99 = (function () {
+const __vx_111 = (function () {
 const VERSION = '0.1.0';
 
 return { VERSION };
 })();
 
 // engine/src/core/api.js
-const __vx_100 = (function () {
-const { VERSION } = __vx_99;
-const { cursorAt, playerFor } = __vx_95;
-const { focusOwner } = __vx_98;
+const __vx_112 = (function () {
+const { VERSION } = __vx_111;
+const { cursorAt, playerFor } = __vx_49;
+const { focusOwner } = __vx_110;
 
 function plain(value) {
   return JSON.parse(JSON.stringify(value));
@@ -16097,7 +17717,7 @@ return { snapshot, publicApi };
 })();
 
 // engine/src/core/i18n.js
-const __vx_101 = (function () {
+const __vx_113 = (function () {
 const { pickText } = __vx_6;
 
 /**
@@ -16135,63 +17755,14 @@ function createI18n({ strings, getLang }) {
 return { createI18n };
 })();
 
-// engine/src/ui/topbar.js
-const __vx_102 = (function () {
-const { h, icon } = __vx_0;
-const { renderLabel } = __vx_9;
-const { langsOf } = __vx_6;
-
-/** @param {string} action @param {string} name @param {Function} onclick @param {object} [props] */
-function button(action, name, onclick, props = {}, ...children) {
-  return h('button', { type: 'button', class: 'vx-button', 'aria-label': name, title: name,
-    dataset: { vxAction: action }, onclick, ...props }, ...(children.length ? children : [name]));
-}
-
-/** @param {object} state @param {object} ui */
-function topbar(state, { ctx, actions, language, theme, phone, more, startTour, openOverlay }) {
-  const { meta, views } = state.doc;
-  const { t } = ctx;
-  const level = views.find(v => v.id === state.viewId).level;
-  const levels = h('nav', { class: 'vx-levels' });
-  for (let n = 1; n <= 5; n++) {
-    if (!views.some(v => v.level === n && !v.hidden)) continue;
-    const name = t('level.' + n);
-    levels.append(button('level', n + ' ' + name, () => actions.level(n), {
-      'aria-pressed': n === level, dataset: { vxAction: 'level', vxLevel: n }
-    }, h('bdi', { dir: 'ltr' }, n), h('span', null, name)));
-  }
-  const lang = langsOf(state.doc).length > 1 && button('lang', t('top.lang'), language,
-    { lang: ctx.lang === 'ar' ? 'en' : 'ar' }, icon('lang'), t('top.lang'));
-  const name = t('top.theme') + ' · ' + t('theme.' + state.theme);
-  const search = button('search', t('top.search'), () => openOverlay('search'),
-    { 'aria-haspopup': 'dialog' }, icon('search'), phone && t('top.search'));
-  const tour = state.stops.length > 0 && button('tour', t('top.tour'), startTour,
-    { 'aria-pressed': !!state.tour }, icon('tour'), t('top.tour'));
-  const menu = h('div', { class: 'vx-menu', hidden: !more },
-    phone && search, phone && tour, phone && lang, button('theme', name, theme, {}, icon('theme'), name));
-  if (document.fullscreenEnabled) menu.append(button('fullscreen', t('top.fullscreen'), () => {
-    const change = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
-    change.catch(() => { menu.querySelector('[data-vx-action="fullscreen"]')?.remove(); });
-  }));
-  for (const key of ['help', 'export']) menu.append(button(key, t('top.' + key), () => openOverlay(key),
-    { 'aria-haspopup': 'dialog' }, icon(key), t('top.' + key)));
-  return h('header', { class: 'vx-top' }, h('div', { class: 'vx-title' },
-    h('h1', null, renderLabel(meta.title, ctx)), meta.subtitle && h('div', null, renderLabel(meta.subtitle, ctx))),
-  levels, !phone && search, !phone && tour, !phone && lang,
-  button('more', t('top.more'), actions.more, { 'aria-expanded': more }, icon('more')), menu);
-}
-
-return { button, topbar };
-})();
-
 // engine/src/ui/viewbar.js
-const __vx_103 = (function () {
+const __vx_114 = (function () {
 const { h } = __vx_0;
 const { renderLabel } = __vx_9;
-const { cursorAt } = __vx_95;
+const { cursorAt } = __vx_49;
 const { effectiveBasis, defaultStatus } = __vx_36;
-const { basisBadge } = __vx_40;
-const { button } = __vx_102;
+const { basisBadge } = __vx_41;
+const { button } = __vx_46;
 
 /** @param {object} state @param {object} ui */
 function viewbar(state, { ctx, actions }) {
@@ -16230,12 +17801,12 @@ return { viewbar };
 })();
 
 // engine/src/ui/stage.js
-const __vx_104 = (function () {
+const __vx_115 = (function () {
 const { h } = __vx_0;
-const { colors } = __vx_76;
+const { colors } = __vx_92;
 const { renderRich } = __vx_9;
-const { cursorAt, cursorHandle, playerFor } = __vx_95;
-const { focusOwner } = __vx_98;
+const { cursorAt, cursorHandle, playerFor } = __vx_49;
+const { focusOwner } = __vx_110;
 const { viewError } = __vx_14;
 
 function checkDom(el, view) {
@@ -16380,12 +17951,12 @@ return { createStage };
 })();
 
 // engine/src/ui/legend.js
-const __vx_105 = (function () {
+const __vx_116 = (function () {
 const { h, icon } = __vx_0;
-const { focusOwner } = __vx_98;
-const { cursorAt, inputCursors } = __vx_95;
+const { focusOwner } = __vx_110;
+const { cursorAt, inputCursors } = __vx_49;
 const { defaultStatus, effectiveBasis } = __vx_36;
-const { button } = __vx_102;
+const { button } = __vx_46;
 
 /** @param {object} state @param {object} ui */
 function legend(state, { ctx, actions, legendOpen, stage }) {
@@ -16448,179 +18019,8 @@ function legend(state, { ctx, actions, legendOpen, stage }) {
 return { legend };
 })();
 
-// engine/src/ui/caption.js
-const __vx_106 = (function () {
-const { h, icon } = __vx_0;
-const { dataText, renderLabel, renderRich, sentence } = __vx_9;
-const { beatItems } = __vx_95;
-const { expandScenario } = __vx_53;
-const { overlay } = __vx_16;
-const { effectiveBasis, defaultStatus } = __vx_36;
-const { viewInfo } = __vx_54;
-const { statusBadge, outcomeBadge } = __vx_40;
-const { button } = __vx_102;
-
-function endpoint(id, state, { ctx, actions }) {
-  const entity = state.doc.entities?.[id];
-  if (!entity) return null;
-  const view = state.doc.views.find(v => v.id === state.viewId);
-  const outside = !viewInfo(state.doc, view).elements.some(e => e.entity === id || e.id === id);
-  return button('endpoint', ctx.tx(entity.name).s, () => actions.select({ sel: id }), {
-    dataset: { vxAction: 'endpoint', vxNode: id }
-  }, renderLabel(entity.name, ctx), outside && h('small', null, ctx.t('caption.outside')));
-}
-
-function note(state, cursor, items, ctx) {
-  if (state.paused) return ctx.t('caption.paused');
-  if (state.moved && cursor.fork) {
-    const k = cursor.fork.pos;
-    return k ? ctx.t('caption.fork', { k }) : ctx.t('caption.fork.start');
-  }
-  if (cursor.resolution?.errors.some(e => items.some(s => e.path.startsWith('steps.' + s.id + '.')))) {
-    return ctx.t('template.failed');
-  }
-}
-
-function decision(step, cursor, ui, scope) {
-  const { ctx, actions } = ui;
-  const el = h('div', { class: 'vx-choices' }, renderLabel(step.decision.q, ctx, scope));
-  for (const option of step.decision.options ?? []) {
-    const text = option.label ?? option;
-    const taken = ctx.tx(text).s === ctx.tx(step.decision.a).s;
-    const label = h('span', null, taken && icon('success'), renderLabel(text, ctx, scope));
-    el.append(option.to && cursor.mode !== 'fixed' ? button('decision', ctx.tx(text).s,
-      () => actions.pickScenario({ key: cursor.key, scenario: option.to }), {}, label) : label);
-  }
-  return el;
-}
-
-function recap(cursor, scenario, { ctx, actions }) {
-  const failure = cursor.flow.scenarios.find(s => s.outcome === 'failure');
-  return h('div', { class: 'vx-choices' }, icon(scenario.outcome),
-    sentence('caption.end', { outcome: ctx.t('scenario.' + scenario.outcome) }, ctx),
-    cursor.mode !== 'fixed' && scenario.outcome === 'success' && failure &&
-      button('try-failure', ctx.t('recap.failure'), () => actions.pickScenario({ scenario: failure.id })),
-    cursor.list.length > 0 && button('change-inputs', ctx.t('recap.inputs'), actions.openInputs),
-    button('again', ctx.t('recap.again'), () => { actions.restart(); actions.play(); }));
-}
-
-function promptFor(state, cursor, { actions, ctx }) {
-  const tour = state.tour && state.stops[state.tour.stop - 1];
-  const id = state.pending.step ?? state.feedback?.step;
-  const step = cursor.resolution?.steps.find(s => s.id === id);
-  const question = tour?.predict ?? step?.predict ?? step?.decision;
-  if (!question) return null;
-  const options = question.options.map(o => o.label ?? o);
-  const answer = question.answer ?? options.findIndex(o => ctx.tx(o).s === ctx.tx(question.a).s);
-  const respond = option => state.tour ? actions.tourAnswer({ n: state.tour.stop, option }) :
-    actions.answerPrediction(option);
-  const line = h('div', { class: 'vx-choices' });
-  if (state.pending) {
-    line.append(dataText(ctx.tx(question.q).s, ctx));
-    options.forEach((option, n) => line.append(button('answer', ctx.tx(option).s, () => respond(n))));
-    line.append(button('reveal', ctx.t('tour.reveal'), () => respond(null)));
-  } else {
-    if (state.feedback.option !== null) {
-      const correct = state.feedback.option === answer;
-      line.append(icon(correct ? 'success' : 'failure'), ctx.t(correct ? 'quiz.right' : 'quiz.wrong'));
-    }
-    line.append(dataText(ctx.tx(options[answer]).s, ctx));
-    if (question.why) line.append(dataText(ctx.tx(question.why).s, ctx));
-  }
-  return line;
-}
-
-function body(text, scope, el, { ctx }) {
-  if (!text) return;
-  const content = h('div', { class: 'vx-narration' }, renderRich(text, ctx, scope));
-  const more = button('more-caption', ctx.t('caption.more'), () => {
-    const expanded = el.classList.toggle('vx-expanded');
-    const word = ctx.t(expanded ? 'caption.less' : 'caption.more');
-    more.setAttribute('aria-expanded', String(expanded));
-    more.setAttribute('aria-label', word);
-    more.title = word;
-    more.textContent = word;
-  }, { hidden: true, 'aria-expanded': false });
-  el.append(content, more);
-  requestAnimationFrame(() => {
-    if (content.isConnected) more.hidden = content.scrollHeight <= content.clientHeight + 1;
-  });
-}
-
-// Parallel steps update disjoint variables in written order. A later step's
-// assignments must not leak into an earlier label in the same beat.
-function scopesFor(cursor, items) {
-  const { resolution, pos, inputs } = cursor;
-  const result = new Map();
-  if (!resolution) return result;
-  const watch = resolution.states[pos].watch;
-  const scope = overlay(inputs, (resolution.states[pos - 1] ?? resolution.initial).watch);
-  for (const item of items) {
-    if (item.outcome !== 'skip') {
-      for (const id of Object.keys(item.set ?? {})) if (Object.hasOwn(watch, id)) scope[id] = watch[id];
-      for (const id of item.unset ?? []) delete scope[id];
-    }
-    result.set(item.id, overlay(scope));
-  }
-  return result;
-}
-
-/** Render only authored markup. Interpolate against the saved state of the beat.
- * @param {object} state @param {object} cursor @param {object} ui */
-function caption(state, cursor, ui) {
-  const { ctx, actions } = ui;
-  const { resolution, flow, pos } = cursor;
-  const count = (resolution ?? cursor).beats.length;
-  const scenario = flow?.scenarios.find(s => s.id === cursor.scenarioId);
-  const items = beatItems(cursor);
-  const hint = note(state, cursor, items, ctx);
-  const el = h('section', { class: 'vx-caption', dataset: { vxCaption: '' } },
-    hint && h('div', { class: 'vx-caption-note' }, hint));
-  if (state.pending || state.feedback) {
-    const prompt = promptFor(state, cursor, ui);
-    if (prompt) el.append(prompt);
-    if (state.pending) return el;
-  }
-  if (pos < 0) {
-    el.append(sentence('caption.invite', { title: ctx.tx(scenario.title).s }, ctx));
-    body(scenario.desc, cursor.inputs, el, ui);
-    return el;
-  }
-  const view = state.doc.views.find(v => v.id === state.viewId);
-  const basis = effectiveBasis(state.doc, { view, flow, scenario });
-  const counter = cursor.kind === 'data' ? 'stage' : cursor.kind === 'timeline' ? 'moment' : 'step';
-  const label = ctx.t('counter.' + counter, { i: pos + 1, n: count });
-  const raw = new Map(flow ? expandScenario(flow, scenario.id).steps.map(s => [s.id, s]) : []);
-  const scopes = scopesFor(cursor, items);
-  const selected = items.find(s => s.id === state.focusStep) ?? items[0];
-  for (const [i, item] of items.entries()) {
-    const step = raw.get(item.id) ?? item;
-    const scope = scopes.get(item.id) ?? cursor.inputs;
-    const title = renderLabel(step.label ?? step.title ?? ctx.t('event.' + step.event), ctx, scope);
-    const endpoints = flow && h('div', { class: 'vx-endpoints' },
-      item.at ? endpoint(item.at, state, ui) : endpoint(item.from, state, ui),
-      item.to && icon('arrow'), item.to && endpoint(item.to, state, ui));
-    el.append(h('div', { class: 'vx-caption-line', dataset: { vxStep: item.id ?? pos } },
-      item.outcome && item.outcome !== 'ok' && outcomeBadge(item.outcome, ctx),
-      item.status && item.status !== defaultStatus(basis, true) && statusBadge(item.status, ctx, item.refs),
-      i === 0 && button('steps', label, actions.steps),
-      items.length > 1 && flow ? button('focus-step', ctx.tx(item.label).s, () => actions.setStep(item.id),
-        { 'aria-pressed': item === selected }, title) : h('strong', null, title),
-      item.attempt && sentence('caption.attempt', { n: item.attempt }, ctx), endpoints));
-  }
-  const step = raw.get(selected.id) ?? selected;
-  const scope = scopes.get(selected.id) ?? cursor.inputs;
-  body(step.text, scope, el, ui);
-  if (step.decision) el.append(decision(step, cursor, ui, scope));
-  if (scenario && pos === count - 1 && !state.tour && !state.paneKeys.length) el.append(recap(cursor, scenario, ui));
-  return el;
-}
-
-return { caption };
-})();
-
 // engine/src/ui/inputs.js
-const __vx_107 = (function () {
+const __vx_117 = (function () {
 const { h, on } = __vx_0;
 const { dataText, plainText, renderLabel, renderRich } = __vx_9;
 const { coerceInput, overlay } = __vx_16;
@@ -16765,17 +18165,17 @@ return { renderInput, renderInputs };
 })();
 
 // engine/src/ui/scenario-strip.js
-const __vx_108 = (function () {
+const __vx_118 = (function () {
 const { h, icon } = __vx_0;
 const { dataText, renderLabel, renderRich, sentence, plainText } = __vx_9;
-const { inputCursors } = __vx_95;
-const { checkedValues } = __vx_96;
+const { inputCursors } = __vx_49;
+const { checkedValues } = __vx_108;
 const { defaultsOf } = __vx_16;
-const { beatOfStep, expandScenario } = __vx_53;
+const { beatOfStep, expandScenario } = __vx_47;
 const { effectiveBasis } = __vx_36;
-const { basisBadge, outcomeBadge } = __vx_40;
-const { renderInputs } = __vx_107;
-const { button } = __vx_102;
+const { basisBadge, outcomeBadge } = __vx_41;
+const { renderInputs } = __vx_117;
+const { button } = __vx_46;
 
 function why(cursor, { ctx, actions }) {
   const match = cursor.resolution.pick;
@@ -16916,15 +18316,15 @@ return { scenarioStrip };
 })();
 
 // engine/src/ui/playback.js
-const __vx_109 = (function () {
+const __vx_119 = (function () {
 const { h, icon, on } = __vx_0;
-const { cursorAt, inputCursors, beatItems } = __vx_95;
+const { cursorAt, inputCursors, beatItems } = __vx_49;
 const { speeds } = __vx_7;
-const { beatOfStep, expandScenario } = __vx_53;
+const { beatOfStep, expandScenario } = __vx_47;
 const { defaultStatus, effectiveBasis } = __vx_36;
 const { dataText, renderLabel } = __vx_9;
-const { statusBadge } = __vx_40;
-const { button } = __vx_102;
+const { statusBadge } = __vx_41;
+const { button } = __vx_46;
 
 function marks(player, cursor, pending, ctx) {
   const ticks = h('div', { class: 'vx-ticks', 'aria-hidden': true });
@@ -17137,13 +18537,13 @@ return { createTransport, stepsList };
 })();
 
 // engine/src/ui/landing.js
-const __vx_110 = (function () {
+const __vx_120 = (function () {
 const { h, icon } = __vx_0;
 const { renderLabel, renderRich, sentence } = __vx_9;
-const { boundFlow, playerFor, activate } = __vx_95;
-const { startCursor } = __vx_53;
-const { button } = __vx_102;
-const { renderBlock } = __vx_71;
+const { boundFlow, playerFor, activate } = __vx_49;
+const { startCursor } = __vx_47;
+const { button } = __vx_46;
+const { renderBlock } = __vx_45;
 
 /** @param {object} state */
 function playTarget(state) {
@@ -17196,14 +18596,14 @@ return { playTarget, landing };
 })();
 
 // engine/src/ui/tab-doc.js
-const __vx_111 = (function () {
+const __vx_121 = (function () {
 const { h } = __vx_0;
 const { renderLabel, renderRich, sentence, dataText } = __vx_9;
 const { evidenceCounts } = __vx_36;
-const { basisBadge, statusBadge } = __vx_40;
-const { renderBlocks } = __vx_71;
-const { landing } = __vx_110;
-const { button } = __vx_102;
+const { basisBadge, statusBadge } = __vx_41;
+const { renderBlocks } = __vx_45;
+const { landing } = __vx_120;
+const { button } = __vx_46;
 
 function embedded(doc, ctx) {
   const { rendered, sources } = doc;
@@ -17259,16 +18659,16 @@ return { tabDoc };
 })();
 
 // engine/src/ui/tab-step.js
-const __vx_112 = (function () {
+const __vx_122 = (function () {
 const { h } = __vx_0;
 const { dataText, renderLabel, sentence } = __vx_9;
-const { beatItems } = __vx_95;
-const { expandScenario } = __vx_53;
+const { beatItems } = __vx_49;
+const { expandScenario } = __vx_47;
 const { overlay } = __vx_16;
-const { renderBlocks } = __vx_71;
-const { renderJson } = __vx_52;
+const { renderBlocks } = __vx_45;
+const { renderJson } = __vx_44;
 const { renderCode } = __vx_11;
-const { button } = __vx_102;
+const { button } = __vx_46;
 
 function valueText(value) {
   return value === undefined ? '—' : JSON.stringify(value);
@@ -17368,9 +18768,9 @@ function tabStep(el, state, ui, panels) {
   if (state.paneKeys.length) {
     el.append(h('div', { class: 'vx-choices' }, ...state.paneKeys.map((key, i) => {
       const pane = state.cursors.get(key);
-      const scenario = pane.flow.scenarios.find(s => s.id === pane.scenarioId);
-      const def = ui.view.panes?.[i];
-      const title = def?.title ?? scenario.title;
+      const scenario = pane.flow?.scenarios.find(s => s.id === pane.scenarioId);
+      const def = ui.view.panes?.[Number(key.split('#')[1])];
+      const title = def?.title ?? scenario?.title ?? pane.view.title;
       return button('pane', ctx.tx(title).s, () => actions.setFocusPane(i),
         { 'aria-pressed': key === cursor.key, dataset: { vxAction: 'pane', vxHue: def?.hue ?? (i ? 'purple' : 'blue') } },
         renderLabel(title, ctx));
@@ -17405,10 +18805,10 @@ return { watchRows, stepScopes, tabStep };
 })();
 
 // engine/src/ui/whatif.js
-const __vx_113 = (function () {
+const __vx_123 = (function () {
 const { on } = __vx_0;
-const { inputCursors } = __vx_95;
-const { renderInputs } = __vx_107;
+const { inputCursors } = __vx_49;
+const { renderInputs } = __vx_117;
 
 // Use the same validated draft and debounce for a control in either location.
 // A timer may only apply the exact draft it was created for.
@@ -17473,23 +18873,23 @@ return { createWhatIf, targetInputs };
 })();
 
 // engine/src/ui/tab-item.js
-const __vx_114 = (function () {
+const __vx_124 = (function () {
 const { h, icon } = __vx_0;
 const { renderRich, renderLabel, dataText } = __vx_9;
-const { boundFlow, cursorAt } = __vx_95;
-const { seekStep } = __vx_98;
+const { boundFlow, cursorAt } = __vx_49;
+const { seekStep } = __vx_110;
 const { pickText } = __vx_6;
-const { dependencies, dependents } = __vx_97;
+const { dependencies, dependents } = __vx_109;
 const { defaultStatus, effectiveBasis } = __vx_36;
 const { parseRef } = __vx_5;
-const { renderBlocks } = __vx_71;
+const { renderBlocks } = __vx_45;
 const { renderCode } = __vx_11;
-const { renderJson } = __vx_52;
-const { statusBadge } = __vx_40;
+const { renderJson } = __vx_44;
+const { statusBadge } = __vx_41;
 const { strings } = __vx_13;
-const { button } = __vx_102;
-const { watchRows } = __vx_112;
-const { targetInputs } = __vx_113;
+const { button } = __vx_46;
+const { watchRows } = __vx_122;
+const { targetInputs } = __vx_123;
 
 function list(value) {
   return Array.isArray(value) ? value : value == null ? [] : [value];
@@ -17524,7 +18924,7 @@ function describeItem(state, stage) {
   const scenario = cursor?.flow?.scenarios.find(s => s.id === cursor.scenarioId);
   const basis = effectiveBasis(doc, { scenario, flow: cursor?.flow, view });
   if (selection.type !== 'entity') {
-    const desc = stage.panes()[pane]?.invoke('describe', selection);
+    const desc = stage.panes()[state.split ? pane : 0]?.invoke('describe', selection);
     if (desc && selection.type !== 'group') return { ...desc, status: evidence(desc, doc, basis) };
     return desc ?? null;
   }
@@ -17694,16 +19094,16 @@ return { describeItem, itemTitle, tabItem };
 })();
 
 // engine/src/ui/inspector.js
-const __vx_115 = (function () {
+const __vx_125 = (function () {
 const { h, icon } = __vx_0;
 const { rovingTabindex } = __vx_2;
-const { cursorAt } = __vx_95;
+const { cursorAt } = __vx_49;
 const { renderLabel } = __vx_9;
 const { effectiveBasis } = __vx_36;
-const { button } = __vx_102;
-const { tabDoc } = __vx_111;
-const { tabStep } = __vx_112;
-const { describeItem, itemTitle, tabItem } = __vx_114;
+const { button } = __vx_46;
+const { tabDoc } = __vx_121;
+const { tabStep } = __vx_122;
+const { describeItem, itemTitle, tabItem } = __vx_124;
 
 function renderPanels(el, tab, pane, ctx, builtins = []) {
   const panels = (pane?.invoke('panels') ?? []).filter(panel => panel.tab === tab);
@@ -17730,12 +19130,13 @@ function createInspector(aside, peek, ui) {
     const current = state.inspector.tab;
     const tab = !player && current === 'step' ? 'doc' : current;
     const paneIndex = state.paneKeys.length ? state.focusPane[state.viewId] ?? 0 : 0;
-    const pane = stage.panes()[paneIndex];
+    const pane = stage.panes()[state.split ? paneIndex : 0];
     const cursor = cursorAt(state, state.paneKeys[paneIndex]);
     const view = state.doc.views.find(v => v.id === state.viewId);
     const scenario = cursor?.flow?.scenarios.find(s => s.id === cursor.scenarioId);
     const basis = effectiveBasis(state.doc, { view, flow: cursor?.flow, scenario });
     const changed = previousView !== view || previousTab !== tab || previousPane !== pane ||
+      old?.focusPane[state.viewId] !== state.focusPane[state.viewId] ||
       previousSelection !== state.selection || previousPlayer !== Boolean(player);
     const refresh = changed || old?.lang !== state.lang || old?.theme !== state.theme || previousBasis !== basis;
     const showPeek = !state.docked && !open && state.selection;
@@ -17788,11 +19189,11 @@ return { createInspector };
 })();
 
 // engine/src/ui/search.js
-const __vx_116 = (function () {
+const __vx_126 = (function () {
 const { h, icon, on } = __vx_0;
 const { pickText } = __vx_6;
 const { dataText } = __vx_9;
-const { button } = __vx_102;
+const { button } = __vx_46;
 
 // Keep offsets into the original spelling for highlights across removed marks.
 function folded(text) {
@@ -17877,11 +19278,11 @@ return { searchResults, search };
 })();
 
 // engine/src/ui/help.js
-const __vx_117 = (function () {
+const __vx_127 = (function () {
 const { h, icon } = __vx_0;
 const { createKeys } = __vx_1;
 const { strings } = __vx_13;
-const { basisBadge, statusBadge } = __vx_40;
+const { basisBadge, statusBadge } = __vx_41;
 
 // Probe physical positions through the real dispatcher, including its modifier
 // and guided-mode rules. No separate key-to-command mapping lives in Help.
@@ -17964,8 +19365,8 @@ return { help };
 })();
 
 // engine/src/core/export.js
-const __vx_118 = (function () {
-const { encodeHash } = __vx_96;
+const __vx_128 = (function () {
+const { encodeHash } = __vx_108;
 
 /** @param {Blob} blob @param {string} name */
 function download(blob, name) {
@@ -17992,10 +19393,10 @@ return { download, downloadDocument, copyLink };
 })();
 
 // engine/src/ui/export.js
-const __vx_119 = (function () {
+const __vx_129 = (function () {
 const { h } = __vx_0;
-const { copyLink, download, downloadDocument } = __vx_118;
-const { button } = __vx_102;
+const { copyLink, download, downloadDocument } = __vx_128;
+const { button } = __vx_46;
 
 /** @param {object} ui */
 function exportMenu({ ctx, stage, get }) {
@@ -18032,14 +19433,14 @@ return { exportMenu };
 })();
 
 // engine/src/ui/tour.js
-const __vx_120 = (function () {
+const __vx_130 = (function () {
 const { h, icon } = __vx_0;
 const { renderLabel, renderRich, sentence } = __vx_9;
-const { beatItems } = __vx_95;
-const { expandScenario } = __vx_53;
-const { renderBlock } = __vx_71;
-const { button } = __vx_102;
-const { stepScopes } = __vx_112;
+const { beatItems } = __vx_49;
+const { expandScenario } = __vx_47;
+const { renderBlock } = __vx_45;
+const { button } = __vx_46;
+const { stepScopes } = __vx_122;
 
 function chapters(state) {
   let previous;
@@ -18171,34 +19572,34 @@ return { predictionCard, tourCard, resumeTour };
 })();
 
 // engine/src/ui/shell.js
-const __vx_121 = (function () {
+const __vx_131 = (function () {
 const { h, icon, on } = __vx_0;
-const { createI18n } = __vx_101;
+const { createI18n } = __vx_113;
 const { renderRich, dataText } = __vx_9;
-const { applyTheme } = __vx_76;
+const { applyTheme } = __vx_92;
 const { createKeys } = __vx_1;
-const { createHistory } = __vx_96;
-const { themes } = __vx_93;
-const { cursorAt, inputCursors, beatItems } = __vx_95;
-const { createActions } = __vx_98;
+const { createHistory } = __vx_108;
+const { themes } = __vx_106;
+const { cursorAt, inputCursors, beatItems } = __vx_49;
+const { createActions } = __vx_110;
 const { createPlayback } = __vx_7;
 const { liveRegion, saveFocus } = __vx_2;
 const { strings } = __vx_13;
-const { button, topbar } = __vx_102;
-const { viewbar } = __vx_103;
-const { createStage } = __vx_104;
-const { legend } = __vx_105;
-const { caption } = __vx_106;
-const { scenarioStrip } = __vx_108;
-const { createTransport, stepsList } = __vx_109;
+const { button, topbar } = __vx_46;
+const { viewbar } = __vx_114;
+const { createStage } = __vx_115;
+const { legend } = __vx_116;
+const { caption } = __vx_50;
+const { scenarioStrip } = __vx_118;
+const { createTransport, stepsList } = __vx_119;
 const { renderCode } = __vx_11;
-const { createInspector } = __vx_115;
-const { describeItem } = __vx_114;
-const { search } = __vx_116;
-const { help } = __vx_117;
-const { exportMenu } = __vx_119;
-const { tourCard, resumeTour, predictionCard } = __vx_120;
-const { createWhatIf } = __vx_113;
+const { createInspector } = __vx_125;
+const { describeItem } = __vx_124;
+const { search } = __vx_126;
+const { help } = __vx_127;
+const { exportMenu } = __vx_129;
+const { tourCard, resumeTour, predictionCard } = __vx_130;
+const { createWhatIf } = __vx_123;
 
 function dictionary(views) {
   const tables = { ar: Object.create(null), en: Object.create(null) };
@@ -18622,19 +20023,19 @@ return { mountShell };
 })();
 
 // engine/src/main.js
-const __vx_122 = (function () {
-const { VIEWS, SCHEMAS, TRACERS } = __vx_87;
-const { normalize } = __vx_54;
-const { validate } = __vx_89;
-const { createSandboxPolicy, createSandbox } = __vx_90;
-const { createStore } = __vx_91;
-const { createMeasure } = __vx_63;
-const { createMotion } = __vx_92;
-const { createPrefs } = __vx_93;
-const { decodeHash } = __vx_96;
-const { initialState } = __vx_98;
-const { publicApi } = __vx_100;
-const { mountShell } = __vx_121;
+const __vx_132 = (function () {
+const { VIEWS, SCHEMAS, TRACERS } = __vx_100;
+const { normalize } = __vx_48;
+const { validate } = __vx_102;
+const { createSandboxPolicy, createSandbox } = __vx_103;
+const { createStore } = __vx_104;
+const { createMeasure } = __vx_86;
+const { createMotion } = __vx_105;
+const { createPrefs } = __vx_106;
+const { decodeHash } = __vx_108;
+const { initialState } = __vx_110;
+const { publicApi } = __vx_112;
+const { mountShell } = __vx_131;
 const { documentError } = __vx_14;
 
 function codeFiles(doc) {

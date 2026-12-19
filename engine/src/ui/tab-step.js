@@ -106,9 +106,9 @@ export function tabStep(el, state, ui, panels) {
   if (state.paneKeys.length) {
     el.append(h('div', { class: 'vx-choices' }, ...state.paneKeys.map((key, i) => {
       const pane = state.cursors.get(key);
-      const scenario = pane.flow.scenarios.find(s => s.id === pane.scenarioId);
-      const def = ui.view.panes?.[i];
-      const title = def?.title ?? scenario.title;
+      const scenario = pane.flow?.scenarios.find(s => s.id === pane.scenarioId);
+      const def = ui.view.panes?.[Number(key.split('#')[1])];
+      const title = def?.title ?? scenario?.title ?? pane.view.title;
       return button('pane', ctx.tx(title).s, () => actions.setFocusPane(i),
         { 'aria-pressed': key === cursor.key, dataset: { vxAction: 'pane', vxHue: def?.hue ?? (i ? 'purple' : 'blue') } },
         renderLabel(title, ctx));

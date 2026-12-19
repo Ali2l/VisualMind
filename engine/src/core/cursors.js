@@ -104,9 +104,15 @@ export function activate(state, view) {
     function add(name, target, scenario, values) {
       const paneKey = key + '#' + name;
       const id = boundFlow(doc, target);
-      if (!id) return;
+      const independent = view.type === 'compare' && (target?.type === 'timeline' || target?.stages);
+      if (!id && !independent) return;
       if (!cursors.has(paneKey)) {
-        cursors.set(paneKey, flowCursor(doc, id, scenario ?? target.scenario, paneKey, values, true));
+        if (id) cursors.set(paneKey, flowCursor(doc, id, scenario ?? target.scenario, paneKey, values, true));
+        else {
+          const pane = standalone(target, state.tracers);
+          delete pane.pos;
+          cursors.set(paneKey, { ...pane, key: paneKey });
+        }
       }
       paneKeys.push(paneKey);
     }
@@ -130,9 +136,10 @@ export function activate(state, view) {
 /** @param {object} state @param {string} [key] */
 export function cursorAt(state, key = state.cursorKey) {
   const cursor = state.cursors.get(key);
-  if (!cursor || cursor.pos !== undefined) return cursor;
+  if (!cursor || cursor.pos !== undefined && !state.paneKeys?.includes(key)) return cursor;
   const g = state.cursors.get(key.split('#')[0])?.pos ?? -1;
-  return { ...cursor, pos: Math.min(g, cursor.resolution.beats.length - 1) };
+  const count = (cursor.resolution ?? cursor).beats.length;
+  return { ...cursor, pos: Math.max(cursor.minPos, Math.min(g, count - 1)) };
 }
 
 /** @param {object} state @returns {object[]} */
@@ -154,7 +161,7 @@ export function severity(items) {
 /** @param {object} state @param {Function} [seek] */
 export function playerFor(state, seek) {
   const cursor = cursorAt(state);
-  if (!cursor) return null;
+  if (!cursor || cursor.paneMode === 'overlay' || cursor.paneMode === 'files') return null;
   const panes = inputCursors(state);
   const beats = panes.reduce((longest, c) => {
     const list = c.resolution?.beats ?? c.beats ?? [];
@@ -165,7 +172,7 @@ export function playerFor(state, seek) {
   return {
     kind: 'beats', key, minPos, pos, beats, count: beats.length, fork: cursor.fork?.pos ?? null,
     get diverge() {
-      if (panes.length !== 2 || panes[0].flowId !== panes[1].flowId) return null;
+      if (panes.length !== 2 || !panes[0].flowId || panes[0].flowId !== panes[1].flowId) return null;
       const { k } = landing(panes[0].resolution, panes[1].resolution, pos);
       return k < beats.length ? k : null;
     },
@@ -188,6 +195,7 @@ export function cursorHandle(store, key) {
   const read = () => cursorAt(store.get(), key);
   return {
     key, get scenarioId() { return read().scenarioId; }, get mode() { return read().mode; },
+    get paneMode() { return read().paneMode; },
     get resolution() { return read().resolution; }, get pos() { return read().pos; },
     get inputs() { return read().inputs; }, get drafts() { return read().drafts; },
     get fork() { return read().fork; },

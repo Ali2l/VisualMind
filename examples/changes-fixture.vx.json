@@ -1,0 +1,53 @@
+{
+  "vx": 1,
+  "meta": {
+    "title": { "en": "What happens when an order is sent twice?", "ar": "ماذا يحدث عند إرسال الطلب مرتين؟" },
+    "lang": "en",
+    "modes": ["changes"],
+    "basis": "code-derived",
+    "summary": {
+      "en": "Review the idempotency change in the order service and the test that exercises it.",
+      "ar": "نراجع طريقة منع تكرار الطلب في خدمة الطلبات والاختبار الذي يغطيها."
+    }
+  },
+  "entities": {
+    "create": { "name": { "en": "Create order", "ar": "إنشاء الطلب" }, "kind": "function", "files": ["src/orders.js"] },
+    "replay": { "name": { "en": "Replay test", "ar": "اختبار إعادة الإرسال" }, "kind": "file", "files": ["test/orders.test.js"] }
+  },
+  "views": [
+    {
+      "id": "orders", "type": "changes", "title": { "en": "Reusing an order key", "ar": "إعادة استخدام مفتاح الطلب" },
+      "git": { "mode": "range", "base": "main", "head": "feature/idempotency", "mergeBase": true },
+      "summary": {
+        "en": "At `src/orders.js:10`, the service looks for the supplied key in stored orders. A match returns the original order before the queue call.",
+        "ar": "في `src/orders.js:10` تبحث الخدمة عن المفتاح المرسل في الطلبات المخزنة. عند التطابق تعيد الطلب الأصلي قبل استدعاء الطابور."
+      },
+      "why": {
+        "en": "A client might retry after losing a response. The assertion at `test/orders.test.js:33` checks that both calls return the same order ID.",
+        "ar": "قد يعيد العميل المحاولة عند فقدان الرد. يتحقق الاختبار في `test/orders.test.js:33` من أن الاستدعاءين يعيدان معرّف الطلب نفسه."
+      },
+      "before": { "nodes": ["create"] },
+      "after": { "nodes": ["create", "replay"], "edges": [{ "from": "replay", "to": "create" }] },
+      "modified": ["create"],
+      "behavior": [
+        {
+          "topic": { "en": "Repeated valid request", "ar": "طلب صالح مكرّر" },
+          "before": { "en": "Insert another order.", "ar": "إدراج طلب آخر." },
+          "after": { "en": "Return the match when the same nonempty key is supplied.", "ar": "إعادة الطلب المطابق عند إرسال المفتاح نفسه بقيمة غير فارغة." },
+          "status": "inferred"
+        }
+      ],
+      "impacts": [
+        { "entity": "create", "risk": "medium", "text": {
+          "en": "The lookup compares only keys. Reusing a key for another product could return the wrong order.",
+          "ar": "تعتمد المطابقة على المفتاح وحده. قد تؤدي إعادة استخدامه لمنتج آخر إلى إرجاع طلب غير مقصود."
+        } }
+      ],
+      "regressions": [{ "en": "Check requests that omit the key.", "ar": "راجع الطلبات التي لا تتضمن مفتاحاً." }],
+      "verify": [
+        { "en": "On the feature branch, run `node --test test/orders.test.js`.", "ar": "شغّل `node --test test/orders.test.js` على فرع الميزة." },
+        { "en": "Replay one request and check that just one payment is queued.", "ar": "أعد إرسال طلب واحد وتحقق من إضافة دفعة واحدة فقط إلى الطابور." }
+      ]
+    }
+  ]
+}

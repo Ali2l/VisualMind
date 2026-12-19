@@ -1,0 +1,116 @@
+{
+  "vx": 1,
+  "meta": {
+    "title": { "en": "One product card, two APIs", "ar": "بطاقة منتج واحدة وواجهتان" },
+    "lang": "en",
+    "modes": ["compare", "flow"],
+    "basis": "illustrative",
+    "summary": {
+      "en": "Follow a shop asking for a product name and price. The GraphQL client in this example asks for a field the schema does not expose.",
+      "ar": "نتتبع متجراً يطلب اسم منتج وسعره. في هذا المثال يطلب عميل GraphQL حقلاً غير موجود في المخطط."
+    }
+  },
+  "entities": {
+    "shop": { "name": { "en": "Shop", "ar": "المتجر" }, "kind": "client" },
+    "rest": { "name": { "en": "Product endpoint", "ar": "واجهة المنتج" }, "kind": "service" },
+    "graphql": { "name": { "en": "Query validator", "ar": "مدقّق الاستعلام" }, "kind": "decision" }
+  },
+  "flows": {
+    "card": {
+      "scenarios": [
+        {
+          "id": "resource",
+          "title": { "en": "Product found", "ar": "المنتج موجود" },
+          "outcome": "success",
+          "steps": [
+            {
+              "id": "open", "at": "shop",
+              "label": { "en": "Open the card", "ar": "فتح البطاقة" },
+              "text": { "en": "The card needs a name and a price.", "ar": "تحتاج البطاقة إلى الاسم والسعر." }
+            },
+            {
+              "id": "get", "from": "shop", "to": "api",
+              "label": { "en": "Request the product", "ar": "طلب المنتج" },
+              "text": { "en": "Fetch the resource with `GET /products/7`.", "ar": "نطلب المورد عبر `GET /products/7`." },
+              "data": { "method": "GET", "path": "/products/7" }
+            },
+            {
+              "id": "receive", "from": "api", "to": "shop",
+              "label": { "en": "Receive the full object", "ar": "استلام الكائن كاملاً" },
+              "text": { "en": "This endpoint also returns stock, which the card ignores.", "ar": "ترسل هذه الواجهة المخزون أيضاً، ولا تحتاجه البطاقة." },
+              "data": { "name": "Tea", "price": 12, "stock": 40 }
+            },
+            {
+              "id": "show", "at": "shop",
+              "label": { "en": "Show the price", "ar": "عرض السعر" },
+              "text": { "en": "The shop renders the two fields it needs.", "ar": "يعرض المتجر الحقلين المطلوبين." }
+            }
+          ]
+        },
+        {
+          "id": "invalid",
+          "title": { "en": "Unknown field", "ar": "حقل غير معروف" },
+          "outcome": "failure",
+          "extends": "resource", "upto": "open",
+          "steps": [
+            {
+              "id": "query", "from": "shop", "to": "api",
+              "label": { "en": "Select fields", "ar": "تحديد الحقول" },
+              "text": { "en": "The query uses an old field name, `cost`.", "ar": "يستخدم الاستعلام الاسم القديم للحقل وهو `cost`." },
+              "data": { "query": "{ product(id: 7) { name cost } }" }
+            },
+            {
+              "id": "reject", "from": "api", "to": "shop", "outcome": "error",
+              "label": { "en": "Reject the query", "ar": "رفض الاستعلام" },
+              "text": { "en": "Validation stops execution. Request `price` in place of `cost`.", "ar": "يتوقف التنفيذ عند التحقق. اطلب `price` بدلاً من `cost`." },
+              "data": { "errors": [{ "message": "Unknown field cost" }] }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "views": [
+    {
+      "id": "resourceView", "type": "graph", "title": { "en": "REST", "ar": "REST" },
+      "hidden": true, "nodes": ["shop", { "id": "rest", "covers": ["api"] }], "edges": [{ "from": "shop", "to": "rest" }], "flow": "card"
+    },
+    {
+      "id": "queryView", "type": "graph", "title": { "en": "GraphQL", "ar": "GraphQL" },
+      "hidden": true, "nodes": ["shop", { "id": "graphql", "covers": ["api"] }], "edges": [{ "from": "shop", "to": "graphql" }], "flow": "card"
+    },
+    {
+      "id": "compare", "type": "compare", "title": { "en": "REST and GraphQL", "ar": "مقارنة REST وGraphQL" },
+      "panes": [
+        { "view": "resourceView", "scenario": "resource", "title": { "en": "REST", "ar": "REST" }, "hue": "blue" },
+        { "view": "queryView", "scenario": "invalid", "title": { "en": "GraphQL", "ar": "GraphQL" }, "hue": "purple" }
+      ],
+      "criteria": [
+        {
+          "name": { "en": "Field choice", "ar": "اختيار الحقول" },
+          "values": [
+            { "en": "The endpoint sets the response shape.", "ar": "تحدد الواجهة بنية الرد." },
+            { "en": "The client selects fields from the schema.", "ar": "يختار العميل حقولاً من المخطط." }
+          ],
+          "best": 1
+        },
+        {
+          "name": { "en": "Reusing a cached response", "ar": "إعادة استخدام رد مخزّن" },
+          "values": [
+            { "en": "A stable GET address for this product.", "ar": "عنوان ثابت لطلب المنتج." },
+            { "en": "Account for the query and its variables.", "ar": "يجب مراعاة الاستعلام ومتغيراته." }
+          ],
+          "best": 0
+        }
+      ],
+      "verdict": {
+        "en": "The failure comes from a stale field name. Both interfaces can serve this card.",
+        "ar": "سبب الفشل هو الاسم القديم للحقل. تستطيع كلتا الواجهتين خدمة هذه البطاقة."
+      },
+      "chooseWhen": [
+        { "pick": { "en": "REST", "ar": "REST" }, "when": { "en": "Clients share a stable resource shape.", "ar": "تحتاج التطبيقات إلى المورد بالبنية نفسها." } },
+        { "pick": { "en": "GraphQL", "ar": "GraphQL" }, "when": { "en": "Screens need different sets of related fields.", "ar": "تحتاج الشاشات إلى مجموعات مختلفة من الحقول المرتبطة." } }
+      ]
+    }
+  ]
+}

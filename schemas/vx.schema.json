@@ -3372,6 +3372,1364 @@
               "$ref": "#/$defs/ViewId"
             },
             "type": {
+              "const": "changes"
+            },
+            "title": {
+              "$ref": "#/$defs/Label"
+            },
+            "level": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5
+            },
+            "intro": {
+              "$ref": "#/$defs/Text"
+            },
+            "basis": {
+              "$ref": "#/$defs/Basis"
+            },
+            "notes": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Block"
+              },
+              "maxItems": 200
+            },
+            "hidden": {
+              "$ref": "#/$defs/Boolean"
+            },
+            "parent": {
+              "$ref": "#/$defs/Id"
+            },
+            "summary": {
+              "$ref": "#/$defs/Text"
+            },
+            "why": {
+              "$ref": "#/$defs/Text"
+            },
+            "git": {
+              "type": "object",
+              "properties": {
+                "root": {
+                  "$ref": "#/$defs/Path"
+                },
+                "mode": {
+                  "enum": [
+                    "working",
+                    "unstaged",
+                    "staged",
+                    "range",
+                    "commit"
+                  ]
+                },
+                "base": {
+                  "$ref": "#/$defs/String"
+                },
+                "head": {
+                  "$ref": "#/$defs/String"
+                },
+                "mergeBase": {
+                  "$ref": "#/$defs/Boolean"
+                },
+                "paths": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/String"
+                  },
+                  "maxItems": 50
+                },
+                "pr": {
+                  "type": "object",
+                  "properties": {
+                    "number": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "title": {
+                      "$ref": "#/$defs/String"
+                    },
+                    "url": {
+                      "$ref": "#/$defs/External"
+                    }
+                  },
+                  "required": [],
+                  "additionalProperties": false
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            },
+            "files": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "$ref": "#/$defs/Path"
+                  },
+                  "oldPath": {
+                    "$ref": "#/$defs/Path"
+                  },
+                  "status": {
+                    "enum": [
+                      "added",
+                      "modified",
+                      "deleted",
+                      "renamed"
+                    ]
+                  },
+                  "lang": {
+                    "$ref": "#/$defs/Lang"
+                  },
+                  "binary": {
+                    "$ref": "#/$defs/Boolean"
+                  },
+                  "truncated": {
+                    "$ref": "#/$defs/Boolean"
+                  },
+                  "stats": {
+                    "type": "object",
+                    "properties": {
+                      "added": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "removed": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "required": [
+                      "added",
+                      "removed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "hunks": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "header": {
+                          "$ref": "#/$defs/String"
+                        },
+                        "lines": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "t": {
+                                "enum": [
+                                  " ",
+                                  "+",
+                                  "-"
+                                ]
+                              },
+                              "old": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "new": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "s": {
+                                "$ref": "#/$defs/String"
+                              }
+                            },
+                            "required": [
+                              "t",
+                              "s"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "maxItems": 2000
+                        }
+                      },
+                      "required": [
+                        "header",
+                        "lines"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "path",
+                  "status"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "labels": {
+              "type": "object",
+              "properties": {
+                "before": {
+                  "$ref": "#/$defs/Label"
+                },
+                "after": {
+                  "$ref": "#/$defs/Label"
+                }
+              },
+              "required": [
+                "before",
+                "after"
+              ],
+              "additionalProperties": false
+            },
+            "before": {
+              "type": "object",
+              "properties": {
+                "nodes": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/Id"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "$ref": "#/$defs/Id"
+                          },
+                          "name": {
+                            "$ref": "#/$defs/Label"
+                          },
+                          "kind": {
+                            "$ref": "#/$defs/Kind"
+                          },
+                          "icon": {
+                            "$ref": "#/$defs/BuiltinKind"
+                          },
+                          "sub": {
+                            "$ref": "#/$defs/Label"
+                          },
+                          "summary": {
+                            "$ref": "#/$defs/Text"
+                          },
+                          "covers": {
+                            "type": "array",
+                            "items": {
+                              "$ref": "#/$defs/Id"
+                            }
+                          },
+                          "group": {
+                            "$ref": "#/$defs/Id"
+                          },
+                          "rows": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "$ref": "#/$defs/String"
+                                },
+                                "type": {
+                                  "$ref": "#/$defs/String"
+                                },
+                                "key": {
+                                  "enum": [
+                                    "pk",
+                                    "fk",
+                                    "uk"
+                                  ]
+                                },
+                                "note": {
+                                  "$ref": "#/$defs/Label"
+                                }
+                              },
+                              "required": [
+                                "name"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "status": {
+                            "$ref": "#/$defs/Status"
+                          },
+                          "emphasis": {
+                            "enum": [
+                              "primary",
+                              "muted"
+                            ]
+                          },
+                          "x": {
+                            "$ref": "#/$defs/Number"
+                          },
+                          "y": {
+                            "$ref": "#/$defs/Number"
+                          },
+                          "drill": {
+                            "$ref": "#/$defs/Id"
+                          },
+                          "label": {
+                            "$ref": "#/$defs/Label"
+                          },
+                          "title": {
+                            "$ref": "#/$defs/Label"
+                          },
+                          "description": {
+                            "$ref": "#/$defs/Text"
+                          },
+                          "desc": {
+                            "$ref": "#/$defs/Text"
+                          },
+                          "text": {
+                            "$ref": "#/$defs/Text"
+                          }
+                        },
+                        "required": [
+                          "id"
+                        ],
+                        "additionalProperties": false,
+                        "allOf": [
+                          {
+                            "not": {
+                              "required": [
+                                "name",
+                                "label"
+                              ]
+                            }
+                          },
+                          {
+                            "not": {
+                              "required": [
+                                "name",
+                                "title"
+                              ]
+                            }
+                          },
+                          {
+                            "not": {
+                              "required": [
+                                "label",
+                                "title"
+                              ]
+                            }
+                          },
+                          {
+                            "not": {
+                              "required": [
+                                "summary",
+                                "description"
+                              ]
+                            }
+                          },
+                          {
+                            "not": {
+                              "required": [
+                                "summary",
+                                "desc"
+                              ]
+                            }
+                          },
+                          {
+                            "not": {
+                              "required": [
+                                "description",
+                                "desc"
+                              ]
+                            }
+                          },
+                          {
+                            "not": {
+                              "required": [
+                                "summary",
+                                "text"
+                              ]
+                            }
+                          },
+                          {
+                            "not": {
+                              "required": [
+                                "description",
+                                "text"
+                              ]
+                            }
+                          },
+                          {
+                            "not": {
+                              "required": [
+                                "desc",
+                                "text"
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  "maxItems": 200
+                },
+                "edges": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "$ref": "#/$defs/Id"
+                      },
+                      "from": {
+                        "$ref": "#/$defs/Id"
+                      },
+                      "to": {
+                        "$ref": "#/$defs/Id"
+                      },
+                      "label": {
+                        "$ref": "#/$defs/Label"
+                      },
+                      "kind": {
+                        "enum": [
+                          "flow",
+                          "async",
+                          "return",
+                          "data",
+                          "event",
+                          "dependency",
+                          "contains",
+                          "inherits",
+                          "implements",
+                          "relation",
+                          "transition",
+                          "sync"
+                        ]
+                      },
+                      "card": {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "$ref": "#/$defs/String"
+                          },
+                          {
+                            "$ref": "#/$defs/String"
+                          }
+                        ],
+                        "minItems": 2,
+                        "items": false
+                      },
+                      "bidir": {
+                        "$ref": "#/$defs/Boolean"
+                      },
+                      "status": {
+                        "$ref": "#/$defs/Status"
+                      },
+                      "text": {
+                        "$ref": "#/$defs/Text"
+                      },
+                      "refs": {
+                        "$ref": "#/$defs/Refs"
+                      },
+                      "name": {
+                        "$ref": "#/$defs/Label"
+                      },
+                      "title": {
+                        "$ref": "#/$defs/Label"
+                      },
+                      "description": {
+                        "$ref": "#/$defs/Text"
+                      },
+                      "desc": {
+                        "$ref": "#/$defs/Text"
+                      },
+                      "ref": {
+                        "$ref": "#/$defs/Refs"
+                      }
+                    },
+                    "required": [
+                      "from",
+                      "to"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "not": {
+                          "required": [
+                            "label",
+                            "name"
+                          ]
+                        }
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "label",
+                            "title"
+                          ]
+                        }
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "name",
+                            "title"
+                          ]
+                        }
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "text",
+                            "description"
+                          ]
+                        }
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "text",
+                            "desc"
+                          ]
+                        }
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "description",
+                            "desc"
+                          ]
+                        }
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "refs",
+                            "ref"
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  "maxItems": 600
+                },
+                "groups": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "$ref": "#/$defs/Id"
+                      },
+                      "label": {
+                        "$ref": "#/$defs/Label"
+                      },
+                      "kind": {
+                        "enum": [
+                          "boundary",
+                          "layer",
+                          "lane",
+                          "zone"
+                        ]
+                      },
+                      "parent": {
+                        "$ref": "#/$defs/Id"
+                      },
+                      "nodes": {
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/$defs/Id"
+                        }
+                      },
+                      "collapsed": {
+                        "$ref": "#/$defs/Boolean"
+                      },
+                      "summary": {
+                        "$ref": "#/$defs/Text"
+                      },
+                      "name": {
+                        "$ref": "#/$defs/Label"
+                      },
+                      "title": {
+                        "$ref": "#/$defs/Label"
+                      },
+                      "description": {
+                        "$ref": "#/$defs/Text"
+                      },
+                      "desc": {
+                        "$ref": "#/$defs/Text"
+                      },
+                      "text": {
+                        "$ref": "#/$defs/Text"
+                      }
+                    },
+                    "required": [
+                      "id"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "not": {
+                          "required": [
+                            "label",
+                            "name"
+                          ]
+                        }
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "label",
+                            "title"
+                          ]
+                        }
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "name",
+                            "title"
+                          ]
+                        }
+                      },
+                      {
+                        "anyOf": [
+                          {
+                            "required": [
+                              "label"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "name"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "title"
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "summary",
+                            "description"
+                          ]
+                        }
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "summary",
+                            "desc"
+                          ]
+                        }
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "description",
+                            "desc"
+                          ]
+                        }
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "summary",
+                            "text"
+                          ]
+                        }
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "description",
+                            "text"
+                          ]
+                        }
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "desc",
+                            "text"
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  "maxItems": 60
+                },
+                "flow": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Id"
+                    },
+                    {
+                      "$ref": "#/$defs/Flow"
+                    }
+                  ]
+                },
+                "scenario": {
+                  "$ref": "#/$defs/Id"
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            },
+            "after": {
+              "type": "object",
+              "properties": {
+                "nodes": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/Id"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "$ref": "#/$defs/Id"
+                          },
+                          "name": {
+                            "$ref": "#/$defs/Label"
+                          },
+                          "kind": {
+                            "$ref": "#/$defs/Kind"
+                          },
+                          "icon": {
+                            "$ref": "#/$defs/BuiltinKind"
+                          },
+                          "sub": {
+                            "$ref": "#/$defs/Label"
+                          },
+                          "summary": {
+                            "$ref": "#/$defs/Text"
+                          },
+                          "covers": {
+                            "type": "array",
+                            "items": {
+                              "$ref": "#/$defs/Id"
+                            }
+                          },
+                          "group": {
+                            "$ref": "#/$defs/Id"
+                          },
+                          "rows": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "$ref": "#/$defs/String"
+                                },
+                                "type": {
+                                  "$ref": "#/$defs/String"
+                                },
+                                "key": {
+                                  "enum": [
+                                    "pk",
+                                    "fk",
+                                    "uk"
+                                  ]
+                                },
+                                "note": {
+                                  "$ref": "#/$defs/Label"
+                                }
+                              },
+                              "required": [
+                                "name"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "status": {
+                            "$ref": "#/$defs/Status"
+                          },
+                          "emphasis": {
+                            "enum": [
+                              "primary",
+                              "muted"
+                            ]
+                          },
+                          "x": {
+                            "$ref": "#/$defs/Number"
+                          },
+                          "y": {
+                            "$ref": "#/$defs/Number"
+                          },
+                          "drill": {
+                            "$ref": "#/$defs/Id"
+                          },
+                          "label": {
+                            "$ref": "#/$defs/Label"
+                          },
+                          "title": {
+                            "$ref": "#/$defs/Label"
+                          },
+                          "description": {
+                            "$ref": "#/$defs/Text"
+                          },
+                          "desc": {
+                            "$ref": "#/$defs/Text"
+                          },
+                          "text": {
+                            "$ref": "#/$defs/Text"
+                          }
+                        },
+                        "required": [
+                          "id"
+                        ],
+                        "additionalProperties": false,
+                        "allOf": [
+                          {
+                            "not": {
+                              "required": [
+                                "name",
+                                "label"
+                              ]
+                            }
+                          },
+                          {
+                            "not": {
+                              "required": [
+                                "name",
+                                "title"
+                              ]
+                            }
+                          },
+                          {
+                            "not": {
+                              "required": [
+                                "label",
+                                "title"
+                              ]
+                            }
+                          },
+                          {
+                            "not": {
+                              "required": [
+                                "summary",
+                                "description"
+                              ]
+                            }
+                          },
+                          {
+                            "not": {
+                              "required": [
+                                "summary",
+                                "desc"
+                              ]
+                            }
+                          },
+                          {
+                            "not": {
+                              "required": [
+                                "description",
+                                "desc"
+                              ]
+                            }
+                          },
+                          {
+                            "not": {
+                              "required": [
+                                "summary",
+                                "text"
+                              ]
+                            }
+                          },
+                          {
+                            "not": {
+                              "required": [
+                                "description",
+                                "text"
+                              ]
+                            }
+                          },
+                          {
+                            "not": {
+                              "required": [
+                                "desc",
+                                "text"
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  "maxItems": 200
+                },
+                "edges": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "$ref": "#/$defs/Id"
+                      },
+                      "from": {
+                        "$ref": "#/$defs/Id"
+                      },
+                      "to": {
+                        "$ref": "#/$defs/Id"
+                      },
+                      "label": {
+                        "$ref": "#/$defs/Label"
+                      },
+                      "kind": {
+                        "enum": [
+                          "flow",
+                          "async",
+                          "return",
+                          "data",
+                          "event",
+                          "dependency",
+                          "contains",
+                          "inherits",
+                          "implements",
+                          "relation",
+                          "transition",
+                          "sync"
+                        ]
+                      },
+                      "card": {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "$ref": "#/$defs/String"
+                          },
+                          {
+                            "$ref": "#/$defs/String"
+                          }
+                        ],
+                        "minItems": 2,
+                        "items": false
+                      },
+                      "bidir": {
+                        "$ref": "#/$defs/Boolean"
+                      },
+                      "status": {
+                        "$ref": "#/$defs/Status"
+                      },
+                      "text": {
+                        "$ref": "#/$defs/Text"
+                      },
+                      "refs": {
+                        "$ref": "#/$defs/Refs"
+                      },
+                      "name": {
+                        "$ref": "#/$defs/Label"
+                      },
+                      "title": {
+                        "$ref": "#/$defs/Label"
+                      },
+                      "description": {
+                        "$ref": "#/$defs/Text"
+                      },
+                      "desc": {
+                        "$ref": "#/$defs/Text"
+                      },
+                      "ref": {
+                        "$ref": "#/$defs/Refs"
+                      }
+                    },
+                    "required": [
+                      "from",
+                      "to"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "not": {
+                          "required": [
+                            "label",
+                            "name"
+                          ]
+                        }
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "label",
+                            "title"
+                          ]
+                        }
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "name",
+                            "title"
+                          ]
+                        }
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "text",
+                            "description"
+                          ]
+                        }
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "text",
+                            "desc"
+                          ]
+                        }
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "description",
+                            "desc"
+                          ]
+                        }
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "refs",
+                            "ref"
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  "maxItems": 600
+                },
+                "groups": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "$ref": "#/$defs/Id"
+                      },
+                      "label": {
+                        "$ref": "#/$defs/Label"
+                      },
+                      "kind": {
+                        "enum": [
+                          "boundary",
+                          "layer",
+                          "lane",
+                          "zone"
+                        ]
+                      },
+                      "parent": {
+                        "$ref": "#/$defs/Id"
+                      },
+                      "nodes": {
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/$defs/Id"
+                        }
+                      },
+                      "collapsed": {
+                        "$ref": "#/$defs/Boolean"
+                      },
+                      "summary": {
+                        "$ref": "#/$defs/Text"
+                      },
+                      "name": {
+                        "$ref": "#/$defs/Label"
+                      },
+                      "title": {
+                        "$ref": "#/$defs/Label"
+                      },
+                      "description": {
+                        "$ref": "#/$defs/Text"
+                      },
+                      "desc": {
+                        "$ref": "#/$defs/Text"
+                      },
+                      "text": {
+                        "$ref": "#/$defs/Text"
+                      }
+                    },
+                    "required": [
+                      "id"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "not": {
+                          "required": [
+                            "label",
+                            "name"
+                          ]
+                        }
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "label",
+                            "title"
+                          ]
+                        }
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "name",
+                            "title"
+                          ]
+                        }
+                      },
+                      {
+                        "anyOf": [
+                          {
+                            "required": [
+                              "label"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "name"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "title"
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "summary",
+                            "description"
+                          ]
+                        }
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "summary",
+                            "desc"
+                          ]
+                        }
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "description",
+                            "desc"
+                          ]
+                        }
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "summary",
+                            "text"
+                          ]
+                        }
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "description",
+                            "text"
+                          ]
+                        }
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "desc",
+                            "text"
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  "maxItems": 60
+                },
+                "flow": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Id"
+                    },
+                    {
+                      "$ref": "#/$defs/Flow"
+                    }
+                  ]
+                },
+                "scenario": {
+                  "$ref": "#/$defs/Id"
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            },
+            "modified": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Id"
+              }
+            },
+            "layout": {
+              "type": "object",
+              "properties": {
+                "mode": {
+                  "enum": [
+                    "layered",
+                    "lanes",
+                    "radial",
+                    "grid",
+                    "manual"
+                  ]
+                },
+                "dir": {
+                  "enum": [
+                    "TB",
+                    "LR"
+                  ]
+                },
+                "spacing": {
+                  "enum": [
+                    "compact",
+                    "normal",
+                    "roomy"
+                  ]
+                },
+                "sameAs": {
+                  "$ref": "#/$defs/Id"
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            },
+            "behavior": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "topic": {
+                    "$ref": "#/$defs/Label"
+                  },
+                  "before": {
+                    "$ref": "#/$defs/Text"
+                  },
+                  "after": {
+                    "$ref": "#/$defs/Text"
+                  },
+                  "status": {
+                    "$ref": "#/$defs/Status"
+                  }
+                },
+                "required": [
+                  "topic",
+                  "before",
+                  "after"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "impacts": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "entity": {
+                    "$ref": "#/$defs/Id"
+                  },
+                  "text": {
+                    "$ref": "#/$defs/Text"
+                  },
+                  "risk": {
+                    "enum": [
+                      "low",
+                      "medium",
+                      "high"
+                    ]
+                  },
+                  "status": {
+                    "$ref": "#/$defs/Status"
+                  }
+                },
+                "required": [
+                  "text"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "regressions": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Text"
+              }
+            },
+            "verify": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Text"
+              }
+            },
+            "name": {
+              "$ref": "#/$defs/Label"
+            },
+            "label": {
+              "$ref": "#/$defs/Label"
+            }
+          },
+          "required": [
+            "id",
+            "type"
+          ],
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "not": {
+                "required": [
+                  "title",
+                  "name"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "title",
+                  "label"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "name",
+                  "label"
+                ]
+              }
+            },
+            {
+              "anyOf": [
+                {
+                  "required": [
+                    "title"
+                  ]
+                },
+                {
+                  "required": [
+                    "name"
+                  ]
+                },
+                {
+                  "required": [
+                    "label"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/ViewId"
+            },
+            "type": {
               "const": "chart"
             },
             "title": {
@@ -3701,6 +5059,313 @@
             "id",
             "type",
             "kind"
+          ],
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "not": {
+                "required": [
+                  "title",
+                  "name"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "title",
+                  "label"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "name",
+                  "label"
+                ]
+              }
+            },
+            {
+              "anyOf": [
+                {
+                  "required": [
+                    "title"
+                  ]
+                },
+                {
+                  "required": [
+                    "name"
+                  ]
+                },
+                {
+                  "required": [
+                    "label"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/ViewId"
+            },
+            "type": {
+              "const": "compare"
+            },
+            "title": {
+              "$ref": "#/$defs/Label"
+            },
+            "level": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5
+            },
+            "intro": {
+              "$ref": "#/$defs/Text"
+            },
+            "basis": {
+              "$ref": "#/$defs/Basis"
+            },
+            "notes": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Block"
+              },
+              "maxItems": 200
+            },
+            "hidden": {
+              "$ref": "#/$defs/Boolean"
+            },
+            "parent": {
+              "$ref": "#/$defs/Id"
+            },
+            "panes": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "$ref": "#/$defs/Label"
+                  },
+                  "view": {
+                    "$ref": "#/$defs/Id"
+                  },
+                  "scenario": {
+                    "$ref": "#/$defs/Id"
+                  },
+                  "values": {
+                    "type": "object",
+                    "propertyNames": {
+                      "$ref": "#/$defs/Variable"
+                    },
+                    "additionalProperties": {
+                      "$ref": "#/$defs/Json"
+                    },
+                    "maxProperties": 24
+                  },
+                  "hue": {
+                    "enum": [
+                      "blue",
+                      "purple",
+                      "orange",
+                      "green",
+                      "red",
+                      "cyan",
+                      "gray",
+                      "yellow",
+                      "pink",
+                      "teal"
+                    ]
+                  },
+                  "name": {
+                    "$ref": "#/$defs/Label"
+                  },
+                  "label": {
+                    "$ref": "#/$defs/Label"
+                  }
+                },
+                "required": [
+                  "view"
+                ],
+                "additionalProperties": false,
+                "allOf": [
+                  {
+                    "not": {
+                      "required": [
+                        "title",
+                        "name"
+                      ]
+                    }
+                  },
+                  {
+                    "not": {
+                      "required": [
+                        "title",
+                        "label"
+                      ]
+                    }
+                  },
+                  {
+                    "not": {
+                      "required": [
+                        "name",
+                        "label"
+                      ]
+                    }
+                  },
+                  {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "title"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "name"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "label"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              "minItems": 2,
+              "maxItems": 4
+            },
+            "align": {
+              "$ref": "#/$defs/Boolean"
+            },
+            "criteria": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "$ref": "#/$defs/Label"
+                  },
+                  "values": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/Text"
+                    }
+                  },
+                  "best": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/Number"
+                      },
+                      {
+                        "$ref": "#/$defs/Null"
+                      }
+                    ]
+                  },
+                  "note": {
+                    "$ref": "#/$defs/Text"
+                  },
+                  "status": {
+                    "$ref": "#/$defs/Status"
+                  },
+                  "label": {
+                    "$ref": "#/$defs/Label"
+                  },
+                  "title": {
+                    "$ref": "#/$defs/Label"
+                  }
+                },
+                "required": [
+                  "values"
+                ],
+                "additionalProperties": false,
+                "allOf": [
+                  {
+                    "not": {
+                      "required": [
+                        "name",
+                        "label"
+                      ]
+                    }
+                  },
+                  {
+                    "not": {
+                      "required": [
+                        "name",
+                        "title"
+                      ]
+                    }
+                  },
+                  {
+                    "not": {
+                      "required": [
+                        "label",
+                        "title"
+                      ]
+                    }
+                  },
+                  {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "name"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "label"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "title"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              "maxItems": 20
+            },
+            "verdict": {
+              "$ref": "#/$defs/Text"
+            },
+            "chooseWhen": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "pick": {
+                    "$ref": "#/$defs/Label"
+                  },
+                  "when": {
+                    "$ref": "#/$defs/Text"
+                  }
+                },
+                "required": [
+                  "pick",
+                  "when"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "name": {
+              "$ref": "#/$defs/Label"
+            },
+            "label": {
+              "$ref": "#/$defs/Label"
+            }
+          },
+          "required": [
+            "id",
+            "type",
+            "panes"
           ],
           "additionalProperties": false,
           "allOf": [
