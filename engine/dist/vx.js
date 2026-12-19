@@ -1855,14 +1855,16 @@ function header(data, ctx) {
   const el = h('header', { class: 'vx-toolbar', dir: ctx.dir });
   if (path) {
     const copy = h('button', {
-      type: 'button', dataset: { vxAction: 'copy-path' },
+      type: 'button', dataset: { vxAction: 'copy-path' }, 'aria-live': 'polite',
       async onclick() {
+        // Selection also works when the browser leaves a permission prompt pending.
+        copy.ownerDocument.getSelection()?.selectAllChildren(label);
+        copy.textContent = ctx.t('code.copyManually');
         try {
           await copy.ownerDocument.defaultView.navigator.clipboard.writeText(path);
           copy.textContent = ctx.t('code.copied');
         } catch {
-          const selection = copy.ownerDocument.getSelection();
-          selection?.selectAllChildren(label);
+          // Keep the selected path and the manual copy instruction.
         }
       }
     }, ctx.t('code.copy'));
@@ -2232,6 +2234,7 @@ word('mark.transformed', 'محوَّل', 'Transformed');
 word('mark.rejected', 'مرفوض', 'Rejected');
 word('mark.masked', 'محجوب', 'Masked');
 word('code.copy', 'نسخ المسار', 'Copy path');
+word('code.copyManually', 'اضغط Ctrl+C', 'Press Ctrl+C');
 word('code.copied', 'تم النسخ', 'Copied');
 word('code.expand', 'عرض كل الأسطر', 'Show all lines');
 word('origin.disk.commit', 'مقروء من الملف عند commit {sha}', 'Read from disk at commit {sha}');
@@ -7715,6 +7718,32 @@ function approach(a, b, boxes, points) {
   return points;
 }
 
+// Bound the fallback to four doglegs around the first remaining obstacle.
+// Check each against the entire drawing, including the approach to both ends.
+function detour(a, b, boxes, hit, points) {
+  const p = center(a), q = center(b);
+  if (a === b) {
+    const left = points.map(({ x, y }) => ({ x: 2 * p.x - x, y }));
+    return boxes.some(box => box !== a && crossesBox(left, box)) ? null : left;
+  }
+  const choices = [];
+  if (p.x !== q.x) {
+    for (const y of [Math.min(a.y, b.y, hit.y) - 8,
+      Math.max(a.y + a.height, b.y + b.height, hit.y + hit.height) + 8]) {
+      choices.push(endpoints(a, b, [{ x: p.x, y }, { x: q.x, y }]));
+    }
+  }
+  if (p.y !== q.y) {
+    for (const x of [Math.min(a.x, b.x, hit.x) - 8,
+      Math.max(a.x + a.width, b.x + b.width, hit.x + hit.width) + 8]) {
+      choices.push(endpoints(a, b, [{ x, y: p.y }, { x, y: q.y }]));
+    }
+  }
+  const length = ([s, u, v, t]) => distance(s, u) + distance(u, v) + distance(v, t);
+  return choices.sort((l, r) => length(l) - length(r))
+    .find(path => !boxes.some(box => crossesBox(path, box)));
+}
+
 /** Geometry for one edge, also used for temporary playback connectors.
  * @param {object} a @param {object} b @param {object[]} boxes
  * @param {object[]} [bends] @param {number} [offset] @returns {object}
@@ -7732,9 +7761,12 @@ function route(a, b, boxes, bends = [], offset = 0) {
     }
     points = approach(a, b, boxes, endpoints(a, b, bends));
   }
+  const hit = boxes.find(box => box !== a && box !== b && crossesBox(points, box));
+  const alternate = hit && detour(a, b, boxes, hit, points);
+  if (alternate) points = alternate;
   const lengths = [0];
   for (let i = 1; i < points.length; i++) lengths.push(lengths[i - 1] + distance(points[i], points[i - 1]));
-  return { points, d: smooth(points), lengths };
+  return { points, d: smooth(points), lengths, exhausted: Boolean(hit && !alternate) };
 }
 
 /** @param {object} path @param {number} t @returns {object} */
@@ -7832,9 +7864,173 @@ function routes(model, boxes, labels, hints = new Map(), fallback = false) {
 return { center, intersects, crossesBox, route, pointAt, edgeBox, titleBox, obstaclesFor, routes };
 })();
 
-// engine/src/views/graph/layout.js
+// engine/src/views/graph/model.js
 const __vx_52 = (function () {
+const { edgeKey, isId } = __vx_4;
+const { list, own, record } = __vx_31;
+
+/** Build the containment and coverage indexes once per view.
+ * @param {object} view @returns {object}
+ */
+function topology(view) {
+  const nodes = new Map(), groups = new Map(), parent = new Map(), covers = new Map();
+  const declared = new Set();
+  for (const n of list(own(view, 'nodes'))) {
+    const id = typeof n === 'string' ? n : own(n, 'id');
+    if (!isId(id)) continue;
+    nodes.set(id, typeof n === 'string' ? { id } : n);
+    if (isId(own(n, 'group'))) parent.set(id, n.group);
+    for (const key of list(own(n, 'covers'))) if (!covers.has(key)) covers.set(key, id);
+  }
+  for (const g of list(own(view, 'groups'))) {
+    if (!isId(own(g, 'id'))) continue;
+    groups.set(g.id, g);
+    if (own(g, 'collapsed')) declared.add(g.id);
+    if (isId(own(g, 'parent'))) parent.set(g.id, g.parent);
+    for (const key of list(own(g, 'nodes'))) if (nodes.has(key)) parent.set(key, g.id);
+  }
+  const ancestors = new Map(), members = new Map();
+  for (const key of [...nodes.keys(), ...groups.keys()]) {
+    const chain = [];
+    for (let p = parent.get(key); groups.has(p) && !chain.includes(p); p = parent.get(p)) {
+      chain.unshift(p);
+      if (nodes.has(key)) members.set(p, (members.get(p) ?? 0) + 1);
+    }
+    ancestors.set(key, chain);
+  }
+  return { nodes, groups, parent, covers, ancestors, declared, members };
+}
+
+/** @param {object} index @param {string} key @param {Set<string>} [collapsed]
+ * @returns {{how:string,id:string|null}}
+ */
+function resolveEndpoint(index, key, collapsed = index.declared) {
+  const direct = index.nodes.has(key);
+  const id = direct ? key : index.covers.get(key);
+  if (!id) return { how: 'off', id: null };
+  const group = index.ancestors.get(id).find(g => collapsed.has(g));
+  return group ? { how: 'group', id: group } : { how: direct ? 'node' : 'covers', id };
+}
+
+/** @param {object} view @returns {object[]} */
+function keyedEdges(view) {
+  const counts = new Map();
+  const edges = [];
+  for (const edge of list(own(view, 'edges'))) {
+    if (!record(edge)) continue;
+    const pair = edgeKey(own(edge, 'from'), own(edge, 'to'));
+    if (!pair) continue;
+    const n = (counts.get(pair) ?? 0) + 1;
+    counts.set(pair, n);
+    edges.push({ ...edge, key: own(edge, 'id') ?? edgeKey(edge.from, edge.to, n) });
+  }
+  return edges;
+}
+
+/** @param {number} scale @returns {string} */
+function zoomBand(scale) {
+  return scale < 0.5 ? 'blocks' : scale < 0.85 ? 'compact' : 'full';
+}
+
+/** @param {object} node @param {object} entities @returns {string[]} */
+function filtersOf(node, entities) {
+  const tags = list(own(own(entities, node.id), 'tags')).filter(tag => typeof tag === 'string');
+  const kind = own(node, 'kind'), status = own(node, 'status');
+  return [...(typeof kind === 'string' ? ['kind:' + kind] : []), ...(typeof status === 'string' ? ['status:' + status] : []),
+    ...tags.map(tag => 'tag:' + tag)];
+}
+
+/** Filters are an emphasis layer. They never remove a playback endpoint.
+ * @param {object} view
+ * @param {{collapsed?:Set<string>,filters?:Set<string>,level?:number,zoom?:number,band?:string,entities?:object}} [options]
+ * @returns {object}
+ */
+function visibleModel(view, options = {}) {
+  const index = topology(view);
+  const band = options.band ?? zoomBand(options.zoom ?? 1);
+  const collapsed = new Set(options.collapsed ?? index.declared);
+  if (band === 'blocks') {
+    for (const id of index.groups.keys()) if (!index.parent.has(id)) collapsed.add(id);
+  }
+  const representative = new Map(), matches = new Set();
+  for (const [id, chain] of index.ancestors) {
+    representative.set(id, chain.find(g => collapsed.has(g)) ?? id);
+  }
+  const nodes = [], groups = [], edges = [];
+  for (const [id, node] of index.nodes) {
+    const visible = representative.get(id);
+    if (!options.filters?.size || filtersOf(node, options.entities).some(f => options.filters.has(f))) {
+      matches.add(visible);
+    }
+    if (visible === id) nodes.push({ ...node, group: index.parent.get(id), dimmed: !matches.has(id) });
+  }
+  for (const [id, group] of index.groups) {
+    if (representative.get(id) !== id) continue;
+    groups.push({ ...group, collapsed: collapsed.has(id), count: index.members.get(id) ?? 0,
+      depth: index.ancestors.get(id).length, dimmed: collapsed.has(id) && !matches.has(id) });
+  }
+  const bundles = new Map(), byKey = new Map(), pairs = new Map();
+  for (const edge of keyedEdges(view)) {
+    const from = representative.get(edge.from), to = representative.get(edge.to);
+    if (!from || !to || (from === to && (edge.from !== from || edge.to !== to))) continue;
+    const pair = edgeKey(from, to);
+    const bundle = collapsed.has(from) || collapsed.has(to);
+    const bucket = pair + (edge.bidir ? ':both' : '');
+    let item = bundle && bundles.get(bucket);
+    if (!item) {
+      item = { ...edge, from, to, count: 0, keys: [] };
+      edges.push(item);
+      if (!pairs.has(pair)) pairs.set(pair, item);
+      if (bundle) bundles.set(bucket, item);
+    }
+    item.keys.push(edge.key);
+    item.count++;
+    byKey.set(edge.key, item);
+  }
+  return { id: view.id, layout: view.layout ?? {}, level: options.level ?? view.level, band,
+    nodes, groups, edges, index, representative, matches, collapsed, byKey, pairs };
+}
+
+/** @param {object} model @param {string[]} leaves @returns {Map} */
+function flowRanks(model, leaves) {
+  const incoming = new Map(leaves.map(id => [id, 0])), out = new Map(), rank = new Map();
+  for (const { from, to } of model.edges) {
+    if (from === to || !incoming.has(from) || !incoming.has(to)) continue;
+    if (!out.has(from)) out.set(from, []);
+    out.get(from).push(to);
+    incoming.set(to, incoming.get(to) + 1);
+  }
+  const queue = leaves.filter(id => !incoming.get(id));
+  for (const id of queue) {
+    for (const to of out.get(id) ?? []) {
+      rank.set(to, Math.max(rank.get(to) ?? 0, (rank.get(id) ?? 0) + 1));
+      incoming.set(to, incoming.get(to) - 1);
+      if (!incoming.get(to)) queue.push(to);
+    }
+  }
+  return rank;
+}
+
+/** @param {object} model @param {object} step @returns {object} */
+function connection(model, step) {
+  const resolve = key => resolveEndpoint(model.index, key, model.collapsed).id;
+  if (step.at) return { to: resolve(step.at), local: true, outside: !resolve(step.at) };
+  const from = resolve(step.from), to = resolve(step.to);
+  if (!from || !to) return { from, to, outside: true };
+  if (from === to) return { to, local: true };
+  const via = isId(step.via) && model.byKey.get(step.via);
+  const edge = via && ((via.from === from && via.to === to) || (via.to === from && via.from === to))
+    ? via : model.pairs.get(edgeKey(from, to)) ?? model.pairs.get(edgeKey(to, from));
+  return { from, to, edge: edge?.key, reverse: edge?.to === from, temporary: !edge };
+}
+
+return { topology, resolveEndpoint, keyedEdges, zoomBand, filtersOf, visibleModel, flowRanks, connection };
+})();
+
+// engine/src/views/graph/layout.js
+const __vx_53 = (function () {
 const { edgeBox, intersects, routes } = __vx_51;
+const { flowRanks } = __vx_52;
 
 const pad = 16;
 const gap = 40;
@@ -8016,25 +8212,6 @@ function pack(state, grid = false) {
   if (moved || grid) state.hints.clear();
 }
 
-function flowRanks(model, leaves) {
-  const incoming = new Map(leaves.map(id => [id, 0])), out = new Map(), rank = new Map();
-  for (const { from, to } of model.edges) {
-    if (from === to || !incoming.has(from) || !incoming.has(to)) continue;
-    if (!out.has(from)) out.set(from, []);
-    out.get(from).push(to);
-    incoming.set(to, incoming.get(to) + 1);
-  }
-  const queue = leaves.filter(id => !incoming.get(id));
-  for (const id of queue) {
-    for (const to of out.get(id) ?? []) {
-      rank.set(to, Math.max(rank.get(to) ?? 0, (rank.get(id) ?? 0) + 1));
-      incoming.set(to, incoming.get(to) - 1);
-      if (!incoming.get(to)) queue.push(to);
-    }
-  }
-  return rank;
-}
-
 // Members with the same flow rank occupy adjacent tracks in their lane.
 // Reserve the widest rank before starting the next lane.
 function tracks(model, lanes, leaves, rank) {
@@ -8138,155 +8315,12 @@ function layout(model, sizes, dagre = globalThis.dagre) {
 return { fitArea, fitBounds, stageArea, project, layout };
 })();
 
-// engine/src/views/graph/model.js
-const __vx_53 = (function () {
-const { edgeKey, isId } = __vx_4;
-const { list, own, record } = __vx_31;
-
-/** Build the containment and coverage indexes once per view.
- * @param {object} view @returns {object}
- */
-function topology(view) {
-  const nodes = new Map(), groups = new Map(), parent = new Map(), covers = new Map();
-  const declared = new Set();
-  for (const n of list(own(view, 'nodes'))) {
-    const id = typeof n === 'string' ? n : own(n, 'id');
-    if (!isId(id)) continue;
-    nodes.set(id, typeof n === 'string' ? { id } : n);
-    if (isId(own(n, 'group'))) parent.set(id, n.group);
-    for (const key of list(own(n, 'covers'))) if (!covers.has(key)) covers.set(key, id);
-  }
-  for (const g of list(own(view, 'groups'))) {
-    if (!isId(own(g, 'id'))) continue;
-    groups.set(g.id, g);
-    if (own(g, 'collapsed')) declared.add(g.id);
-    if (isId(own(g, 'parent'))) parent.set(g.id, g.parent);
-    for (const key of list(own(g, 'nodes'))) if (nodes.has(key)) parent.set(key, g.id);
-  }
-  const ancestors = new Map(), members = new Map();
-  for (const key of [...nodes.keys(), ...groups.keys()]) {
-    const chain = [];
-    for (let p = parent.get(key); groups.has(p) && !chain.includes(p); p = parent.get(p)) {
-      chain.unshift(p);
-      if (nodes.has(key)) members.set(p, (members.get(p) ?? 0) + 1);
-    }
-    ancestors.set(key, chain);
-  }
-  return { nodes, groups, parent, covers, ancestors, declared, members };
-}
-
-/** @param {object} index @param {string} key @param {Set<string>} [collapsed]
- * @returns {{how:string,id:string|null}}
- */
-function resolveEndpoint(index, key, collapsed = index.declared) {
-  const direct = index.nodes.has(key);
-  const id = direct ? key : index.covers.get(key);
-  if (!id) return { how: 'off', id: null };
-  const group = index.ancestors.get(id).find(g => collapsed.has(g));
-  return group ? { how: 'group', id: group } : { how: direct ? 'node' : 'covers', id };
-}
-
-/** @param {object} view @returns {object[]} */
-function keyedEdges(view) {
-  const counts = new Map();
-  const edges = [];
-  for (const edge of list(own(view, 'edges'))) {
-    if (!record(edge)) continue;
-    const pair = edgeKey(own(edge, 'from'), own(edge, 'to'));
-    if (!pair) continue;
-    const n = (counts.get(pair) ?? 0) + 1;
-    counts.set(pair, n);
-    edges.push({ ...edge, key: own(edge, 'id') ?? edgeKey(edge.from, edge.to, n) });
-  }
-  return edges;
-}
-
-/** @param {number} scale @returns {string} */
-function zoomBand(scale) {
-  return scale < 0.5 ? 'blocks' : scale < 0.85 ? 'compact' : 'full';
-}
-
-/** @param {object} node @param {object} entities @returns {string[]} */
-function filtersOf(node, entities) {
-  const tags = list(own(own(entities, node.id), 'tags')).filter(tag => typeof tag === 'string');
-  const kind = own(node, 'kind'), status = own(node, 'status');
-  return [...(typeof kind === 'string' ? ['kind:' + kind] : []), ...(typeof status === 'string' ? ['status:' + status] : []),
-    ...tags.map(tag => 'tag:' + tag)];
-}
-
-/** Filters are an emphasis layer. They never remove a playback endpoint.
- * @param {object} view
- * @param {{collapsed?:Set<string>,filters?:Set<string>,level?:number,zoom?:number,band?:string,entities?:object}} [options]
- * @returns {object}
- */
-function visibleModel(view, options = {}) {
-  const index = topology(view);
-  const band = options.band ?? zoomBand(options.zoom ?? 1);
-  const collapsed = new Set(options.collapsed ?? index.declared);
-  if (band === 'blocks') {
-    for (const id of index.groups.keys()) if (!index.parent.has(id)) collapsed.add(id);
-  }
-  const representative = new Map(), matches = new Set();
-  for (const [id, chain] of index.ancestors) {
-    representative.set(id, chain.find(g => collapsed.has(g)) ?? id);
-  }
-  const nodes = [], groups = [], edges = [];
-  for (const [id, node] of index.nodes) {
-    const visible = representative.get(id);
-    if (!options.filters?.size || filtersOf(node, options.entities).some(f => options.filters.has(f))) {
-      matches.add(visible);
-    }
-    if (visible === id) nodes.push({ ...node, group: index.parent.get(id), dimmed: !matches.has(id) });
-  }
-  for (const [id, group] of index.groups) {
-    if (representative.get(id) !== id) continue;
-    groups.push({ ...group, collapsed: collapsed.has(id), count: index.members.get(id) ?? 0,
-      depth: index.ancestors.get(id).length, dimmed: collapsed.has(id) && !matches.has(id) });
-  }
-  const bundles = new Map(), byKey = new Map(), pairs = new Map();
-  for (const edge of keyedEdges(view)) {
-    const from = representative.get(edge.from), to = representative.get(edge.to);
-    if (!from || !to || (from === to && (edge.from !== from || edge.to !== to))) continue;
-    const pair = edgeKey(from, to);
-    const bundle = collapsed.has(from) || collapsed.has(to);
-    const bucket = pair + (edge.bidir ? ':both' : '');
-    let item = bundle && bundles.get(bucket);
-    if (!item) {
-      item = { ...edge, from, to, count: 0, keys: [] };
-      edges.push(item);
-      if (!pairs.has(pair)) pairs.set(pair, item);
-      if (bundle) bundles.set(bucket, item);
-    }
-    item.keys.push(edge.key);
-    item.count++;
-    byKey.set(edge.key, item);
-  }
-  return { id: view.id, layout: view.layout ?? {}, level: options.level ?? view.level, band,
-    nodes, groups, edges, index, representative, matches, collapsed, byKey, pairs };
-}
-
-/** @param {object} model @param {object} step @returns {object} */
-function connection(model, step) {
-  const resolve = key => resolveEndpoint(model.index, key, model.collapsed).id;
-  if (step.at) return { to: resolve(step.at), local: true, outside: !resolve(step.at) };
-  const from = resolve(step.from), to = resolve(step.to);
-  if (!from || !to) return { from, to, outside: true };
-  if (from === to) return { to, local: true };
-  const via = isId(step.via) && model.byKey.get(step.via);
-  const edge = via && ((via.from === from && via.to === to) || (via.to === from && via.from === to))
-    ? via : model.pairs.get(edgeKey(from, to)) ?? model.pairs.get(edgeKey(to, from));
-  return { from, to, edge: edge?.key, reverse: edge?.to === from, temporary: !edge };
-}
-
-return { topology, resolveEndpoint, keyedEdges, zoomBand, filtersOf, visibleModel, connection };
-})();
-
 // engine/src/views/graph/packets.js
 const __vx_54 = (function () {
 const { h, icon } = __vx_0;
 const { renderLabel } = __vx_9;
 const { parseRich } = __vx_6;
-const { connection, resolveEndpoint } = __vx_53;
+const { connection, resolveEndpoint } = __vx_52;
 const { obstaclesFor, pointAt, route } = __vx_51;
 
 function count(text) {
@@ -8452,7 +8486,7 @@ return { beatPlayer, marksAt, travelPath, packet };
 // engine/src/views/compare/model.js
 const __vx_55 = (function () {
 const { landing } = __vx_47;
-const { visibleModel } = __vx_53;
+const { visibleModel } = __vx_52;
 
 /** Project one playhead onto flow beats and zero-based frame/stage players.
  * @param {object[]} panes @param {number} g
@@ -8522,7 +8556,7 @@ const { basisBadge, outcomeBadge } = __vx_41;
 const { button } = __vx_46;
 const { renderJson } = __vx_44;
 const { caption } = __vx_50;
-const { layout } = __vx_52;
+const { layout } = __vx_53;
 const { intersects } = __vx_51;
 const { marksAt, beatPlayer } = __vx_54;
 const { compareModel, graphUnion } = __vx_55;
@@ -9330,7 +9364,8 @@ const { expandedPaths, detached } = __vx_48;
 const { isId, stepId } = __vx_4;
 const { defaultStatus } = __vx_36;
 const { parseRef } = __vx_5;
-const { topology, resolveEndpoint, keyedEdges, visibleModel, connection } = __vx_53;
+const { pickText } = __vx_6;
+const { topology, resolveEndpoint, keyedEdges, visibleModel, connection, flowRanks } = __vx_52;
 
 const variants = new Map([
   ['architecture', ['layered', 'TB', 'flow', 'process']],
@@ -9492,6 +9527,55 @@ function endpoint(view, id, ctx, collapsed) {
   return resolveEndpoint(topology(view), id, collapsed);
 }
 
+// Authoring has no DOM measurements. Estimate the space needed at half scale
+// on the 1440 × 900 reference viewport, allowing 32 px of padding per side.
+function mayNeedPan(model) {
+  const visible = [...model.nodes, ...model.groups.filter(g => g.collapsed)];
+  if (!visible.length) return false;
+  const width = 2 * (1440 - 64), height = 2 * (900 - 64);
+  const { mode, dir, spacing } = model.layout;
+  // At the readable font floor roughly 15 characters fit per 180 px line.
+  const length = label => Math.max(pickText(label, 'ar').s.length, pickText(label, 'en').s.length);
+  const cards = visible.map(card => {
+    const n = length(card.name ?? card.label);
+    return { id: card.id, w: Math.min(240, Math.max(120, 60 + 12 * n)), h: Math.max(44, 12 + 32 * Math.ceil(n / 15)) };
+  });
+  if (mode === 'manual' || mode === 'grid' || mode === 'radial') {
+    const w = Math.max(...cards.map(c => c.w)), h = Math.max(...cards.map(c => c.h));
+    const step = spacing === 'roomy' ? 96 : spacing === 'compact' ? 40 : 64;
+    // Ring r holds 6r cards around the central card.
+    let ring = 0;
+    while (1 + 3 * ring * (ring + 1) < cards.length) ring++;
+    const span = key => {
+      if (mode === 'radial') return 2 * ring;
+      const coords = visible.map(n => n[key]).filter(Number.isFinite);
+      if (!coords.length) return 0;
+      return Math.max(...coords) - Math.min(...coords);
+    };
+    return span('x') * (mode === 'manual' ? 1 : w + step) + w > width ||
+      span('y') * (mode === 'manual' ? 1 : h + step) + h > height;
+  }
+  // Reserve the largest card and outgoing edge plate along each rank.
+  const ranks = flowRanks(model, cards.map(c => c.id));
+  const bands = new Map();
+  const horizontal = dir === 'LR';
+  for (const { id, w, h } of cards) {
+    const rank = ranks.get(id) ?? 0;
+    if (!bands.has(rank)) bands.set(rank, { depth: 0, cross: 0, plate: 0 });
+    const band = bands.get(rank);
+    band.depth = Math.max(band.depth, horizontal ? w : h);
+    band.cross += (horizontal ? h : w) + 40;
+    if (band.cross - 40 > (horizontal ? height : width)) return true;
+  }
+  for (const edge of model.edges) {
+    const band = bands.get(ranks.get(edge.from) ?? 0), n = length(edge.label);
+    if (band && n) band.plate = Math.max(band.plate, horizontal ? Math.min(180, 12 * n) : 32 * Math.ceil(n / 15));
+  }
+  let depth = 0;
+  for (const band of bands.values()) depth += band.depth + band.plate + 64;
+  return depth - 64 > (horizontal ? width : height);
+}
+
 function validate(view, ctx) {
   const { report } = ctx;
   const nodes = list(view.nodes), groups = list(view.groups), edges = list(view.edges);
@@ -9578,6 +9662,7 @@ function validate(view, ctx) {
   if ((view.level === 1 && nodes.length > 9) || (view.level === 2 && nodes.length > 15 && !groups.length)) {
     report('W221', 'nodes', nodes.length);
   }
+  if (view.type === 'graph' && mayNeedPan(model)) report('W222', 'nodes', nodes.length);
   const flow = ctx.flow(view.flow);
   // The shared target index also includes nodes and groups. A via which
   // matches one of those must still name an explicit edge on a bound graph.
@@ -10840,11 +10925,11 @@ function createStage(host, cursor) {
   const root = h('section', { class: 'vx-flow-view vx-' + def.type, dataset: { vxView: def.id },
     'aria-label': host.tx(def.title).s }, tools, scroll);
   const scope = {};
-  // Sequence lanes have a fixed readable width. Only a touch magnification
-  // has a zoom transform to reset, so offer Fit just while magnified.
+  // These boards use native scrolling. Leave the optional instance.fit
+  // unset for the shell and offer a local reset only after a pinch.
   let reset;
   const touch = touchScroll(scroll, host.actions, scale => {
-    if (def.type !== 'sequence' || host.mode === 'figure' || Boolean(reset) === (scale > 1)) return;
+    if (host.mode === 'figure' || Boolean(reset) === (scale > 1)) return;
     if (scale > 1) {
       reset = h('button', { type: 'button', dataset: { vxAction: 'fit' },
         'aria-label': host.t('tool.fit'), onclick() { host.actions.pause?.(); touch.fit(); } }, icon('fit'));
@@ -10999,7 +11084,6 @@ function createStage(host, cursor) {
       reveal, selfCheck,
       focus(ids) { focus = ids ?? []; emphasis(); },
       focusOrder() { return Array.from(nodes.keys()); },
-      fit: def.type === 'sequence' ? undefined : touch.fit,
       unmount() {
         host.motion.cancel(scope);
         stopRoving?.();
@@ -11363,10 +11447,11 @@ function create(host) {
     } });
     const axis = h('button', {
       type: 'button', class: 'vx-time-axis', dataset: { vxKey: 'axis', vxAction: 'seek' },
-      'aria-label': ctx.t('timeline.axis'),
+      'aria-label': ctx.t('timeline.axis'), disabled: model.beats.length < 2,
       onclick(event) {
         const x = (event.clientX - axis.getBoundingClientRect().left) / stage.touch.scale;
-        player.seek(event.detail ? nearestMoment(layout.positions, x) : cursor.pos);
+        // Keyboard activation has no pointer coordinate. Visit the next moment.
+        player.seek(event.detail ? nearestMoment(layout.positions, x) : (cursor.pos + 1) % player.count);
       }
     }, ...layout.ticks.map(tick => h('bdi', { dir: 'ltr', style: { insetInlineStart: tick.left + 'px' } }, tick.label)));
     const heading = h('div', { class: 'vx-time-heading', dir: 'ltr' },
@@ -11825,7 +11910,8 @@ function create(host) {
     const action = resolution ? 'seek' : 'select';
     const button = h('button', {
       type: 'button', class: 'vx-stage-title', dir: 'ltr',
-      dataset: { vxKey: item.id, vxStage: item.id, vxNode: item.id, vxAction: action, vxStep: resolution ? item.id : undefined },
+      dataset: { vxKey: item.id, vxStage: item.id, vxNode: item.id, vxAction: action,
+        vxStep: resolution ? item.id : undefined, vxBeat: item.beat },
       'aria-label': ctx.tx(item.label).s
     }, h('bdi', { dir: 'ltr' }, item.index + 1),
     h('span', { dir: ctx.dir }, renderLabel(item.label, ctx)), evidence(item, ctx),
@@ -12572,8 +12658,8 @@ const { own } = __vx_31;
 const { dirOf } = __vx_6;
 const { schema } = __vx_59;
 const { strings } = __vx_87;
-const { visibleModel, keyedEdges, filtersOf, zoomBand } = __vx_53;
-const { fitBounds, layout, project, stageArea } = __vx_52;
+const { visibleModel, keyedEdges, filtersOf, zoomBand } = __vx_52;
+const { fitBounds, layout, project, stageArea } = __vx_53;
 const { center, edgeBox, pointAt, intersects, crossesBox, titleBox } = __vx_51;
 const { marksAt, beatPlayer, packet, travelPath } = __vx_54;
 
@@ -13147,7 +13233,8 @@ function create(host) {
     else applyTransform(next);
   }
 
-  function availableArea(bounds, rect = stage.getBoundingClientRect(), size = rect) {
+  function availableArea(bounds) {
+    const rect = stage.getBoundingClientRect();
     const insets = { left: 0, right: 0, top: 0, bottom: 0 };
     for (const el of [toolbar, navigation]) {
       const control = el.getBoundingClientRect();
@@ -13158,7 +13245,7 @@ function create(host) {
         insets.left = Math.max(insets.left, control.right - rect.left);
       } else insets.right = Math.max(insets.right, rect.right - control.left);
     }
-    return stageArea(bounds, size, insets);
+    return stageArea(bounds, rect, insets);
   }
 
   function fitGraph() {
@@ -13474,7 +13561,7 @@ function create(host) {
     for (const [id, path] of graph.paths) {
       const edge = model.byKey.get(id);
       for (const [key, box] of nodes) {
-        if (key !== edge.from && key !== edge.to && crossesBox(path.points, box)) {
+        if (!path.exhausted && key !== edge.from && key !== edge.to && crossesBox(path.points, box)) {
           add('edge-through-node', [id, key], 'Edge crosses a card or group title');
         }
       }
@@ -13514,10 +13601,6 @@ function create(host) {
             label.scrollHeight > label.clientHeight + 1) && style.textOverflow !== 'ellipsis' &&
             !(parseInt(style.webkitLineClamp, 10) > 0)) add('clipped', [id], 'Label exceeds its box');
       }
-    }
-    const all = collapsed.size ? geometry(new Set()) : base;
-    if (fitBounds(all.bounds, availableArea(all.bounds, stageRect, { width: 1440, height: 900 })).k < 0.5) {
-      add('fit-scale', [], 'Expanded graph fits below half scale');
     }
     return findings;
   }
@@ -14631,6 +14714,8 @@ const definitions = {
     "Group or split the nodes."],
   W221: ["semantic", "This level needs a smaller set of elements",
     "Reduce the number of nodes at this level."],
+  W222: ["semantic", "The graph may need panning at a readable scale",
+    "Group related nodes and set collapsed: true on groups that should start closed."],
   W230: ["semantic", "Key steps have no explanation",
     "Explain the step in text."],
   W231: ["semantic", "No rule selects the scenario",
@@ -16523,7 +16608,8 @@ function createSandbox({ files, policy, onError = () => {} }) {
     };
   }
 
-  return { trace, openModel, openView, close, dispose, state };
+  // A snapshot of the serial queue. A later animation tick has its own tail.
+  return { trace, openModel, openView, close, dispose, state, settled: () => tail };
 }
 
 return { createSandboxPolicy, createSandbox };
@@ -17730,7 +17816,12 @@ function frame() {
 
 /** @param {object} store @param {object} runtime */
 function publicApi(store, { actions, stage, motion, sandbox, errors, describe, prefs }) {
-  const state = () => snapshot(store.get(), prefs?.checks.all);
+  const continuous = () => stage.invoke('continuous');
+  const state = () => {
+    const current = snapshot(store.get(), prefs?.checks.all);
+    if (continuous()?.running) current.playing = true;
+    return current;
+  };
   const call = fn => (...args) => {
     fn(...args);
     return state();
@@ -17740,6 +17831,9 @@ function publicApi(store, { actions, stage, motion, sandbox, errors, describe, p
       await motion.settled();
       await frame();
       await frame();
+      // A playing model can post a tick on every frame. Wait for the
+      // current round-trip here, between frames, while the queue can drain.
+      if (continuous()?.running) await sandbox.settled();
     } while (sandbox.state().pending || motion.pending);
   }
   async function selfCheckAll() {
@@ -17760,10 +17854,12 @@ function publicApi(store, { actions, stage, motion, sandbox, errors, describe, p
   return {
     version: VERSION, ready: settled(), state, settled, errors,
     player() {
-      const player = stage.invoke('continuous');
+      const player = continuous();
       if (!player) return null;
       return {
         kind: player.kind,
+        get running() { return player.running; },
+        pause: player.pause,
         reset: player.reset,
         async step() {
           const result = await player.step();
@@ -17772,8 +17868,9 @@ function publicApi(store, { actions, stage, motion, sandbox, errors, describe, p
       };
     },
     go: call(actions.go), level: call(actions.level), select: call(sel => actions.select({ sel, origin: 'reader' })),
-    seek: call(actions.seek), next: call(actions.next), prev: call(actions.prev), play: call(actions.play),
-    pause: call(actions.pause), restart: call(actions.restart),
+    seek: call(actions.seek), next: call(actions.next), prev: call(actions.prev),
+    play: call(() => (continuous()?.play ?? actions.play)()),
+    pause: call(() => (continuous()?.pause ?? actions.pause)()), restart: call(actions.restart),
     scenario: call(scenario => actions.pickScenario({ scenario })),
     input: call((id, raw) => actions.input({ id, raw, immediate: true })),
     lang: call(actions.setLang), theme: call(actions.setTheme),
@@ -17893,7 +17990,11 @@ function checkDom(el, view, panSurface) {
     const text = [...node.childNodes].filter(n => n.nodeType === Node.TEXT_NODE).map(n => n.data).join('').trim();
     if (!text) continue;
     const style = getComputedStyle(node);
-    if (parseFloat(style.fontSize) < (/\p{Script=Arabic}/u.test(text) ? 13 : 11)) issue('tiny');
+    // MathML shrinks scripts and fraction parts. The base, surrounding
+    // prose and TeX fallback still have to meet the normal minimum.
+    const script = node.namespaceURI === 'http://www.w3.org/1998/Math/MathML' &&
+      node.closest('mfrac, :is(msub, msup, msubsup, munder, mover, munderover, mroot) > :not(:first-child)');
+    if (!script && parseFloat(style.fontSize) < (/\p{Script=Arabic}/u.test(text) ? 13 : 11)) issue('tiny');
     if (node.matches('pre, code, math, [dir=ltr]') && style.direction !== 'ltr' ||
         node.dir === 'rtl' && style.direction !== 'rtl') issue('direction');
     if (style.textOverflow !== 'ellipsis' && style.webkitLineClamp === 'none' &&
@@ -18469,6 +18570,7 @@ function scrubber(ui) {
     sync(player, state, rebuild) {
       slider.min = String(player.minPos);
       slider.max = String(player.count - 1);
+      slider.disabled = player.count - 1 <= player.minPos;
       if (!frame) slider.value = String(player.pos);
       slider.setAttribute('aria-label', ui.ctx.t('play.steps'));
       slider.setAttribute('aria-valuetext', player.pos + 1 + ' / ' + player.count);
@@ -18528,10 +18630,12 @@ function createTransport(bar, ui) {
     }
     open.hidden = !ui.phone;
     open.setAttribute('aria-expanded', String(ui.options));
+    const single = player.count - 1 <= player.minPos;
     prev.disabled = player.pos === player.minPos;
     const end = player.pos === player.count - 1;
     next.disabled = end || Boolean(state.pending);
-    play.disabled = Boolean(state.pending);
+    play.disabled = single || Boolean(state.pending);
+    restart.disabled = speed.disabled = single;
     const kind = state.playing ? 'pause' : end ? 'replay' : 'play';
     play.title = t('play.' + kind);
     play.setAttribute('aria-label', play.title);
