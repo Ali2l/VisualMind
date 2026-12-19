@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join, parse } from 'node:path';
 import { test } from 'node:test';
+import { load, loadCode } from '../../scripts/lib/load.mjs';
 import { isDenied, resolveInside, validateCodeFile, validateRoot } from '../../scripts/lib/paths.mjs';
 import { checkExpect, readExcerpt } from '../../scripts/lib/sources.mjs';
 
@@ -91,4 +92,19 @@ test('code must be a local regular .js file outside source roots and work trees'
   assert.throws(() => validateCodeFile(root, 'model.js', options), { code: 'E100' });
   workTree(spec);
   assert.throws(() => validateCodeFile(spec, 'model.js', options), { code: 'E100' });
+});
+
+test('the shipped pendulum example loads its adjacent model in the tool checkout', () => {
+  const { doc, real } = load(new URL('../../examples/simulation-pendulum.vx.json', import.meta.url));
+  const code = loadCode(doc, real, [], false);
+  assert.equal(code['pendulum.js'].trimEnd(), doc.views[0].notes[0].code);
+});
+
+test('an examples directory in another checkout cannot supply code', t => {
+  const { root } = fixture(t);
+  workTree(root);
+  const dir = join(root, 'examples');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'pendulum.js'), 'const n = 1;');
+  assert.throws(() => validateCodeFile(dir, 'pendulum.js'), { code: 'E100' });
 });

@@ -5,7 +5,7 @@ import { cursorAt, cursorHandle, playerFor } from '../core/cursors.js';
 import { focusOwner } from '../core/actions.js';
 import { viewError } from './errors.js';
 
-function checkDom(el, view) {
+function checkDom(el, view, panSurface) {
   const findings = new Map();
   const issue = type => findings.set(type, { type, view, ids: [], note: type });
   const bounds = el.getBoundingClientRect();
@@ -22,7 +22,7 @@ function checkDom(el, view) {
     if (style.textOverflow !== 'ellipsis' && style.webkitLineClamp === 'none' &&
         (node.clientWidth && node.scrollWidth > node.clientWidth + 1 && style.overflowX === 'hidden' ||
          node.clientHeight && node.scrollHeight > node.clientHeight + 1 && style.overflowY === 'hidden')) issue('clipped');
-    if (!scrolling) {
+    if (!scrolling && !panSurface?.contains(node)) {
       const box = node.getBoundingClientRect();
       // Flow boards scroll in both axes. Check the reachable content extent,
       // including rows that are currently below the viewport.
@@ -54,7 +54,7 @@ export function createStage(el, store, runtime) {
         input: (key, id, raw) => actions.input({ key, id, raw }) },
       cursor: id => cursorHandle(store, mode === 'pane' ? key : id ?? key),
       renderRich: (text, scope) => renderRich(text, ctx, scope),
-      t: ctx.t, tx: ctx.tx, checkDom: node => checkDom(node, viewDef.id)
+      t: ctx.t, tx: ctx.tx, checkDom: (node, panSurface) => checkDom(node, viewDef.id, panSurface)
     };
     let instance;
     function invoke(name, ...args) {
