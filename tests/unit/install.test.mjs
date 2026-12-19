@@ -8,6 +8,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { checkInstall, install, payloadFiles, uninstall } from '../../scripts/lib/install-lib.mjs';
 import { createTarGz } from '../../scripts/lib/tar.mjs';
@@ -69,6 +70,30 @@ test('fresh install preserves modes, records hashes and creates a relative Claud
     assert.deepEqual(readFileSync(join(canonical, rel)), data);
     assert.equal(marker.files[rel], createHash('sha256').update(data).digest('hex'));
   }
+});
+
+test('installed runtime passes doctor, validates and renders a bundled example from a temporary home', async t => {
+  const { homedir } = fixture(t);
+  const sourceRoot = fileURLToPath(new URL('../../', import.meta.url));
+  const { canonical } = await install({ sourceRoot, homedir });
+  const files = paths(canonical);
+  assert.ok(!files.some(path => /^(tests|docs|\.dev|engine\/(styles|src\/(ui|core|sandbox)))\//.test(path)));
+  // Doctor only checks executable discovery. Keep this independent of local browsers.
+  const env = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, VX_CHROME: process.execPath,
+    HOME: homedir, USERPROFILE: homedir, XDG_CONFIG_HOME: homedir, APPDATA: homedir,
+    TMPDIR: homedir, TMP: homedir, TEMP: homedir };
+  async function vx(...args) {
+    const { stdout } = await promisify(execFile)(process.execPath,
+      [join(canonical, 'scripts/vx.mjs'), ...args, '--json'], { cwd: homedir, env });
+    return JSON.parse(stdout);
+  }
+  const { items } = await vx('doctor');
+  assert.deepEqual(items.filter(item => item.status !== 'ok'), []);
+  const spec = join(canonical, 'examples/simulation-pendulum.vx.json');
+  assert.equal((await vx('validate', spec)).ok, true);
+  const { html, embedded } = await vx('render', spec, '--temp', '--embed-font');
+  assert.equal(embedded.codeFiles, 1);
+  assert.match(readFileSync(html, 'utf8'), /id="vx-worker"/);
 });
 
 test('reinstall replaces the complete payload and leaves no staging directories', async t => {

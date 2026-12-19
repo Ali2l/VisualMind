@@ -2,8 +2,8 @@
   "version": "0.1.0",
   "files": {
     "vx.js": {
-      "sha256": "56a4a0947f149889e51a3a1f7bb692e290546e10aeae1c35ad8747979b064acb",
-      "bytes": 852136
+      "sha256": "bbf58c0d1420817fe02978cb63374f5b2e90aa1f9af59a5f10e108058667197e",
+      "bytes": 854514
     },
     "sandbox.js": {
       "sha256": "69bc91825da743989337985d84bcf60ec19a03b7ca1bce40744dd687ede92d6e",
@@ -22,5 +22,6 @@
       "bytes": 1118
     }
   },
-  "inputsHash": "68885d65e13dfbb5029fa4b04895d353d37ffb8054a462d6fff871d36d4bd8d9"
+  "inputsHash": "fa3a01c7d6db1edcfd7ba21d49fe87c353ae80cd94d8c3ee9edcc7b64925c44d",
+  "runtimeHash": "fc13e563ed93275cf4f1ef6c95065fe499db7be66425ae8c9f53bbf3614cc200"
 }

@@ -9,11 +9,13 @@ import { parseRef } from '../../engine/src/shared/refs.js';
 import { classifyLink, parseRich } from '../../engine/src/shared/text.js';
 import { VERSION } from '../../engine/src/version.js';
 import { childPath, fieldsOf, inspect, requireValid } from './author.mjs';
+import { runCheck } from './check.mjs';
 import { UsageError, VxError } from './errors.mjs';
 import { readDiff, repoFacts } from './git.mjs';
 import { excerptHash, index, sourceExcerpt } from './library.mjs';
 import { load, loadCode } from './load.mjs';
 import { texToMathTree } from './math.mjs';
+import { openInBrowser } from './open.mjs';
 import { saveHtml, validateName } from './output.mjs';
 import { assemblePage } from './page.mjs';
 import { inWorkTree, isDenied, resolveInside, validateRoot } from './paths.mjs';
@@ -494,13 +496,15 @@ export async function render(file, options = {}) {
       notes.push('Page saved. Could not refresh the library index.');
     }
   }
-  const check = { status: options.check ? 'skipped' : 'not-requested',
-    reason: options.check ? 'not-available' : null, findings: [], screenshots: [] };
-  if (options.open) notes.push('Opening the browser is unavailable for this render.');
+  const { notes: checkNotes = [], ...check } = options.check ? await runCheck(saved.path) :
+    { status: 'not-requested', reason: null, findings: [], screenshots: [] };
+  notes.push(...checkNotes);
+  const { opened, reason } = options.open ? await openInBrowser(saved.path) : { opened: false };
+  if (reason) notes.push('Could not open the page (' + reason + ').');
   return {
-    ok: true, html: saved.path, url: pathToFileURL(saved.path).href, bytes: Buffer.byteLength(html),
+    ok: check.status !== 'failed', html: saved.path, url: pathToFileURL(saved.path).href, bytes: Buffer.byteLength(html),
     sha256: hash(html), docId: rendered.docId, saved: saved.saved, note: saved.note,
     warnings, redactions, masked: [...report.masked], embedded: contents, links,
-    repo: rendered.repo ?? null, check, opened: false, notes
+    repo: rendered.repo ?? null, check, opened, notes
   };
 }

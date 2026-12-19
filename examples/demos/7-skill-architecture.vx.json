@@ -1,0 +1,634 @@
+{
+  "vx": 1,
+  "meta": {
+    "title": { "ar": "كيف تحوّل `visual-explain` الوصف إلى صفحة؟", "en": "How does visual-explain turn a spec into a page?" },
+    "subtitle": { "ar": "من ملف `.vx.json` إلى فحص المتصفح", "en": "From a .vx.json file to a browser check" },
+    "project": "demos",
+    "lang": "ar",
+    "langs": ["ar", "en"],
+    "basis": "code-derived",
+    "modes": ["architecture", "deep", "flow"],
+    "frame": {
+      "what": {
+        "ar": "الـ `agent` يكتب الشرح في ملف `.vx.json`. يجهّز `visual-explain` صفحة `HTML` تقدر تفتحها بدون اتصال.",
+        "en": "The agent writes a `.vx.json` explanation. `visual-explain` packages it as an HTML page that works offline."
+      },
+      "does": {
+        "ar": "تتبّع هالصفحة نفسها وافصل بين صحة الوصف، وقراءة المراجع، وعمل الأزرار في المتصفح.",
+        "en": "Trace this very page through structural validation, source resolution and browser interaction checks."
+      }
+    },
+    "analogy": {
+      "text": {
+        "ar": "مثل اختبار واجهة برمجية على ثلاث مراحل. تفحص شكل الطلب، تبني النتيجة، ثم تجرّبها من جهة المستهلك.",
+        "en": "Think of an API test that validates the request shape, builds a result and exercises it as a consumer."
+      },
+      "limits": {
+        "ar": "هنا المستهلك يقدر يفتح ملف محلي. قراءة الكود تثبت وجود فحص المتصفح، ونتيجة تشغيله تحتاج تقرير فعلي.",
+        "en": "Here the consumer can open a local file. Code confirms that a browser check exists. Only a run report gives its result."
+      }
+    },
+    "summary": {
+      "ar": "`validate` يفحص الوصف. `render` يقرأ الأدلة ويجهّز الصفحة. `check` له نتيجة مستقلة وقد يتخطاه النظام.",
+      "en": "Validate checks the spec. Render reads evidence and assembles the page. Check has a separate result and may be skipped."
+    }
+  },
+  "sources": {
+    "skill": {
+      "path": "SKILL.md",
+      "lines": [13, 147],
+      "expect": "Write a `.vx.json` document"
+    },
+    "author": {
+      "path": "scripts/lib/author.mjs",
+      "lines": [72, 164],
+      "expect": "normalize(raw, schemas)"
+    },
+    "pipeline": {
+      "path": "scripts/lib/render.mjs",
+      "lines": [181, 488],
+      "expect": "const doc = protect("
+    },
+    "page": {
+      "path": "scripts/lib/page.mjs",
+      "lines": [22, 50],
+      "expect": "buildCsp({ scriptHashes })"
+    },
+    "policy": {
+      "path": "scripts/lib/inline.mjs",
+      "lines": [45, 53],
+      "expect": "connect-src"
+    },
+    "boot": {
+      "path": "engine/src/main.js",
+      "lines": [35, 65],
+      "expect": "mountShell(root, store, runtime)"
+    },
+    "state": {
+      "path": "engine/src/core/store.js",
+      "lines": [7, 35],
+      "expect": "queueMicrotask(flush)"
+    },
+    "stage": {
+      "path": "engine/src/ui/stage.js",
+      "lines": [43, 69],
+      "expect": "views[viewDef.type].view.create(host)"
+    },
+    "sandbox": {
+      "path": "engine/src/sandbox/main.js",
+      "lines": [9, 62],
+      "expect": "harden()"
+    },
+    "checks": {
+      "path": "scripts/lib/check.mjs",
+      "lines": [501, 587],
+      "expect": "process.env.CODEX_SANDBOX"
+    },
+    "hardening": {
+      "path": "engine/src/sandbox/harden.js",
+      "lines": [2, 14],
+      "expect": "Object.defineProperty(globalThis, name"
+    }
+  },
+  "entities": {
+    "agent": {
+      "name": { "ar": "الـ `agent`", "en": "Agent" },
+      "kind": "agent",
+      "summary": {
+        "ar": "يكتب وصف الشرح في ملف `.vx.json` حسب تعليمات المهارة.",
+        "en": "Writes the explanation as a `.vx.json` document following the skill instructions."
+      },
+      "status": "verified",
+      "refs": "skill:13-14",
+      "files": ["SKILL.md"]
+    },
+    "validate": {
+      "name": { "ar": "فحص الوصف", "en": "Validate" },
+      "kind": "tool",
+      "summary": {
+        "ar": "يطبّق القيم الافتراضية ثم يفحص البنية والعلاقات.",
+        "en": "Normalizes defaults and checks structure and relationships."
+      },
+      "status": "verified",
+      "refs": ["author:162-164", "author:72-75"],
+      "files": ["scripts/lib/author.mjs"]
+    },
+    "render": {
+      "name": { "ar": "تجهيز الصفحة", "en": "Render" },
+      "kind": "process",
+      "summary": { "ar": "يقرأ الملف من جديد ويفحصه قبل جلب المراجع.", "en": "Reloads and checks the file before resolving references." },
+      "status": "verified",
+      "refs": "pipeline:430-448",
+      "drill": "assembly",
+      "files": ["scripts/lib/render.mjs"]
+    },
+    "html": {
+      "name": { "ar": "ملف `HTML`", "en": "HTML file" },
+      "kind": "file",
+      "summary": { "ar": "يجمع الوصف والأنماط وكود العرض.", "en": "Packages the document, styles and viewer code." },
+      "status": "verified",
+      "refs": "page:44-50",
+      "files": ["scripts/lib/page.mjs"]
+    },
+    "browser": {
+      "name": { "ar": "عارض الصفحة", "en": "Page viewer" },
+      "kind": "client",
+      "summary": { "ar": "يفحص المحتوى المضمّن عند الفتح.", "en": "Checks the embedded document at boot." },
+      "status": "verified",
+      "refs": "boot:37-52",
+      "files": ["engine/src/main.js"]
+    },
+    "check": {
+      "name": { "ar": "اختبار المتصفح", "en": "Browser check" },
+      "kind": "tool",
+      "summary": {
+        "ar": "أمر مستقل يجرّب الصفحة في متصفح يدعم التشغيل الآلي.",
+        "en": "Separate command to exercise the page in a headless browser."
+      },
+      "status": "verified",
+      "refs": ["skill:141-147", "checks:501-529", "checks:532-539"],
+      "files": ["SKILL.md", "scripts/lib/check.mjs"]
+    },
+    "store": {
+      "name": { "ar": "حالة الصفحة", "en": "Page store" },
+      "kind": "state",
+      "summary": {
+        "ar": "يحفظ الحالة وينبّه المشتركين عند تغيّر القيمة اللي يتابعونها.",
+        "en": "Holds state and notifies subscribers when their selected value changes."
+      },
+      "status": "verified",
+      "refs": "state",
+      "files": ["engine/src/core/store.js"]
+    },
+    "views": {
+      "name": { "ar": "العروض", "en": "Views" },
+      "kind": "ui",
+      "summary": {
+        "ar": "يختار تنفيذ العرض حسب نوعه ويجهّزه داخل مساحة العرض.",
+        "en": "Chooses the view implementation by type and mounts it in the stage."
+      },
+      "status": "verified",
+      "refs": "stage",
+      "files": ["engine/src/ui/stage.js"]
+    },
+    "worker": {
+      "name": { "ar": "بيئة `Worker`", "en": "Worker sandbox" },
+      "kind": "worker",
+      "summary": {
+        "ar": "يتحقق من تسجيل كود المؤلف ويوجّه طلبات التشغيل حسب نوعها.",
+        "en": "Checks author code registration and dispatches requests by type."
+      },
+      "status": "verified",
+      "refs": ["sandbox:9-36", "sandbox:40-62", "hardening:2-14"],
+      "details": [
+        {
+          "ar": "قبل تسجيل البرامج، دالة `harden()` تعطّل واجهات مثل `fetch` و`setTimeout` في الـ `Worker`. ينفّذ الـ `Worker` طلبات محددة مثل حساب خطوة في محاكاة.",
+          "en": "Before program registration, `harden()` disables APIs such as `fetch` and `setTimeout` inside the Worker. The Worker handles specific requests such as stepping a simulation."
+        },
+        { "t": "code", "ref": "hardening:6-13" }
+      ],
+      "files": ["engine/src/sandbox/main.js", "engine/src/sandbox/harden.js"]
+    }
+  },
+  "flows": {
+    "build": {
+      "title": { "ar": "قراءة في مسار التنفيذ", "en": "Code walkthrough" },
+      "scenarios": [
+        {
+          "id": "walk",
+          "title": { "ar": "من الوصف إلى طلب الفحص", "en": "From spec to check request" },
+          "outcome": "neutral",
+          "steps": [
+            {
+              "id": "write",
+              "at": "agent",
+              "label": { "ar": "كتابة الوصف", "en": "Write the spec" },
+              "text": {
+                "ar": "الـ `agent` يكتب ملف `.vx.json` يحدّد المحتوى والعروض. هنا كل عقدة مرتبطة بمصدر تقدر تراجعه.",
+                "en": "The agent writes the content and views in a `.vx.json` file. Each node here links to evidence you can inspect."
+              },
+              "status": "verified",
+              "refs": "skill:13-14"
+            },
+            {
+              "id": "validate",
+              "from": "agent",
+              "to": "validate",
+              "label": { "ar": "تشغيل `validate`", "en": "Run validate" },
+              "text": {
+                "ar": "يحمّل `validate` الوصف ويمرّره إلى `inspect`. قراءة ملفات المشروع تجي لاحقًا.",
+                "en": "`validate` loads the spec and passes it to `inspect`. Reading project files comes later."
+              },
+              "status": "verified",
+              "refs": ["author:162-164", "skill:123-128"]
+            },
+            {
+              "id": "shape",
+              "at": "validate",
+              "label": { "ar": "تطبيع وفحص", "en": "Normalize and validate" },
+              "text": {
+                "ar": "يطبّق `normalize` القيم الافتراضية قبل `validate`.",
+                "en": "Normalization supplies defaults before validation."
+              },
+              "status": "verified",
+              "refs": "author:72-75"
+            },
+            {
+              "id": "read",
+              "from": "agent",
+              "to": "render",
+              "label": { "ar": "تشغيل `render`", "en": "Run render" },
+              "text": {
+                "ar": "يقرأ الأمر الملف من جديد. نمرّر مسار المهارة في `--root` عشان مراجع هالصفحة.",
+                "en": "Render reloads the file. Use the skill directory as `--root` for this page."
+              },
+              "status": "verified",
+              "refs": ["skill:131-139", "pipeline:430-448"]
+            },
+            {
+              "id": "evidence",
+              "at": "render",
+              "label": { "ar": "قراءة الأدلة", "en": "Read evidence" },
+              "text": {
+                "ar": "يقرأ المقتطفات المطلوبة من الملفات ويجهّز فروق `Git` لو فيه طلب لها. هنا نحتاج المقتطفات فقط.",
+                "en": "Read requested file excerpts and resolve any requested Git diffs. This page needs excerpts only."
+              },
+              "status": "verified",
+              "refs": ["pipeline:218-235", "pipeline:455-458"]
+            },
+            {
+              "id": "protect",
+              "at": "render",
+              "label": { "ar": "تنقيح المحتوى", "en": "Redact sensitive content" },
+              "text": {
+                "ar": "إذا بيغيّر الإخفاء قيمة محمية، يوقف التنفيذ بدل تغيير سلوك المثال.",
+                "en": "If masking would alter a protected value, rendering stops to preserve behavior."
+              },
+              "status": "verified",
+              "refs": ["pipeline:458", "pipeline:181-191"]
+            },
+            {
+              "id": "math",
+              "at": "render",
+              "label": { "ar": "تحويل المعادلات", "en": "Convert formulas" },
+              "text": {
+                "ar": "يحاول تحويل `TeX` إلى شجرة `MathML`. إذا تعذّر التحويل يظهر `W276`.",
+                "en": "Convert TeX to a MathML tree. Conversion failure raises `W276`."
+              },
+              "status": "verified",
+              "refs": ["pipeline:381-390", "pipeline:472"]
+            },
+            {
+              "id": "resolved",
+              "at": "render",
+              "label": { "ar": "فحص النسخة المجهّزة", "en": "Validate the resolved copy" },
+              "text": { "ar": "تدخل البيانات المضمّنة في فحص ثاني قبل بناء الصفحة.", "en": "Recheck the embedded data before assembly." },
+              "status": "verified",
+              "refs": "pipeline:475-482"
+            },
+            {
+              "id": "policy",
+              "at": "render",
+              "status": "verified",
+              "refs": ["page:24-30", "page:44-48", "policy:45-53"],
+              "label": { "ar": "تحديد سياسة الصفحة", "en": "Set page policy" },
+              "text": {
+                "ar": "نحسب بصمات السكربتات المضمّنة. سياسة `CSP` تستخدمها لتحديد السكربتات المسموح تشغيلها.",
+                "en": "Compute hashes for the inline scripts. The Content Security Policy (CSP) uses them to restrict which scripts may run."
+              }
+            },
+            {
+              "id": "bundle",
+              "from": "render",
+              "to": "html",
+              "label": { "ar": "تجميع وحفظ", "en": "Assemble and save" },
+              "text": {
+                "ar": "نضع الوصف والأنماط والسكربتات والسياسة في قالب واحد، ثم نحفظ ملف `HTML`.",
+                "en": "Fill one template with the document, styles, scripts and policy, then save the HTML file."
+              },
+              "kind": "store",
+              "status": "verified",
+              "refs": ["page:25-30", "page:44-50", "pipeline:483-487"]
+            },
+            {
+              "id": "open",
+              "from": "html",
+              "to": "browser",
+              "label": { "ar": "فتح الملف محليًا", "en": "Open the file locally" },
+              "text": {
+                "ar": "يراجع العارض النسخة المضمّنة ويعرض الخطأ إذا تعذّر تشغيلها.",
+                "en": "The viewer validates the embedded copy and reports blocking findings."
+              },
+              "status": "verified",
+              "refs": "boot:37-52"
+            },
+            {
+              "id": "mount",
+              "at": "browser",
+              "label": { "ar": "إعداد الحالة والعروض", "en": "Set up state and views" },
+              "text": {
+                "ar": "ينشئ `store` ويجهّز مدير العزل ثم يربط الواجهة.",
+                "en": "Create the store, prepare the sandbox manager and mount the shell."
+              },
+              "status": "verified",
+              "refs": "boot:54-65"
+            },
+            {
+              "id": "probe",
+              "from": "agent",
+              "to": "check",
+              "label": { "ar": "طلب `check` بشكل مستقل", "en": "Request check separately" },
+              "text": {
+                "ar": "تأكّد من حالة الفحص. وجود `CODEX_SANDBOX` يخلي النتيجة `skipped`.",
+                "en": "Read the check status. With `CODEX_SANDBOX` present the result is `skipped`."
+              },
+              "status": "verified",
+              "refs": ["skill:141-147", "checks:578-585"]
+            },
+            {
+              "id": "exercise",
+              "at": "check",
+              "label": { "ar": "إذا اشتغل المتصفح", "en": "When the browser runs" },
+              "text": {
+                "ar": "إذا توفّر المتصفح وسمحت البيئة، يفتح `check` الملف ويفحص العروض في اللغتين. يجرّب المسارات ويتحقق من التغطية.",
+                "en": "When the environment permits and a browser is available, `check` opens the file and inspects the views in both languages. It exercises flows and checks coverage."
+              },
+              "refs": ["checks:501-529", "checks:532-558", "checks:578-587"],
+              "status": "verified"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "views": [
+    {
+      "id": "overview",
+      "type": "graph",
+      "level": 1,
+      "title": { "ar": "وش ينتقل بين المراحل؟", "en": "What moves between stages?" },
+      "intro": {
+        "ar": "موثّق من الكود وتعليمات المهارة. هذي خريطة للأوامر والملفات. افتح أي مكوّن لمراجعة مصدره.",
+        "en": "Verified from code and skill instructions. This map shows commands and files. Select a component to inspect its source."
+      },
+      "nodes": ["agent", "validate", "render", "html", "browser", "check"],
+      "edges": [
+        {
+          "from": "agent",
+          "to": "validate",
+          "label": { "ar": "يفحص الوصف", "en": "Validate spec" },
+          "status": "verified",
+          "refs": ["skill:123-128", "author:162-164"]
+        },
+        {
+          "from": "agent",
+          "to": "render",
+          "label": { "ar": "يرسل الوصف", "en": "Submit spec" },
+          "status": "verified",
+          "refs": ["skill:131-139", "pipeline:430-435"]
+        },
+        {
+          "from": "render",
+          "to": "html",
+          "label": { "ar": "يحفظ", "en": "Save" },
+          "status": "verified",
+          "refs": "pipeline:483-487"
+        },
+        {
+          "from": "html",
+          "to": "browser",
+          "label": { "ar": "يُقرأ عند الفتح", "en": "Read at boot" },
+          "status": "verified",
+          "refs": "boot:37-44"
+        },
+        {
+          "from": "check",
+          "to": "browser",
+          "label": { "ar": "يفحص الصفحة", "en": "Exercise page" },
+          "status": "verified",
+          "refs": "checks:532-558"
+        },
+        {
+          "from": "agent",
+          "to": "check",
+          "label": { "ar": "يطلب الفحص", "en": "Request check" },
+          "refs": "skill:141-147",
+          "status": "verified"
+        }
+      ]
+    },
+    {
+      "id": "runtime",
+      "type": "graph",
+      "level": 2,
+      "title": { "ar": "داخل المتصفح", "en": "Inside the browser" },
+      "intro": {
+        "ar": "العروض تستخدم حالة مشتركة. فرع الـ `Worker` يخص كود المؤلف، وهالشرح نفسه ما يحتاج كود إضافي.",
+        "en": "Views use shared state. The Worker branch applies to author code. This page needs no additional program."
+      },
+      "nodes": ["browser", "store", "views", "worker"],
+      "edges": [
+        {
+          "from": "browser",
+          "to": "store",
+          "label": { "ar": "ينشئ", "en": "Create" },
+          "status": "verified",
+          "refs": "boot:54-57"
+        },
+        {
+          "from": "store",
+          "to": "views",
+          "label": { "ar": "حالة العرض", "en": "View state" },
+          "status": "verified",
+          "refs": "stage:43-56"
+        },
+        {
+          "from": "browser",
+          "to": "worker",
+          "label": { "ar": "عند الحاجة", "en": "On demand" },
+          "status": "verified",
+          "refs": ["boot:61-64", "sandbox:15-33", "sandbox:50-62", "hardening:2-14"],
+          "kind": "dependency"
+        }
+      ],
+      "groups": [
+        {
+          "id": "pageState",
+          "label": { "ar": "داخل الصفحة", "en": "Page runtime" },
+          "nodes": ["store", "views"]
+        }
+      ]
+    },
+    {
+      "id": "buildPath",
+      "type": "graph",
+      "level": 3,
+      "title": { "ar": "تابع بناء هالصفحة", "en": "Trace this page build" },
+      "flow": "build",
+      "intro": {
+        "ar": "شغّل الخطوات. المسار يصف ترتيب العمل المقترح من قراءة الكود، وما يسجّل تشغيل فعلي.",
+        "en": "Play the steps. This workflow is derived from code inspection, without claiming a recorded run."
+      },
+      "nodes": ["agent", "validate", "render", "html", "browser", "check"],
+      "edges": [
+        {
+          "from": "agent",
+          "to": "validate",
+          "label": { "ar": "يفحص الوصف", "en": "Validate spec" },
+          "status": "verified",
+          "refs": ["skill:123-128", "author:162-164"]
+        },
+        {
+          "from": "agent",
+          "to": "render",
+          "label": { "ar": "يرسل الوصف", "en": "Submit spec" },
+          "status": "verified",
+          "refs": ["skill:131-139", "pipeline:430-435"]
+        },
+        {
+          "from": "render",
+          "to": "html",
+          "label": { "ar": "يحفظ", "en": "Save" },
+          "status": "verified",
+          "refs": "pipeline:483-487"
+        },
+        {
+          "from": "html",
+          "to": "browser",
+          "label": { "ar": "يُقرأ عند الفتح", "en": "Read at boot" },
+          "status": "verified",
+          "refs": "boot:37-44"
+        },
+        {
+          "from": "agent",
+          "to": "check",
+          "label": { "ar": "يطلب الفحص", "en": "Request check" },
+          "refs": "skill:141-147",
+          "status": "verified"
+        }
+      ]
+    },
+    {
+      "id": "order",
+      "type": "sequence",
+      "level": 3,
+      "title": { "ar": "متى نحتاج الملفات الأصلية؟", "en": "When are original files needed?" },
+      "flow": "build",
+      "intro": {
+        "ar": "شوف تكرار العمل داخل `render`. بعد التجميع يقرأ المتصفح النسخة المضمّنة.",
+        "en": "Inspect the work inside render. After assembly the browser reads the embedded copy."
+      },
+      "participants": ["agent", "validate", "render", "html", "browser", "check"]
+    },
+    {
+      "id": "assembly",
+      "type": "notes",
+      "level": 4,
+      "title": { "ar": "من معادلة إلى صفحة مستقلة", "en": "From formula to offline page" },
+      "blocks": [
+        {
+          "ar": "جرّب تراجع [الخطوة اللي تقرأ المصادر](#step:build/walk/evidence). يقدر وصف سليم ينجح في `validate` ثم يتوقف `render` إذا احتاج مراجع ملفات وما تحدد `--root`.",
+          "en": "Inspect the [source resolution step](#step:build/walk/evidence). A valid spec can pass `validate` and still fail to render if it needs disk sources and `--root` is missing."
+        },
+        { "t": "code", "ref": "pipeline:441-446" },
+        {
+          "ar": "هذا كسر توضيحي داخل الصفحة عشان تقدر تفحص نتيجة التحويل.",
+          "en": "This illustrative fraction lets you inspect an actual formula conversion."
+        },
+        {
+          "t": "formula",
+          "tex": "\\frac{1}{2}",
+          "text": { "ar": "تظهر المعادلة من بلوك `formula`.", "en": "This equation comes from a formula block." }
+        },
+        { "t": "code", "ref": "pipeline:384-390" },
+        {
+          "ar": "بعدها يدمج [القالب](#src:page:44-50) البيانات والأنماط وسكربتات المحرّك. سياسة `CSP` تقيّد السكربتات بالبصمات وتمنع اتصالات الصفحة عبر `connect-src`.",
+          "en": "The [template](#src:page:44-50) embeds the document, styles and scripts. CSP restricts scripts by hash and disables page connections via `connect-src`."
+        },
+        { "t": "code", "ref": "policy" }
+      ]
+    },
+    {
+      "id": "proof",
+      "type": "notes",
+      "level": 5,
+      "title": { "ar": "وش يثبت الفحص؟", "en": "What does a check establish?" },
+      "blocks": [
+        {
+          "ar": "يمر `check` على العروض بكل لغة وفي الوضع الفاتح والداكن. بعدها يجرّب توسيع المجموعات ويراجع تغطية المسارات.",
+          "en": "Check inspects layouts in each language and both themes, tries to expand graph groups and checks flow coverage."
+        },
+        { "t": "code", "ref": "checks:504-529" },
+        {
+          "t": "table",
+          "head": [
+            { "ar": "مرحلة", "en": "Stage" },
+            { "ar": "وش نراجع؟", "en": "What to inspect" }
+          ],
+          "rows": [
+            [
+              { "ar": "`validate`", "en": "`validate`" },
+              {
+                "ar": "راجع [البنية والروابط](#src:author:72-75) قبل أي قراءة للمراجع.",
+                "en": "Review [structure and references](#src:author:72-75) before loading excerpts."
+              }
+            ],
+            [
+              { "ar": "`render`", "en": "`render`" },
+              {
+                "ar": "راجع [التحذيرات وعدد المقتطفات](#src:pipeline:475-487) وتأكد إن الإخفاء ما غطّى الدليل.",
+                "en": "Inspect [warnings and embedded content](#src:pipeline:475-487) and make sure the evidence is still legible."
+              }
+            ],
+            [
+              { "ar": "`check`", "en": "`check`" },
+              {
+                "ar": "افتح [شرط التخطي](#src:checks:578-585) قبل ما تعتمد على النتيجة.",
+                "en": "Inspect the [skip condition](#src:checks:578-585) before relying on the result."
+              }
+            ]
+          ]
+        },
+        {
+          "t": "quiz",
+          "q": {
+            "ar": "طلعت الصفحة ونتيجة الفحص `skipped`. وش نعرف؟",
+            "en": "The page was saved and check returned `skipped`. What do we know?"
+          },
+          "options": [
+            { "ar": "كل الأزرار اشتغلت", "en": "All controls worked" },
+            { "ar": "الملف انحفظ والفحص ما اشتغل", "en": "The file was saved and the check did not run" }
+          ],
+          "answer": 1,
+          "why": {
+            "ar": "راجع [فرع التخطي](#src:checks:578-585). نجاح التجميع وحده ما يثبت التفاعل.",
+            "en": "See the [skip branch](#src:checks:578-585). Assembly alone cannot establish interaction behavior."
+          }
+        }
+      ]
+    }
+  ],
+  "glossary": [
+    {
+      "term": "store",
+      "def": {
+        "ar": "المكان اللي يحتفظ بحالة الصفحة ويبلّغ المشتركين بالتغييرات.",
+        "en": "Holds page state and notifies subscribers of changes."
+      }
+    },
+    {
+      "term": "Worker",
+      "def": {
+        "ar": "بيئة منفصلة عن واجهة الصفحة لتشغيل كود المؤلف.",
+        "en": "A separate execution context for author code outside the page UI."
+      }
+    },
+    {
+      "term": "CSP",
+      "def": {
+        "ar": "سياسة تحدد للمستعرض وش يقدر يشغّل أو يحمّل داخل الصفحة.",
+        "en": "Content Security Policy tells the browser what the page may execute or load."
+      }
+    }
+  ]
+}

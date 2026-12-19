@@ -2,11 +2,11 @@
 
 ## What works in this build
 
-The CLI validates the three file references and can embed the programs.
-The engine includes the Worker APIs below. The browser registry lacks the
-`algorithm`, `simulation` and `custom` views that would call them. Opening a
-document with one of these types gives `E003`. For a page to give the reader,
-use a flow, data snapshots, a timeline or notes instead.
+The CLI validates file references and embeds programs at render time.
+The viewer runs author tracers, simulations and custom views in a dedicated
+Worker. Built-in algorithms and precomputed frames need no companion file.
+Try the [pendulum](../examples/simulation-pendulum.vx.json) directly with
+`node scripts/vx.mjs render examples/simulation-pendulum.vx.json --temp`.
 
 The files [algorithm](../examples/algorithm.vx.json),
 [simulation](../examples/simulation.vx.json) and [custom](../examples/custom.vx.json)
@@ -43,7 +43,8 @@ it. A successful render alone cannot establish the program's behavior.
 - A program must be a regular UTF-8 `.js` file under the spec folder. Keep both
   outside every Git worktree and outside `--root`. Use a relative path with
   forward slashes and no parent traversal or symlinks. `E100` means to check
-  location, file type and size. Use a fresh `new` directory.
+  location, file type and size. Use a fresh `new` directory. Only the running
+  tool's own shipped examples have an exception to the Git worktree rule.
 - Each file registers once at top level through the supplied `vx` argument.
   Write strict, synchronous JavaScript without imports or exports. Use local
   variables and plain data. Code runs in one dedicated Worker. Its messages,
