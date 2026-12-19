@@ -1,11 +1,12 @@
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { runCheck } from './lib/check.mjs';
 import { loadConfig } from './lib/config.mjs';
 import { makeFixtureRepo } from './lib/fixture-repo.mjs';
+import { isMain } from './lib/is-main.mjs';
 import { render } from './lib/render.mjs';
 
 const skill = fileURLToPath(new URL('../', import.meta.url));
@@ -65,4 +66,4 @@ async function main() {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
+if (isMain(import.meta.url)) await main();

@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from './lib/args.mjs';
 import { UsageError } from './lib/errors.mjs';
 import { checkInstall, install, uninstall } from './lib/install-lib.mjs';
+import { isMain } from './lib/is-main.mjs';
 
 function print(result, options) {
   if (options.json) return console.log(JSON.stringify(result));
@@ -27,7 +28,7 @@ function print(result, options) {
   for (const warning of result.warnings) console.log('Warning: ' + warning);
 }
 
-try {
+async function main() {
   const args = parseArgs(process.argv.slice(2), {
     flags: ['check', 'uninstall', 'dry-run', 'json'], values: ['agents-dir', 'claude-dir']
   });
@@ -48,7 +49,13 @@ try {
     result = await install({ ...options, sourceRoot: fileURLToPath(new URL('../', import.meta.url)) });
   }
   print(result, args);
-} catch (error) {
-  console.error((error.code ? error.code + ': ' : '') + error.message);
-  process.exitCode = error instanceof UsageError ? 64 : 1;
+}
+
+if (isMain(import.meta.url)) {
+  try {
+    await main();
+  } catch (error) {
+    console.error((error.code ? error.code + ': ' : '') + error.message);
+    process.exitCode = error instanceof UsageError ? 64 : 1;
+  }
 }

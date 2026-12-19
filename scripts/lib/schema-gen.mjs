@@ -1,5 +1,5 @@
-import { pathToFileURL } from 'node:url';
 import { SHAPES, BLOCKS, registered, typesOf } from '../../engine/src/shared/shapes.js';
+import { isMain } from './is-main.mjs';
 import { SCHEMAS } from './schemas.mjs';
 
 function translate(shape) {
@@ -86,6 +86,6 @@ export function generateSchema(schemas = SCHEMAS) {
     ...translate(SHAPES.Document), $defs: defs };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url)) {
   process.stdout.write(JSON.stringify(generateSchema(), null, 2) + '\n');
 }

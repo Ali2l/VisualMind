@@ -102,10 +102,11 @@ test('every script import and its dependencies ship in the installation', () => 
   }
 });
 
-test('installed runtime passes doctor, validates and renders an example and all seven demos', async t => {
+test('installed runtime passes doctor, validates and renders an example, and runs help and demos via the Claude link', async t => {
   const { homedir } = fixture(t);
   const sourceRoot = fileURLToPath(new URL('../../', import.meta.url));
-  const { canonical } = await install({ sourceRoot, homedir });
+  const { canonical, claudeEntry } = await install({ sourceRoot, homedir });
+  assert.equal(realpathSync(claudeEntry), canonical);
   const files = paths(canonical);
   assert.ok(!files.some(path => /^(tests|docs\/design|\.dev|engine\/styles)\//.test(path)));
   const demo = JSON.parse(readFileSync(join(canonical, 'examples/demos/7-skill-architecture.vx.json'), 'utf8'));
@@ -127,11 +128,19 @@ test('installed runtime passes doctor, validates and renders an example and all 
   const { html, embedded } = await vx('render', spec, '--temp', '--embed-font');
   assert.equal(embedded.codeFiles, 1);
   assert.match(readFileSync(html, 'utf8'), /id="vx-worker"/);
+  const { stdout: help } = await promisify(execFile)(process.execPath,
+    [join(claudeEntry, 'scripts/vx.mjs'), 'help'], { cwd: homedir, env });
+  assert.match(help, /^Usage: vx <command>/);
+  assert.match(help, /^  render\s/m);
   const out = join(homedir, 'demos');
-  await promisify(execFile)(process.execPath, [join(canonical, 'scripts/demos.mjs'), '--out', out], { cwd: homedir, env });
+  const { stdout } = await promisify(execFile)(process.execPath,
+    [join(claudeEntry, 'scripts/demos.mjs'), '--out', out], { cwd: homedir, env });
   const pages = readdirSync(out).filter(name => name.endsWith('.html')).sort();
   assert.equal(pages.length, 7);
-  for (const page of pages) assert.match(readFileSync(join(out, page), 'utf8'), /id="vx-doc"/, page);
+  for (const page of pages) {
+    assert.ok(stdout.includes(page), page);
+    assert.match(readFileSync(join(out, page), 'utf8'), /id="vx-doc"/, page);
+  }
   const proof = await vx('evidence', join(out, '7-skill-architecture.html'), '--root', canonical);
   assert.equal(proof.sources.length, evidence.length);
   assert.ok(proof.sources.every(s => !s.drift));
