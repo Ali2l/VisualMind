@@ -2,8 +2,8 @@ import { execFile } from 'node:child_process';
 import { lstatSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { devNull, tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
+import { isMain } from './is-main.mjs';
 import { containsPath, inWorkTree } from './paths.mjs';
 
 const run = promisify(execFile);
@@ -297,8 +297,7 @@ GET /orders lists orders and their payment status. Restarting clears the in-memo
   return { root, commits, branches: { main, [feature]: idempotency } };
 }
 
-export function runFixtureCli(url) {
-  if (!process.argv[1] || resolve(process.argv[1]) !== fileURLToPath(url)) return;
+export function runFixtureCli() {
   async function main() {
     const { values, positionals } = parseArgs({
       allowPositionals: true, options: { 'allow-outside-temp': { type: 'boolean' } }
@@ -314,3 +313,5 @@ export function runFixtureCli(url) {
     process.exitCode = 1;
   });
 }
+
+if (isMain(import.meta.url)) runFixtureCli();

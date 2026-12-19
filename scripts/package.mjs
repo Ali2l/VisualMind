@@ -9,6 +9,7 @@ import { parseArgs } from './lib/args.mjs';
 import { loadConfig } from './lib/config.mjs';
 import { UsageError } from './lib/errors.mjs';
 import { payloadFiles, underCodex } from './lib/install-lib.mjs';
+import { isMain } from './lib/is-main.mjs';
 import { libraryRoot, writeAtomic } from './lib/output.mjs';
 import { createTarGz } from './lib/tar.mjs';
 
@@ -32,7 +33,7 @@ async function commitTime() {
   return 0;
 }
 
-try {
+async function main() {
   const args = parseArgs(process.argv.slice(2), { flags: ['json'], values: ['out'] });
   if (args._.length) throw new UsageError('Expected --out <dir> or --json.');
   const { config, warnings } = args.out ? { warnings: [] } : loadConfig();
@@ -61,7 +62,13 @@ try {
     for (const warning of warnings) console.log('Warning: ' + warning);
     for (const command of commands) console.log(command);
   }
-} catch (error) {
-  console.error((error.code ? error.code + ': ' : '') + error.message);
-  process.exitCode = error instanceof UsageError ? 64 : 1;
+}
+
+if (isMain(import.meta.url)) {
+  try {
+    await main();
+  } catch (error) {
+    console.error((error.code ? error.code + ': ' : '') + error.message);
+    process.exitCode = error instanceof UsageError ? 64 : 1;
+  }
 }
