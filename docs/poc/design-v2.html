@@ -1,0 +1,1551 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>دورة حياة طلب الشراء</title>
+<style>
+/* Text styles are pairs. Code inherits the surrounding pair. */
+:root {
+  --sans:system-ui,-apple-system,"Segoe UI",sans-serif;
+  --display:var(--sans);
+  --meta:12px/16px; --ui:14px/20px; --body:16px/26px;
+  --step:18px/26px; --section:22px/30px; --page-title:32px/40px;
+  --bar:56px; --sidebar:240px; --gutter:24px; --pad:24px;
+  --shadow:0 2px 6px #07173410,0 12px 36px -8px #07173433;
+  --page:#f7f9fd; --panel:#fff; --float:#fff; --ink:#101e39; --muted:#50607b;
+  --line:#dce3ef; --wire:#9caec8; --accent:#204fe1; --on:#fff; --highlight:#3466ff;
+  --stage:#f1f6ff; --good:#007055; --bad:#b91c40; --gold:#986000;
+  --shop:#087965; --service:#4159bc; --storage:#7851bb; --ship:#b26408;
+  --soft:color-mix(in srgb,var(--accent) 9%,var(--panel));
+  --hover:color-mix(in srgb,var(--accent) 6%,var(--panel));
+  --subtle:color-mix(in srgb,var(--ink) 4%,var(--panel));
+  --outline:color-mix(in srgb,var(--accent) 36%,var(--panel));
+  --halo:color-mix(in srgb,var(--accent) 14%,transparent);
+  --dot:color-mix(in srgb,var(--wire) 28%,transparent);
+  --fill:var(--accent);
+  color-scheme:light;
+}
+:root[lang=ar] {
+  --sans:"Thmanyah Sans","Vazirmatn","SF Arabic","Geeza Pro",sans-serif;
+  --display:"Thmanyah Serif Display",var(--sans);
+  --meta:13px/20px; --ui:15px/24px; --body:17px/30px;
+  --step:19px/30px; --section:24px/36px; --page-title:34px/48px;
+}
+:root[data-palette=b] {
+  --page:#f6f9f7; --panel:#fff; --ink:#0d2924; --muted:#49645c;
+  --line:#d7e4df; --wire:#94b6ac; --accent:#005942; --highlight:#c78c12;
+  --stage:#eef7f3; --good:#04687a; --gold:#845900;
+  --shop:#14788a; --service:#13735d; --storage:#5e5db4; --ship:#a16b00;
+}
+:root[data-palette=c] {
+  --page:#f7f7ff; --ink:#1b173b; --muted:#595579; --line:#dfdef2;
+  --wire:#a4a5ce; --accent:#5d37cc; --highlight:#0098bd; --stage:#f1f1ff;
+  --shop:#087b93; --service:#5f48ca; --storage:#9c4193; --ship:#306fc1;
+  --fill:linear-gradient(115deg,var(--accent),#414bc2);
+}
+:root[data-theme=dark] {
+  color-scheme:dark;
+  --page:#0d1424; --panel:#151f33; --float:#1d2b45; --ink:#f3f7ff; --muted:#afbed8;
+  --line:#2d3c55; --wire:#526681; --accent:#88afff; --on:#091b3e; --highlight:#6797ff;
+  --stage:#101c31; --good:#52e1b2; --bad:#ff91a2; --gold:#ffcf6e;
+  --shadow:0 2px 6px #0003,0 16px 44px -8px #0008;
+}
+:root[data-theme=dark][data-palette=b] {
+  --page:#0a1917; --panel:#112521; --float:#19352f; --ink:#edfbf7; --muted:#abc9c1;
+  --line:#29463e; --wire:#577970; --accent:#60e2b0; --on:#052c20; --highlight:#f0c05a;
+  --stage:#0d201e; --good:#6bdbf2;
+}
+:root[data-theme=dark][data-palette=c] {
+  --page:#070a16; --panel:#10152a; --float:#191f3b; --ink:#f6f5ff; --muted:#b0b6d8;
+  --line:#262f50; --wire:#505b8c; --accent:#b19aff; --on:#100832; --highlight:#52e4ff;
+  --stage:#0a1025; --fill:linear-gradient(118deg,#ab8cff 8%,#63defd);
+}
+* { box-sizing:border-box }
+body,h1,h2,h3,p,ol,ul,dl,dd,figure,pre { margin:0 }
+body { background:var(--page); color:var(--ink); font:400 var(--body) var(--sans); -webkit-text-size-adjust:100%; overflow-anchor:none }
+body:has(dialog[open]) { overflow:hidden }
+h1 { font:700 var(--page-title) var(--display) }
+h2 { font:700 var(--section) var(--sans) }
+h3 { font:700 var(--step) var(--sans) }
+strong,b { font-weight:700 }
+button,input,select,a,summary { color:inherit; font:500 var(--ui) var(--sans) }
+button,a,summary,select { cursor:pointer; -webkit-tap-highlight-color:transparent }
+button,a,summary { display:flex; align-items:center; gap:8px; border:0; background:none; text-align:start; text-decoration:none; padding:0; border-radius:8px }
+button { justify-content:center; min-height:44px; flex:none }
+button:disabled { color:var(--wire); cursor:default }
+button:not(:disabled):hover,a:hover,summary:hover,select:hover { background-color:var(--hover); color:var(--accent) }
+:focus-visible { outline:3px solid var(--accent); outline-offset:2px }
+[hidden] { display:none!important }
+button,summary,a { touch-action:manipulation }
+button,div,section,aside,article,main,figure { min-width:0 }
+svg { display:block; flex:none }
+.icon { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round }
+:dir(rtl) .mirror { transform:scaleX(-1) }
+code,kbd,pre { font-family:ui-monospace,"SFMono-Regular",Consolas,monospace; direction:ltr; unicode-bidi:isolate; font-weight:500 }
+code { overflow-wrap:anywhere }
+p code,.facts code { color:var(--accent) }
+kbd { font:500 var(--meta) ui-monospace,monospace; padding:0 4px; border:1px solid var(--line); background:var(--panel); border-radius:8px }
+.sr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap }
+.row { display:flex; align-items:center; gap:8px }
+.grow { flex:1 }
+.muted { color:var(--muted) }
+.meta { font:500 var(--meta) var(--sans) }
+.label { font:700 var(--ui) var(--sans) }
+.out-ok { color:var(--good) }
+.out-err { color:var(--bad) }
+.tool { width:44px; height:44px }
+:root:not([lang=ar]) .cap { text-transform:uppercase; letter-spacing:.08em }
+.top {
+  height:var(--bar); position:sticky; top:0; background:var(--panel); z-index:10;
+  border-bottom:1px solid var(--line); padding:0 16px 0; gap:4px;
+}
+.brand { gap:12px; margin-inline:8px auto; font:700 var(--body) var(--sans) }
+.mark { width:28px; height:28px; color:var(--accent) }
+.search {
+  min-height:36px; width:208px; padding:0 12px; background:var(--page);
+  color:var(--muted); border:1px solid var(--line); margin-inline-end:12px;
+}
+.search:hover { border-color:var(--outline) }
+.language { padding:0 8px; direction:ltr; gap:8px; color:var(--muted) }
+.language b { color:var(--accent) }
+.chapter-toggle { display:none }
+.rail {
+  position:fixed; inset-block:var(--bar) 0; inset-inline-start:0; width:var(--sidebar);
+  background:var(--panel); border-inline-end:1px solid var(--line);
+  display:flex; flex-direction:column; padding:28px 12px 20px; gap:16px; z-index:4;
+}
+.rail h2 { padding-inline:12px; color:var(--muted) }
+.rail nav { overflow:auto; flex:1; padding:4px }
+.chapter {
+  position:relative; gap:12px; align-items:baseline; border-radius:8px;
+  padding:12px; margin-block-end:4px; min-height:48px;
+}
+.index { font:500 var(--meta) var(--sans); font-variant-numeric:tabular-nums; color:var(--muted); flex:0 0 20px; text-align:center }
+.index .icon { width:16px; height:16px; color:var(--good); position:relative; top:3px }
+.chapter[aria-current] { background:var(--soft); color:var(--accent); font-weight:700 }
+.chapter[aria-current] .index { color:inherit; font-weight:700 }
+.chapter[aria-current]::before {
+  content:""; position:absolute; inset-inline-start:0; width:3px; inset-block:8px; background:var(--accent); border-radius:8px;
+}
+.preview { border:1px solid var(--line); background:var(--panel); margin-inline:4px; padding:8px 12px; border-radius:12px }
+.preview .icon { width:16px }
+.preview bdi { font-weight:700 }
+.swatch { width:20px; height:20px; display:block; flex:none; border-radius:8px; background:linear-gradient(130deg,var(--sample) 60%,var(--spark) 60%) }
+.a { --sample:#2151ea; --spark:#89b3ff }
+.b { --sample:#00684c; --spark:#eabc49 }
+.c { --sample:#875cf9; --spark:#52deff }
+main { margin-inline-start:var(--sidebar) }
+.intro { padding:20px var(--gutter) 0; background:var(--panel); border-bottom:1px solid var(--line) }
+.heading { display:flex; flex-wrap:wrap; align-items:center; gap:4px 16px }
+.evidence { color:var(--muted); gap:4px }
+.evidence .icon { width:16px; height:16px }
+.dek { margin-top:4px; color:var(--muted) }
+.facts { display:grid; grid-template-columns:repeat(3,1fr); margin-block:16px 4px; gap:20px }
+.facts div+div { border-inline-start:1px solid var(--line); padding-inline-start:20px }
+.facts dt { color:var(--accent); margin-bottom:4px }
+.facts dt .icon { width:16px; height:16px }
+.facts dd { font:400 var(--ui) var(--sans); text-wrap:pretty }
+summary { width:fit-content; min-height:40px; color:var(--accent); list-style:none }
+summary::-webkit-details-marker { display:none }
+summary .icon { width:16px; height:16px }
+details[open] summary .icon { transform:rotate(180deg) }
+details p { max-width:80ch; margin-bottom:12px }
+.run { position:relative }
+.workspace {
+  position:sticky; top:var(--bar); display:grid; grid-template-columns:clamp(380px,28vw,420px) minmax(0,1fr);
+  gap:24px; padding:var(--pad) var(--gutter);
+  height:calc(var(--screen) - var(--bar) - var(--intro-visible,0px));
+  min-height:448px;
+}
+.story { display:flex; flex-direction:column; gap:12px; min-height:0 }
+.picker { display:flex; flex-wrap:wrap; align-items:center; gap:8px }
+.pick {
+  flex:1; justify-content:flex-start; background:var(--panel); border:1px solid var(--line);
+  border-radius:12px; padding:0 16px; gap:12px; min-height:52px;
+}
+.pick:hover,.preview:hover { border-color:var(--outline) }
+.pick .muted { padding-inline-end:12px; border-inline-end:1px solid var(--line) }
+.pick > .icon:last-child { margin-inline-start:auto; color:var(--muted); width:16px }
+.quantity { min-height:44px; border-radius:8px; border:1px solid var(--line); background:var(--panel); padding:0 8px }
+.steps { padding:4px; margin:-4px; overflow:hidden; min-height:0; list-style:none; scrollbar-width:thin }
+.steps li { position:relative }
+.steps li+li { margin-top:8px }
+.steps li:not(:last-child)::before {
+  content:""; position:absolute; inset-inline-start:29px; top:28px; bottom:-28px; width:2px; background:var(--line); pointer-events:none;
+}
+.steps li.done::before { background:var(--outline) }
+.step-head { position:relative; width:100%; justify-content:flex-start; gap:12px; padding:8px 16px; color:var(--muted) }
+.step-head:hover { background:var(--panel) }
+.step-name { min-width:0; white-space:nowrap }
+.step-name code { font-weight:inherit }
+.bullet {
+  width:28px; height:28px; border-radius:50%; display:grid; place-items:center; flex:none;
+  border:1px solid var(--line); background:var(--panel); color:var(--muted);
+  font:700 var(--ui) var(--sans); font-variant-numeric:tabular-nums;
+}
+.bullet .icon { width:16px; height:16px; stroke-width:2.4 }
+.done .bullet { background:var(--soft); color:var(--accent); border-color:transparent }
+.done .step-name { color:var(--ink) }
+.current {
+  background:var(--panel); border-radius:16px; outline:1px solid var(--outline); outline-offset:-1px;
+  position:relative; padding:16px;
+}
+.current .step-head { color:var(--ink); font:700 var(--step) var(--sans); padding:0; min-height:28px }
+.current .step-name { white-space:normal }
+.current .bullet { background:var(--fill); border:0; color:var(--on) }
+.current p { margin-top:8px; text-wrap:pretty }
+.step-body { margin-inline-start:40px }
+.sample {
+  display:block; padding:8px 12px; background:var(--subtle); border-radius:8px;
+  font:500 var(--ui) ui-monospace,"SFMono-Regular",Consolas,monospace; color:var(--ink);
+  margin-top:12px; white-space:pre-wrap; overflow-wrap:anywhere; text-align:left;
+}
+.key { color:var(--muted) }
+.num { color:var(--accent); font-weight:700 }
+.string { color:var(--good) }
+.involved { flex-wrap:wrap; gap:4px 8px; margin-top:12px; color:var(--muted) }
+.involved .icon { width:16px; height:16px }
+.item { min-height:24px; gap:4px; font:500 var(--meta) var(--sans) }
+.item .icon { color:var(--kind) }
+.item:hover { text-decoration:underline }
+.failed .bullet { background:var(--bad); color:var(--panel); border-color:transparent }
+.failed .step-head,.failed .step-name { color:var(--bad) }
+.failed .current { outline-color:color-mix(in srgb,var(--bad) 45%,var(--panel)) }
+.outcome { display:flex; align-items:center; gap:4px; color:var(--bad); margin-top:8px }
+.outcome .icon { width:16px; height:16px }
+.branch { gap:12px; margin-top:8px; flex-wrap:wrap }
+.branch button { min-height:32px; padding:4px 8px; color:var(--accent); border:1px solid var(--outline) }
+/* The drawing shares pixel coordinates with its HTML buttons, even at narrow widths. */
+.stage {
+  display:flex; flex-direction:column; min-height:0; overflow:hidden;
+  background:var(--panel); border:1px solid var(--line); border-radius:16px;
+}
+.canvas {
+  flex:1; position:relative; min-height:0; isolation:isolate; overflow:hidden;
+  background-color:var(--stage);
+  background-image:radial-gradient(circle,var(--dot) 1px,transparent 1px);
+  background-position:center; background-size:20px 20px;
+}
+.wires,.nodes { position:absolute; inset:0; width:100%; height:100% }
+.edge { fill:none; stroke:var(--wire); stroke-linecap:round; stroke-linejoin:round; stroke-width:2 }
+.edge.lit { stroke:var(--accent); stroke-width:4 }
+.edge.fault { stroke:var(--bad) }
+.node {
+  position:absolute; justify-content:flex-start; gap:12px; padding:12px 16px;
+  background:var(--panel); border:1px solid var(--line); border-radius:16px;
+}
+.tile { display:grid; place-items:center; flex:none; width:40px; height:40px; border-radius:12px; color:white; background:var(--kind) }
+.tile .icon { width:24px; height:24px }
+.node-title { display:block; font:700 var(--body) var(--sans); text-wrap:balance }
+.node-sub { display:block; color:var(--muted); font:500 var(--meta) var(--sans); margin-top:0 }
+.node.faint {
+  background:color-mix(in srgb,var(--panel) 48%,var(--stage));
+  border-color:color-mix(in srgb,var(--wire) 45%,var(--stage));
+  color:color-mix(in srgb,var(--ink) 75%,var(--stage));
+}
+.faint .tile { background:color-mix(in srgb,var(--kind) 52%,var(--panel)); color:var(--ink) }
+.node:not(:disabled):hover { border-color:var(--accent); background:var(--panel); color:var(--accent) }
+.node.hot,.node.hot:not(:disabled):hover {
+  background:var(--fill); color:var(--on); border-color:transparent; transform:scale(1.04);
+  box-shadow:0 0 0 6px var(--halo),0 0 32px 10px var(--halo);
+}
+.node.hot:not(:disabled):hover { outline:2px solid var(--accent); outline-offset:4px }
+.hot .tile { background:color-mix(in srgb,var(--on) 18%,transparent); color:var(--on) }
+.hot .node-sub { color:inherit }
+.visit {
+  position:absolute; inset-block-start:-8px; inset-inline-end:-8px; width:24px; height:24px; border-radius:50%;
+  display:grid; place-items:center; background:var(--good); color:var(--panel); border:2px solid var(--panel);
+}
+.visit .icon { width:14px; height:14px; stroke-width:3 }
+.status {
+  position:absolute; inset-block-end:-12px; inset-inline-end:8px; background:var(--panel);
+  border:1px solid var(--line); border-radius:8px; padding-inline:8px; color:var(--good);
+}
+.status.problem { color:var(--bad) }
+.packet,.route-label { position:absolute; pointer-events:none }
+.route-label {
+  display:flex; align-items:center; gap:4px; background:var(--stage); color:var(--muted);
+  border-radius:8px; padding:0 4px; width:max-content; white-space:nowrap;
+}
+.route-label.lit {
+  color:var(--accent); background:var(--float); border:1px solid var(--outline); padding:4px 8px;
+  box-shadow:var(--shadow); font-weight:700;
+}
+.route-label.fault { color:var(--bad); border-color:currentColor }
+.route-label code { font-weight:inherit }
+.packet { display:grid; place-items:center; width:16px; height:16px; border:3px solid var(--stage); border-radius:50%; background:var(--highlight); box-shadow:0 0 0 3px var(--halo) }
+.packet.fault { color:var(--panel); background:var(--bad); width:24px; height:24px; border-width:2px; box-shadow:none }
+.packet .icon { width:16px; height:16px; stroke-width:3 }
+.dense .node { padding:8px 12px; gap:8px; border-radius:12px }
+.dense .tile { width:32px; height:32px; border-radius:8px }
+.dense .tile .icon { width:20px; height:20px }
+.small .node { padding:4px 8px; gap:8px }
+.small .tile { width:28px; height:28px }
+.small .node-title { font:700 var(--ui) var(--sans) }
+.small .node-sub { white-space:nowrap }
+.small .route-label.lit { padding:0 4px }
+.player { display:flex; align-items:center; padding:12px 16px; gap:16px; border-top:1px solid var(--line); background:var(--panel) }
+.transport { gap:4px }
+.play,.play:not(:disabled):hover { background:var(--fill); color:var(--on); border-radius:12px }
+.play:hover { outline:3px solid var(--halo); outline-offset:2px }
+.play .icon { fill:currentColor; stroke-width:1.5 }
+.meter { display:flex; align-items:center; gap:12px; flex:1; min-width:0 }
+.segments { flex:1; display:flex; min-width:0; position:relative }
+.segment { flex:1; min-width:0; padding-inline:2px; border-radius:0 }
+.segment::before { content:""; height:6px; width:100%; border-radius:8px; background:var(--line) }
+.segment.past::before { background:var(--accent) }
+.segment[aria-current]::before { background:var(--highlight); height:12px }
+.segment.error::before { background:var(--bad) }
+.segment:hover::before { outline:1px solid var(--accent); outline-offset:1px }
+.segment:is(:focus-visible,:hover)::after {
+  content:attr(aria-label); position:absolute; bottom:100%; z-index:3; inset-inline:0;
+  width:max-content; max-width:calc(100% + 92px); margin:auto; background:var(--ink); color:var(--panel);
+  border-radius:8px; padding:4px 8px; font:500 var(--meta) var(--sans); unicode-bidi:plaintext;
+}
+.counter { white-space:nowrap; font:700 var(--ui) var(--sans); font-variant-numeric:tabular-nums }
+.speed { gap:4px; padding-inline:8px; min-width:56px; border:1px solid var(--line) }
+.speed .icon { width:16px; height:16px }
+.player .preview,.reader-preview { display:none }
+.canvas.document { overflow:auto; padding:16px; scrollbar-width:thin }
+.timeline { display:grid; gap:8px }
+.message,.span-row {
+  width:100%; justify-content:flex-start; background:var(--panel); border:1px solid var(--line);
+  min-height:52px; padding:8px 12px; text-align:start; border-radius:12px;
+}
+.timeline [aria-current] { background:var(--soft); border-color:var(--accent); color:var(--accent) }
+.message .route { flex:1; flex-wrap:wrap; gap:4px 8px }
+.route .icon { width:16px; height:16px }
+.message > b { text-align:end; max-width:46% }
+.span-row { display:grid; grid-template-columns:36% 1fr; align-items:center }
+.track { position:relative; height:12px; background:var(--subtle); border-radius:8px }
+.span { position:absolute; height:100%; background:var(--kind); border-radius:8px }
+[aria-current] .span { background:var(--accent); outline:2px solid var(--outline); outline-offset:2px }
+.data-view { background:var(--panel); border:1px solid var(--line); padding:20px; border-radius:12px; margin-bottom:12px }
+.data-view .sample { font:500 var(--ui) ui-monospace,monospace; padding:16px }
+.data-view h3 { margin-bottom:8px }
+.reading { padding:24px var(--gutter) 64px; max-width:1040px; margin:auto }
+.reading h2 { margin-bottom:16px }
+.paper { padding:24px; background:var(--panel); border:1px solid var(--line); border-radius:16px; margin-bottom:20px }
+.paper p { margin-top:8px; max-width:72ch }
+.paper h3+button,.paper p+button { margin-block-start:12px }
+.text-link { color:var(--accent); justify-content:flex-start; padding-inline:8px }
+.table-wrap { overflow:auto }
+table { width:100%; border-collapse:collapse; text-align:start; font:400 var(--ui) var(--sans) }
+th,td { text-align:start; padding:8px; border-bottom:1px solid var(--line) }
+th { color:var(--muted) }
+td button { justify-content:flex-start; color:var(--accent) }
+.quiz button { justify-content:flex-start; border:1px solid var(--line); padding:8px 12px; width:100%; margin-top:8px }
+.quiz button[aria-pressed=true] { border-color:currentColor }
+/* Floating controls, search and chapter sheet */
+.pop,dialog {
+  position:fixed; z-index:20; border:1px solid var(--line); border-radius:16px;
+  background:var(--float); color:var(--ink); box-shadow:var(--shadow); overflow:auto; overscroll-behavior:contain;
+  max-width:calc(100% - 24px); max-height:calc(var(--screen) - 24px);
+}
+.pop { padding:8px; width:fit-content; min-width:164px; scrollbar-width:thin }
+.choice { justify-content:flex-start; gap:12px; padding:8px 12px; width:100%; border-radius:8px }
+.choice[aria-pressed=true] { background:var(--soft); color:var(--accent) }
+.choice:hover { outline:1px solid var(--outline); outline-offset:-1px }
+.choice .meta { display:block; color:var(--muted); font-weight:400 }
+.choice span.grow { text-align:start }
+.choice b { display:block }
+.pop.info { width:328px; padding:16px }
+.pop.info p { margin-block:4px 12px }
+.pop.info .choice { padding:4px 8px }
+.pop h3 { flex:1 }
+.pop h2 { padding:8px 12px }
+dialog { width:540px; padding:20px; max-height:min(80%,calc(var(--screen) - 24px)) }
+dialog::backdrop { background:#07132970 }
+.dialog-head { justify-content:space-between; margin-bottom:12px }
+dialog input { background:var(--subtle); color:var(--ink); border-radius:8px; border:1px solid var(--line); min-height:44px; width:100%; padding:8px 12px }
+#results { margin-top:12px; overflow:auto; max-height:calc(var(--screen) * .8 - 200px); padding:4px }
+.shortcuts .row { justify-content:space-between; padding:8px; border-top:1px solid var(--line) }
+dialog .intro { padding:0; background:none; border:none }
+dialog .facts { grid-template-columns:1fr; gap:12px }
+dialog .facts div+div { border:none; padding:0 }
+@media (max-width:1199px) {
+  :root { --sidebar:0px; --gutter:20px; --pad:20px }
+  .rail { display:none }
+  .chapter-toggle { display:flex; gap:8px; padding-inline:8px; color:var(--accent); margin-inline-end:auto }
+  .chapter-toggle .icon { width:16px; height:16px }
+  .search { width:156px; margin-inline-end:4px }
+  .workspace { grid-template-columns:clamp(312px,36vw,396px) minmax(0,1fr); gap:16px }
+  .player { padding:8px; gap:8px; flex-wrap:wrap }
+  .player .preview,.reader-preview { display:flex; margin:0; padding:4px 8px; gap:4px; border-radius:8px }
+  .reader-preview { position:fixed; inset-inline-end:12px; bottom:12px; box-shadow:var(--shadow) }
+  .player .preview .swatch { width:16px; height:16px }
+  .transport { gap:0 }
+  .meter { gap:8px }
+  .segment { padding-inline:1px }
+}
+@media (min-width:760px) and (max-width:999px) {
+  :root { --gutter:16px; --pad:16px }
+  .brand { margin-inline-start:0; gap:8px }
+  .top { gap:0; padding-inline:12px }
+  .chapter-toggle { max-width:244px }
+  .step-head { padding-inline:12px; gap:8px }
+  .steps li:not(:last-child)::before { inset-inline-start:25px }
+  .current { padding-inline:12px }
+  .search { width:44px; height:44px; border:none; background:none; margin:0 }
+  .search span,.search kbd { display:none }
+  .facts { gap:12px }
+  .facts div+div { padding-inline-start:12px }
+  .step-body { margin-inline-start:0 }
+  .pick { padding:8px 12px; gap:8px }
+  .pick .muted { padding-inline-end:8px }
+  .meter { order:-1; flex:0 0 100% }
+  .player { gap:0 8px; padding:0 12px 8px }
+  .transport { margin-inline-end:auto }
+  .canvas.document { padding:8px }
+}
+@media (max-width:759px) {
+  :root { --bar:52px; --chapters:44px; --gutter:12px; --pad:12px; --page-title:26px/34px; --controls:calc(100px + env(safe-area-inset-bottom)) }
+  :root[lang=ar] { --page-title:28px/42px }
+  .top { padding-inline:12px 4px; gap:0 }
+  .brand { margin-inline:0 auto; gap:8px; font:700 var(--ui) var(--sans) }
+  .mark { width:24px; height:24px }
+  .language { gap:4px; padding:0 4px }
+  .search,.top .theme,main > .intro { display:none }
+  .chapter-toggle {
+    position:absolute; top:var(--bar); inset-inline:0; width:100%; height:var(--chapters);
+    border-radius:0; background:var(--panel); border-block-end:1px solid var(--line); padding-inline:16px;
+    justify-content:flex-start;
+  }
+  .chapter-toggle .icon:last-child { margin-inline-start:auto }
+  main { padding-top:var(--chapters) }
+  .workspace {
+    display:flex; flex-direction:column-reverse; top:calc(var(--bar) + var(--chapters));
+    height:calc(var(--screen) - var(--bar) - var(--chapters) - var(--controls));
+    padding:8px var(--gutter); gap:8px; min-height:0;
+  }
+  .stage { flex:0 0 var(--stage-height); border-radius:12px; overflow:visible }
+  .canvas { border-radius:12px }
+  .canvas.document { padding:8px }
+  .player {
+    position:fixed; z-index:5; inset-inline:0; bottom:0; gap:0 8px; border-top:1px solid var(--line);
+    height:var(--controls); padding:0 16px calc(8px + env(safe-area-inset-bottom));
+  }
+  .meter { order:-1; flex:0 0 100% }
+  .transport { gap:4px; margin-inline-end:auto }
+  .story { flex:1; gap:4px }
+  .pick { min-height:44px; padding:4px 12px; gap:8px }
+  .steps { margin:0 -4px; overflow:auto; padding:4px; flex:1 }
+  .steps li:not(.adjacent,.active) { display:none }
+  .steps li+li { margin-top:0 }
+  .steps li.adjacent .step-head { padding:4px 12px; min-height:36px; gap:8px }
+  .steps li:not(:last-child)::before { display:none }
+  .adjacent .bullet { width:24px; height:24px }
+  .current { padding:12px; border-radius:12px }
+  .current .step-head { gap:8px }
+  .step-body { margin-inline:0 }
+  .current p,.involved,.sample { margin-top:4px }
+  .sample { padding:4px 8px }
+  .paper { padding:16px }
+  .paper.table-wrap { padding:8px }
+  dialog.sheet { width:100%; max-width:none; margin:auto 0 0; border-radius:16px 16px 0 0; padding:12px 16px calc(16px + env(safe-area-inset-bottom)) }
+  .sheet::before { content:""; display:block; margin:0 auto 8px; width:40px; height:4px; background:var(--wire); border-radius:8px }
+}
+@media (max-width:359px) {
+  .mark { display:none }
+  .player { padding-inline:8px; gap:0 4px }
+  .transport { gap:0 }
+  .pick { padding-inline:8px }
+}
+@media (max-width:759px) and (max-height:520px) {
+  .workspace { flex-direction:row-reverse; align-items:stretch }
+  .stage { flex:1 }
+  .story { flex:1 }
+  .step-name { white-space:normal }
+  .pick { padding-inline:4px; gap:4px }
+  .pick .muted { display:none }
+}
+@media (prefers-reduced-motion:reduce) {
+  * { scroll-behavior:auto!important; animation:none!important; transition:none!important }
+}
+</style>
+</head>
+<body>
+<header class="top row" id="top"></header>
+<aside class="rail" id="rail"></aside>
+<main>
+  <section class="intro" id="intro"></section>
+  <section class="run" id="run">
+    <div class="workspace" id="workspace">
+      <section class="story">
+        <div class="picker" id="picker"></div>
+        <ol class="steps" id="steps"></ol>
+      </section>
+      <figure class="stage">
+        <div class="canvas" id="canvas"></div>
+        <figcaption class="player" id="player"></figcaption>
+      </figure>
+    </div>
+  </section>
+  <article class="reading" id="reading" hidden></article>
+</main>
+<div id="popup" class="pop" hidden></div>
+<dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+<div id="live" class="sr" role="status"></div>
+<script>
+'use strict';
+/* Bilingual copy from examples/demos/3-request-lifecycle.vx.json. */
+const doc = {"title":{"ar":"دورة حياة طلب الشراء","en":"Life of an order request"},"frame":{"what":{"ar":"تطلب قطعتين من المتجر. لو تأخر رد شركة الشحن، هل نحتاج نعيد طلب الشراء كامل؟","en":"You order two shirts. If the shipping provider is slow to respond, should we repeat the whole purchase?"},"does":{"ar":"تتبّع `POST /orders` من التطبيق إلى قاعدة البيانات. غيّر مدخل واحد وراقب أول خطوة تختلف.","en":"Trace `POST /orders` from the app to the database. Change one input and look for the first step that differs."},"why":{"ar":"في اختبار الـ `API`، افحص الرد وعدد مرات الحفظ والنشر. حتى رد النجاح ما يكشف لك تكرار الكتابة.","en":"In an API test, check the response and count writes and events. A success response alone can hide a duplicate write."}},"analogy":{"text":{"ar":"تخيّل موظف مبيعات يسأل شركة الشحن إذا توصل لمدينتك قبل ما يسجّل طلبك. إذا انقطع الخط يقدر يعيد السؤال.","en":"Picture a clerk asking a courier whether it serves your city before writing up your order. If the call drops, the clerk can ask again."},"limits":{"ar":"نقدر نكرر السؤال لأن الاستعلام هنا للقراءة فقط. لو كان يحجز شحنة، ممكن تكراره ينشئ شحنتين.","en":"This lookup is read-only. If the call booked a shipment, repeating it could book two."}},"summary":{"ar":"نتحقق من الهوية والكمية، ثم نسأل عن التوصيل. نقدر نعيد الاستعلام بدون ما نكرر الطلب. بعد تأكيد الحفظ نرسل `order.created` ونرجّع رقم الطلب.","en":"Check identity and quantity, then ask about delivery. We can repeat the lookup without duplicating the order. Once storage confirms the write, publish `order.created` and return the order ID."}};
+const views = [{"id":"overview","title":{"ar":"الصورة الكبيرة","en":"Big picture"}},
+  {"id":"detail","title":{"ar":"مكوّنات النظام","en":"System components"}},
+  {"id":"sequence","title":{"ar":"تسلسل الرسائل","en":"Message sequence"}},
+  {"id":"waiting","title":{"ar":"وين ننتظر في مسار الإعادة؟","en":"Where does the retry wait?"}},
+  {"id":"payload","title":{"ar":"من الكمية إلى رقم الطلب","en":"From quantity to order ID"}},
+  {"id":"notes","title":{"ar":"الخلاصة وتشخيص الأعطال","en":"Summary and troubleshooting"}}];
+const overview = {"id":"overview","type":"graph","level":1,"title":{"ar":"الصورة الكبيرة","en":"Big picture"},"intro":{"ar":"مثال توضيحي. تابع الطلب من المتجر، وشوف ليش نحتاج رد شركة الشحن قبل الحفظ.","en":"Illustrative example. Follow a checkout and see why we need the shipping reply before writing."},"nodes":["client",{"id":"backend","name":{"ar":"الخدمات الخلفية","en":"Backend services"},"kind":"service","summary":{"ar":"البوابة، خدمة المصادقة وخدمة الطلبات.","en":"The gateway, the auth service and the order service."},"covers":["gateway","auth","orders"],"drill":"detail"},
+  {"id":"storage","name":{"ar":"التخزين والأحداث","en":"Storage and events"},"kind":"store","summary":{"ar":"قاعدة بيانات الطلبات وطابور الأحداث.","en":"The orders database and the event queue."},"covers":["db","queue"],"drill":"detail"},"shipping"],"edges":[{"from":"client","to":"backend","label":{"ar":"`HTTPS`","en":"`HTTPS`"}},{"from":"backend","to":"storage","label":{"ar":"حفظ ونشر","en":"Store and publish"}},{"from":"backend","to":"shipping","label":{"ar":"استعلام فقط","en":"Read only"}}],"flow":"place-order"};
+const entities = {"client":{"name":{"ar":"تطبيق المتجر","en":"Shop app"},"kind":"ui","sub":{"ar":"تطبيق ويب","en":"Web"},"summary":{"ar":"الواجهة اللي يضغط فيها المستخدم زر «اطلب الآن».","en":"The interface where the user presses \"Order now\"."},"does":{"ar":"يرسل السلة ويعرض رقم الطلب أو سبب الرفض.","en":"Sends the basket and shows the order ID or the reason for rejection."}},"gateway":{"name":{"ar":"بوابة الطلبات","en":"API Gateway"},"kind":"service","summary":{"ar":"المدخل الوحيد لكل الطلبات القادمة من الخارج.","en":"The single entry for every request from outside."},"does":{"ar":"تسأل خدمة الهوية عن الجلسة، ثم تمرّر الطلب إذا كانت الجلسة صالحة.","en":"Asks the auth service about the session and forwards the request if it is valid."},"why":{"ar":"حتى ما تكرّر كل خدمة منطق التحقق بنفسها.","en":"So that no service has to repeat the checking logic itself."}},"auth":{"name":{"ar":"خدمة الهوية","en":"Auth service"},"kind":"auth","summary":{"ar":"تقرّر هل الـ `token` سليم أم لا.","en":"It decides whether the token is valid."},"does":{"ar":"تفحص التوقيع وتاريخ الانتهاء وترجع النتيجة للبوابة.","en":"It checks the signature and the expiry and returns the result to the gateway."}},"orders":{"name":{"ar":"خدمة الطلبات","en":"Order service"},"kind":"service","summary":{"ar":"فيها منطق إنشاء الطلب.","en":"It holds the logic of creating an order."},"does":{"ar":"تفحص الكمية وتستعلم عن التوصيل ثم تحفظ الطلب وتنشر الحدث.","en":"Checks quantity and delivery coverage, then stores the order and publishes the event."},"dependsOn":["db","queue","shipping"]},"db":{"name":{"ar":"قاعدة الطلبات","en":"Orders DB"},"kind":"store","sub":{"ar":"`PostgreSQL`","en":"`PostgreSQL`"},"summary":{"ar":"المكان الوحيد اللي يُعتبر فيه الطلب محفوظاً.","en":"The only place where an order counts as stored."}},"queue":{"name":{"ar":"طابور الأحداث","en":"Event queue"},"kind":"queue","summary":{"ar":"يوصل حدث إنشاء الطلب لباقي النظام بدون ما ينتظر التطبيق معالجة الحدث.","en":"Carries the creation event to the rest of the system. The app can reply before anyone processes it."}},"shipping":{"kind":"external","name":{"ar":"شركة الشحن","en":"Shipping provider"},"summary":{"ar":"تجاوب عن تغطية المدينة بدون إنشاء شحنة.","en":"Checks city coverage without creating a shipment."}}};
+const spans = [{"id":"submit","lane":"client","label":{"ar":"إرسال السلة","en":"Send basket"},"start":0,"end":1,"text":{"ar":"العميل يرسل الكمية والمدينة.","en":"The app submits quantity and city."}},
+  {"id":"check-token","lane":"auth","label":{"ar":"فحص الهوية","en":"Authenticate"},"start":1,"end":2,"text":{"ar":"لازم نعرف صاحب الطلب قبل ما نكمل.","en":"Identify the shopper before proceeding."}},
+  {"id":"forward","lane":"gateway","label":{"ar":"تمرير الطلب","en":"Forward order"},"start":2,"end":3,"text":{"ar":"البوابة تضيف رقم المستخدم للسلة.","en":"The gateway attaches the user ID to the basket."}},
+  {"id":"validate","lane":"orders","label":{"ar":"فحص الكمية","en":"Check quantity"},"start":3,"end":4,"text":{"ar":"قطعتين تتجاوز الحد الأدنى.","en":"Two items clear the minimum."}},
+  {"id":"price","lane":"orders","label":{"ar":"حساب السعر","en":"Price basket"},"start":4,"end":5,"text":{"ar":"قطعتين بسعر `75 SAR` لكل وحدة تعطي `150 SAR`.","en":"Two items at `75 SAR` each total `150 SAR`."}},
+  {"id":"lookup","lane":"shipping","label":{"ar":"الاستعلام الأول","en":"First lookup"},"start":5,"end":8,"text":{"ar":"شركة الشحن تستقبل الاستعلام. ما وصلنا رد ضمن المهلة.","en":"The provider receives the lookup. No response arrives by the deadline."}},
+  {"id":"expired","lane":"orders","label":{"ar":"انتظار ينتهي بمهلة","en":"Wait until timeout"},"start":5,"end":8,"text":{"ar":"خدمة الطلبات تنتظر نفس الاستعلام، عشان كذا الفترتين تتداخل.","en":"The order service waits on that same lookup, so the intervals overlap."}},
+  {"id":"second","lane":"shipping","label":{"ar":"الاستعلام الثاني","en":"Second lookup"},"start":8,"end":10,"text":{"ar":"نكرر الاستعلام فقط. عدد الطلبات المحفوظة للحين صفر.","en":"Repeat just the lookup. The number of saved orders is still zero."}},
+  {"id":"covered","lane":"orders","label":{"ar":"تأكيد التغطية","en":"Confirm coverage"},"start":10,"end":11,"text":{"ar":"نجاح المحاولة الثانية يسمح بالحفظ.","en":"The second lookup succeeds, allowing the write."}},
+  {"id":"save","lane":"db","label":{"ar":"حفظ الطلب","en":"Store order"},"start":11,"end":12,"text":{"ar":"نطلب كتابة صف واحد.","en":"Request one row insert."}},
+  {"id":"saved","lane":"orders","label":{"ar":"تأكيد الحفظ","en":"Confirm write"},"start":12,"end":13,"text":{"ar":"الحين صار عندنا رقم طلب محفوظ.","en":"Now we have a stored order ID."}},
+  {"id":"emit","lane":"queue","label":{"ar":"نشر الحدث","en":"Publish event"},"start":13,"end":14,"text":{"ar":"ننشر `order.created` بالتزامن مع الرد.","en":"Publish `order.created` alongside the reply."}},
+  {"id":"created","lane":"gateway","label":{"ar":"استلام النتيجة","en":"Receive result"},"start":13,"end":14,"text":{"ar":"نرسل `201` بدون انتظار معالجة الحدث.","en":"Send `201` without waiting for event processing."}},
+  {"id":"done","lane":"client","label":{"ar":"عرض رقم الطلب","en":"Show order ID"},"start":14,"end":15,"text":{"ar":"التطبيق يعرض `1042` بعد وصول الرد.","en":"The app shows `1042` after receiving the response."}}];
+const lineage = [{"from":"submit:items[0].qty","to":"forward:items[0].qty","op":{"ar":"نمرّر الكمية","en":"Forward quantity"}},{"from":"forward:items[0].qty","to":"price:total","op":{"ar":"نضرب في `75 SAR`","en":"Multiply by `75 SAR`"}},{"from":"price:total","to":"save:row.total","op":{"ar":"نكتب الإجمالي","en":"Write the total"}},{"from":"saved:id","to":"emit:orderId","op":{"ar":"نربط الحدث بالطلب","en":"Identify the order"}},{"from":"saved:id","to":"done:orderId","op":{"ar":"نعرض نفس الرقم","en":"Show the same ID"}}];
+const notes = [{"t":"h","text":{"ar":"ستة مسارات لطلب واحد","en":"Six paths for one request"}},{"t":"table","head":[{"ar":"السيناريو","en":"Scenario"},{"ar":"وش يسبّبه","en":"What causes it"},{"ar":"وش يشوف المستخدم","en":"What the user sees"}],"rows":[[{"ar":"كل الشروط متوفرة","en":"All checks pass"},{"ar":"`201 Created`","en":"`201 Created`"}],[{"ar":"الـ `token` منتهي أو مفقود","en":"Expired or missing token"},{"ar":"`401 Unauthorized`","en":"`401 Unauthorized`"}],[{"ar":"الكمية صفر","en":"Quantity is zero"},{"ar":"`400 Bad Request`","en":"`400 Bad Request`"}],[{"ar":"تأخّر الرد والإعادة معطّلة","en":"Late reply, retry off"},{"ar":"`504 Gateway Timeout`","en":"`504 Gateway Timeout`"}],[{"ar":"قاعدة البيانات ترفض الاتصال","en":"Database refuses connection"},{"ar":"`503 Service Unavailable`","en":"`503 Service Unavailable`"}],[{"ar":"تأخّر أول رد ونجح الاستعلام الثاني","en":"Second lookup succeeds after timeout"},{"ar":"`201 Created`","en":"`201 Created`"}]]},{"t":"callout","tone":"model","title":{"ar":"القاعدة اللي تثبت في الذهن","en":"The rule to remember"},"text":{"ar":"نتحقق من الهوية والكمية، ثم نسأل عن التوصيل. نقدر نعيد الاستعلام بدون ما نكرر الطلب. بعد تأكيد الحفظ نرسل `order.created` ونرجّع رقم الطلب.","en":"Check identity and quantity, then ask about delivery. We can repeat the lookup without duplicating the order. Once storage confirms the write, publish `order.created` and return the order ID."}},{"t":"h","text":{"ar":"كيف نفسّر `ECONNREFUSED`؟","en":"What can explain `ECONNREFUSED`?"}},{"t":"hypotheses","items":[{"claim":{"ar":"قاعدة البيانات نفسها متوقفة.","en":"The database itself is down."},"state":"suspected","for":[{"ar":"الخطأ هو `ECONNREFUSED`، يعني ما فيه أحد يستقبل الاتصال.","en":"The error is `ECONNREFUSED`, so nothing accepts the connection."}],"against":[{"ar":"ما عندنا فحص مباشر لحالة قاعدة البيانات في هذا المثال.","en":"This example has no direct check of the database state."}]},{"claim":{"ar":"عنوان قاعدة البيانات في إعدادات الخدمة غلط.","en":"The database address in the service configuration is wrong."},"state":"untested","against":[{"ar":"الخطأ ما يحدّد إذا العنوان صحيح. قارن إعداد الاتصال بعنوان الخدمة قبل إعادة التشغيل.","en":"The error cannot confirm the address. Compare the configured endpoint to the service address before restarting."}]}]},{"t":"quiz","q":{"ar":"ليش الحدث `order.created` ما يُنشر إذا فشل الحفظ؟","en":"Why is the `order.created` event not published when the write fails?"},"options":[{"ar":"لأن الطابور متوقف أيضاً","en":"Because the queue is down too"},{"ar":"لأن الحدث يُنشر بعد تأكيد الحفظ فقط","en":"Because the event is published only after the write is confirmed"},{"ar":"لأن البوابة تمنعه","en":"Because the gateway blocks it"}],"answer":1,"why":{"ar":"لو انتشر الحدث قبل الحفظ، باقي النظام يتصرف على طلب غير موجود.","en":"If the event went out before the write, the rest of the system would act on an order that does not exist."}}];
+const glossary = [{"term":"token","def":{"ar":"بيان يرسله التطبيق عشان خدمة الهوية تتحقق من الجلسة. نمثّل حالته فقط.","en":"A credential used to verify a session. We model only its state."},"aka":["access token","JWT"]},
+  {"id":"event","term":"order.created","def":{"ar":"رسالة تقول لباقي النظام إن طلباً جديداً انحفظ.","en":"A message that tells the rest of the system that a new order was stored."}},{"term":"retry","def":{"ar":"إعادة تنفيذ عملية بعد تعثّرها. هنا نعيد الاستعلام عن التوصيل مرة وحدة.","en":"Repeating a failed operation. Here only the delivery lookup gets one retry."}}];
+const scenarios = [{"id":"ok","title":{"ar":"طلب ناجح","en":"Order placed"},"outcome":"success","given":{"token":"valid","qty":2,"late":false,"retry":false,"dbUp":true},"desc":{"ar":"نحفظ الطلب ونرجّع رقمه للتطبيق.","en":"Store the order and return its ID to the app."}},
+  {"id":"invalid","title":{"ar":"كمية غير صالحة","en":"Invalid quantity"},"outcome":"failure","given":{"token":"valid","qty":0,"late":false,"retry":false,"dbUp":true},"desc":{"ar":"نوقف الطلب قبل استعلام الشحن.","en":"Stop before the shipping lookup."}},
+  {"id":"unauthorized","title":{"ar":"مستخدم غير مصرّح","en":"Unauthorized"},"outcome":"failure","given":{"token":"expired","qty":2,"late":false,"retry":false,"dbUp":true},"desc":{"ar":"الـ `token` منتهي أو غير موجود، فيتوقف الطلب عند البوابة.","en":"The token is expired or missing, so the request stops at the gateway."}},
+  {"id":"db-down","title":{"ar":"قاعدة البيانات متوقفة","en":"Database down"},"outcome":"failure","given":{"token":"valid","qty":2,"late":false,"retry":false,"dbUp":false},"desc":{"ar":"توفر التوصيل، لكن قاعدة البيانات رفضت الاتصال.","en":"Delivery is available but the database refuses the connection."}},
+  {"id":"timeout","title":{"ar":"تأخّر شركة الشحن","en":"Shipping timeout"},"outcome":"failure","given":{"token":"valid","qty":2,"late":true,"retry":false,"dbUp":true},"desc":{"ar":"انتهت المهلة وما فيه إعادة، فنرجّع `504`.","en":"The deadline expired with no retry, so return `504`."}},
+  {"id":"retry","title":{"ar":"نجاح بعد إعادة الاستعلام","en":"Successful retry"},"outcome":"success","given":{"token":"valid","qty":2,"late":true,"retry":true,"dbUp":true},"desc":{"ar":"استعلامين عن الشحن، وكتابة وحدة للطلب.","en":"Two delivery lookups and one order write."}}];
+const authored = [{"id":"submit","from":"client","to":"gateway","label":{"ar":"`POST /orders`","en":"`POST /orders`"},"data":{"items":[{"sku":"TSHIRT-M","qty":"{{qty}}"}],"city":"Riyadh"},"text":{"ar":"التطبيق يرسل السلة والمدينة للبوابة. إذا فيه `token` يرسله مع الطلب.","en":"The app sends the basket, city and any available token to the gateway."}},
+  {"id":"check-token","from":"gateway","to":"auth","label":{"ar":"فحص الـ `token`","en":"Check token"},"data":{"sessionState":"{{token}}"},"text":{"ar":"البوابة ما تمرّر أي طلب قبل ما تسأل خدمة المصادقة.","en":"The gateway passes no request on before it asks the auth service."}},
+  {"id":"decide-token","at":"auth","kind":"decision","label":{"ar":"هل الـ `token` سليم؟","en":"Is the token valid?"},"text":{"ar":"التوقيع صحيح والـ `token` باقي صالح.","en":"The signature is valid and the token is still current."}},
+  {"id":"token-ok","from":"auth","to":"gateway","label":{"ar":"`200 OK`","en":"`200 OK`"},"data":{"userId":77},"text":{"ar":"خدمة المصادقة ترجع رقم المستخدم للبوابة.","en":"The auth service returns the user id to the gateway."}},
+  {"id":"forward","from":"gateway","to":"orders","label":{"ar":"`createOrder()`","en":"`createOrder()`"},"data":{"userId":77,"items":[{"sku":"TSHIRT-M","qty":"{{qty}}"}],"city":"Riyadh"},"text":{"ar":"البوابة تمرّر الطلب لخدمة الطلبات ومعه رقم المستخدم.","en":"The gateway passes the order to the order service together with the user id."}},
+  {"id":"validate","at":"orders","label":{"ar":"فحص الكمية","en":"Check quantity"},"data":{"qty":"{{qty}}","valid":true},"text":{"ar":"الكمية `{{qty}}` أكبر من صفر، فنقدر نحسب الإجمالي.","en":"The quantity `{{qty}}` is positive, so we can price the order."}},
+  {"id":"price","at":"orders","label":{"ar":"حساب الإجمالي","en":"Calculate the total"},"data":{"qty":"{{qty}}","price":75,"total":"{{qty * 75}}","currency":"SAR"},"text":{"ar":"سعر القطعة `75 SAR`. نضربه في عدد القطع.","en":"Multiply the unit price of `75 SAR` by the quantity."}},
+  {"id":"lookup","from":"orders","to":"shipping","kind":"query","label":{"ar":"توصّلون للرياض؟","en":"Is Riyadh covered?"},"data":{"city":"Riyadh"},"text":{"ar":"نسأل عن تغطية المدينة بدون ما ننشئ شحنة.","en":"Ask about city coverage without booking a shipment."}},
+  {"id":"covered","from":"shipping","to":"orders","kind":"response","label":{"ar":"التوصيل متاح","en":"Delivery available"},"data":{"city":"Riyadh","covered":true},"text":{"ar":"أكدت شركة الشحن التغطية، فالحين نقدر نحاول نحفظ الطلب.","en":"The provider confirms coverage, so the service can try the write."}},
+  {"id":"save","from":"orders","to":"db","kind":"store","label":{"ar":"`INSERT order`","en":"`INSERT order`"},"data":{"table":"orders","row":{"id":1042,"userId":77,"total":"{{qty * 75}}"}},"text":{"ar":"خدمة الطلبات تطلب من قاعدة البيانات حفظ الطلب.","en":"The order service asks the database to store the order."}},
+  {"id":"saved","from":"db","to":"orders","label":{"ar":"تأكيد حفظ `1042`","en":"Commit order `1042`"},"data":{"id":1042},"text":{"ar":"قاعدة البيانات تؤكد الحفظ. من هذي اللحظة الطلب موجود فعلاً.","en":"The database confirms the write. From this moment the order really exists."}},
+  {"id":"emit","from":"orders","to":"queue","kind":"event","label":{"ar":"`order.created`","en":"`order.created`"},"data":{"event":"order.created","orderId":1042},"text":{"ar":"خدمة الطلبات تنشر الحدث وما تنتظر رداً.","en":"The order service publishes the event and does not wait for a reply."},"par":"after-save"},
+  {"id":"created","from":"orders","to":"gateway","kind":"response","label":{"ar":"`201 Created`","en":"`201 Created`"},"data":{"orderId":1042},"text":{"ar":"وفي نفس اللحظة ترجع النتيجة للبوابة.","en":"At the same moment it returns the result to the gateway."},"par":"after-save"},
+  {"id":"done","from":"gateway","to":"client","kind":"response","label":{"ar":"`201 Created`","en":"`201 Created`"},"data":{"orderId":1042,"status":"{{ status }}"},"text":{"ar":"المستخدم يشوف رقم الطلب.","en":"The user sees the order number."}},
+  {"id":"bad-qty","at":"orders","kind":"decision","label":{"ar":"رفض الكمية","en":"Reject quantity"},"data":{"qty":"{{qty}}","valid":false},"text":{"ar":"الكمية صفر. أقل كمية مسموحة قطعة وحدة.","en":"The quantity is zero. The minimum is one item."},"outcome":"error"},
+  {"id":"bad-request","from":"orders","to":"gateway","kind":"response","label":{"ar":"`400 Bad Request`","en":"`400 Bad Request`"},"data":{"error":"invalid_quantity"},"text":{"ar":"خدمة الطلبات ترفض السلة قبل حساب الإجمالي.","en":"The order service rejects the basket before pricing it."},"outcome":"error"},
+  {"id":"bad-request-reply","from":"gateway","to":"client","kind":"response","label":{"ar":"`400 Bad Request`","en":"`400 Bad Request`"},"data":{"error":"invalid_quantity"},"text":{"ar":"التطبيق يطلب منك تعدّل الكمية.","en":"The app asks you to correct the quantity."},"outcome":"error"},
+  {"id":"decide-reject","at":"auth","kind":"decision","label":{"ar":"هل الـ `token` سليم؟","en":"Is the token valid?"},"text":{"ar":"ما فيه `token` صالح، فما نقدر نحدد صاحب الطلب.","en":"Without a valid token, we cannot identify the shopper."}},
+  {"id":"token-bad","from":"auth","to":"gateway","label":{"ar":"تعذّر التحقق `401`","en":"Authentication failed `401`"},"data":{"error":"{{ token == 'expired' ? 'token_expired' : 'token_missing' }}"},"text":{"ar":"خدمة المصادقة ترجع الرفض مع السبب.","en":"The auth service returns the refusal with its reason."},"outcome":"error"},
+  {"id":"refresh-hint","at":"gateway","label":{"ar":"اقتراح تجديد الجلسة","en":"Suggest refreshing the session"},"data":{"next":"refresh_token"},"text":{"ar":"إذا انتهت الصلاحية، تقترح البوابة على التطبيق يجدّد الـ `token`.","en":"For an expired token, the gateway suggests a refresh."}},
+  {"id":"rejected","from":"gateway","to":"client","label":{"ar":"`401 Unauthorized`","en":"`401 Unauthorized`"},"text":{"ar":"التطبيق يعرض رسالة تسجيل الدخول. الطلب ما وصل لخدمة الطلبات أصلاً.","en":"The app shows the sign-in message. The order never reached the order service."},"outcome":"error"},
+  {"id":"db-error","from":"db","to":"orders","kind":"response","label":{"ar":"رفض الاتصال","en":"Connection refused"},"data":{"error":"ECONNREFUSED"},"text":{"ar":"قاعدة البيانات ما تقبل الاتصال. الطلب ما انحفظ.","en":"The database does not accept the connection. The order was not stored."},"outcome":"error"},
+  {"id":"fail","from":"orders","to":"gateway","kind":"response","label":{"ar":"تعذّر الحفظ `503`","en":"Write failed `503`"},"text":{"ar":"خدمة الطلبات ما تنشر أي حدث، وترجع الخطأ للبوابة.","en":"The order service publishes no event and returns the error to the gateway."},"outcome":"error"},
+  {"id":"unavailable","from":"gateway","to":"client","kind":"response","label":{"ar":"`503 Service Unavailable`","en":"`503 Service Unavailable`"},"text":{"ar":"المستخدم يشوف إن الخدمة غير متاحة الآن، وسلّته ما ضاعت.","en":"The user sees that the service is not available right now, and the cart is not lost."},"outcome":"error"},
+  {"id":"expired","at":"orders","label":{"ar":"انتهت المهلة","en":"Lookup timed out"},"text":{"ar":"ما وصل الرد في الوقت المحدد. للحين ما كتبنا أي طلب.","en":"No reply arrived in time. We have yet to write an order."},"outcome":"wait"},
+  {"id":"give-up","from":"orders","to":"gateway","kind":"response","label":{"ar":"`504 Gateway Timeout`","en":"`504 Gateway Timeout`"},"data":{"error":"shipping_timeout"},"text":{"ar":"انتهت المهلة والإعادة معطّلة، فنوقف قبل الحفظ.","en":"The deadline expired with retries disabled. Stop before writing."},"outcome":"error"},
+  {"id":"give-up-reply","from":"gateway","to":"client","kind":"response","label":{"ar":"`504 Gateway Timeout`","en":"`504 Gateway Timeout`"},"data":{"error":"shipping_timeout"},"text":{"ar":"التطبيق يوضّح إننا ما قدرنا نتأكد من التوصيل.","en":"The app reports that delivery could not be confirmed."},"outcome":"error"},
+  {"id":"second","from":"orders","to":"shipping","kind":"query","label":{"ar":"إعادة الاستعلام","en":"Retry the lookup"},"data":{"city":"Riyadh"},"text":{"ar":"نعيد نفس السؤال مرة وحدة. ركّز على عدّاد الحفظ.","en":"Repeat the same question once. Watch the write count."},"outcome":"retry"}];
+
+views.push({id:'glossary',title:{en:'Glossary',ar:'المصطلحات'}});
+for (const node of overview.nodes) if (node.covers) entities[node.id] = node;
+const byId = Object.fromEntries(authored.map(step => [step.id,step]));
+const success = authored.slice(0,authored.findIndex(s => s.id==='done')+1).map(s => s.id);
+const through = id => success.slice(0,success.indexOf(id)+1);
+// The preview uses each scenario's given inputs. Only the expired-token path suggests a refresh.
+const paths = {
+  ok:success,
+  unauthorized:[...through('check-token'),'decide-reject','token-bad','refresh-hint','rejected'],
+  invalid:[...through('forward'),'bad-qty','bad-request','bad-request-reply'],
+  timeout:[...through('lookup'),'expired','give-up','give-up-reply'],
+  'db-down':[...through('save'),'db-error','fail','unavailable'],
+  retry:[...through('lookup'),'expired','second',...success.slice(success.indexOf('covered'))]
+};
+const results = {ok:201,unauthorized:401,invalid:400,timeout:504,'db-down':503,retry:201};
+const scenario = id => scenarios.find(s=>s.id===id);
+const palettes = {a:'Cobalt',b:'Palm',c:'Midnight'};
+const glyphs = {
+  search:'<circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 5 5"/>',
+  moon:'<path d="M20.7 14A9 9 0 0 1 10 3.3 9 9 0 1 0 20.7 14Z"/>',
+  sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>',
+  more:'<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.6"/>',
+  down:'<path d="m6 9 6 6 6-6"/>', right:'<path d="m9 5 7 7-7 7"/>',
+  next:'<path d="m6 5 8 7-8 7m12-14v14"/>',prev:'<path d="m18 5-8 7 8 7M6 5v14"/>',
+  play:'<path d="M6 4a1 1 0 0 1 1.5-.9l13 8a1 1 0 0 1 0 1.8l-13 8A1 1 0 0 1 6 20Z"/>',
+  pause:'<path d="M6 4h4v16H6zm8 0h4v16h-4z"/>',
+  arrow:'<path d="M4 12h16m-6-6 6 6-6 6"/>',
+  restart:'<path d="M3 10a9 9 0 1 1 1 7M3 4v6h6"/>',
+  keys:'<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1M9 15h6"/>',
+  check:'<path d="m5 12 4.5 4.5L19 7"/>',
+  cross:'<path d="m6 6 12 12M6 18 18 6"/>',
+  ok:'<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
+  fail:'<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6m-6 0 6-6"/>',
+  book:'<path d="M12 6C9 4 5 4 2 5v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1v14"/>',
+  list:'<path d="M9 6h12M9 12h12M9 18h12M3 6h1m-1 6h1m-1 6h1"/>',
+  info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9h.01"/>',
+  what:'<path d="m3 7 9-5 9 5v10l-9 5-9-5zm0 0 9 5 9-5m-9 5v10"/>',
+  how:'<circle cx="5" cy="18" r="2.5"/><path d="M7.5 18H17a3 3 0 1 0 0-6H7a3 3 0 1 1 0-6h12m-3-3 3 3-3 3"/>',
+  why:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
+  client:'<path d="M4 7h16l1 14H3zm4 2V6a4 4 0 0 1 8 0v3"/>',
+  backend:'<rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h.1m0 11h.1M13 6.5h4m-4 11h4"/>',
+  gateway:'<path d="M3 20V5a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v15M6 12h12m-4-4 4 4-4 4"/>',
+  auth:'<path d="M12 2 4 5v6c0 5 3 8 8 11 5-3 8-6 8-11V5Zm-4 9 3 3 5-5"/>',
+  orders:'<rect x="5" y="4" width="14" height="18" rx="2"/><rect x="9" y="2" width="6" height="4" rx="1"/><path d="M9 11h6m-6 5h4"/>',
+  storage:'<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/>',
+  queue:'<rect x="2" y="4" width="20" height="16" rx="3"/><path d="m3 6 9 7 9-7"/>',
+  shipping:'<path d="M3 17H2V5h12v12H8m6-9h4l4 5v4h-2m-6 0h1"/><circle cx="5.5" cy="17.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/>'
+};
+glyphs.db = glyphs.storage;
+const kind = {client:'shop',backend:'service',gateway:'service',auth:'shop',orders:'service',db:'storage',storage:'storage',queue:'ship',shipping:'ship'};
+const root = document.documentElement;
+const $ = id => document.getElementById(id);
+const phone = matchMedia('(max-width:759px)');
+const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+const clamp = (n,lo,hi) => Math.max(lo,Math.min(n,hi));
+const esc = value => String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const icon = (key,cls='') => '<svg aria-hidden="true" class="icon '+cls+'" viewBox="0 0 24 24">'+glyphs[key]+'</svg>';
+const act = (key,value='') => 'data-action="'+key+'" data-value="'+esc(value)+'"';
+const tool = (key,name,glyph,cls='') => '<button class="tool '+cls+'" '+act(key)+' title="'+esc(name)+'" aria-label="'+esc(name)+'">'+icon(glyph,['prev','next'].includes(glyph)?'mirror':'')+'</button>';
+const state = {};
+let beats = [], playing = false, timer = 0, speed = 1, finished = new Set();
+const rtl = () => state.lang==='ar';
+const t = (en,ar) => rtl() ? ar : en;
+const tr = text => typeof text==='string' ? text : text[state.lang];
+const plain = value => tr(value).replaceAll('`','');
+const rich = value => esc(tr(value)).replace(/`([^`]+)`/g,'<code dir="ltr">$1</code>');
+const label = id => tr(entities[id].name);
+const current = () => beats[state.step-1];
+const isStory = () => !['notes','glossary'].includes(state.chapter);
+const now = () => state.chapter==='waiting' ? 'retry' : state.scenario;
+const chapter = () => views.find(v=>v.id===state.chapter);
+const titleOf = beat => beat.map(s=>plain(s.label)).join(' + ');
+const fail = step => step.outcome==='error' || (step.id==='expired' && now()==='timeout');
+const involved = step => step.at ? [step.at] : [step.from,step.to];
+const group = id => overview.nodes.find(n=>n.covers?.includes(id))?.id || id;
+const code = value => '<code dir="ltr">'+esc(value)+'</code>';
+const num = n => '<bdi dir="ltr">'+n+'</bdi>';
+const preview = (short=false,extra='') => `<button ${act('palette')} class="preview ${extra}" aria-haspopup="true">
+  <i class="swatch ${state.palette}"></i><span>${t('Preview','معاينة')}</span>
+  ${short?'':'<bdi class="grow" dir="ltr">'+palettes[state.palette]+'</bdi>'+icon('down')}</button>`;
+const themeName = () => state.theme==='light' ? t('Dark theme','الوضع الداكن') : t('Light theme','الوضع الفاتح');
+const themeGlyph = () => state.theme==='light' ? 'moon' : 'sun';
+const closeName = () => t('Close','إغلاق');
+const navTitle = () => t('In this page','في هذه الصفحة');
+
+function readHash() {
+  const hash = new URLSearchParams(location.hash.slice(1));
+  const palette = Object.hasOwn(palettes,hash.get('palette')) ? hash.get('palette') : 'a';
+  const theme = hash.get('theme');
+  const id = hash.get('scenario');
+  Object.assign(state,{
+    lang:hash.get('lang')==='en'?'en':'ar',
+    theme:['light','dark'].includes(theme)?theme:palette==='c'?'dark':'light',
+    palette,step:Number.parseInt(hash.get('step'),10)||1,
+    scenario:scenario(id)?.id || 'ok',
+    chapter:views.find(v=>v.id===hash.get('chapter'))?.id || 'overview'
+  });
+  state.qty = [1,2,3].includes(Number(hash.get('qty'))) ? Number(hash.get('qty')) : 2;
+}
+function saveHash() {
+  const {lang,theme,palette,step,scenario,chapter,qty} = state;
+  const hash = '#'+new URLSearchParams({lang,theme,palette,step,scenario,chapter,...(qty===2?{}:{qty})});
+  if (location.hash!==hash) history.replaceState(null,'',hash);
+}
+function makeBeats() {
+  const id = now();
+  const qty = id==='invalid' ? 0 : state.chapter==='waiting'?2:state.qty;
+  const token = scenario(id).given.token;
+  const values = {qty,'qty * 75':qty*75,token,status:'created',
+    "token == 'expired' ? 'token_expired' : 'token_missing'":'token_expired'};
+  function resolve(value) {
+    if (Array.isArray(value)) return value.map(resolve);
+    if (typeof value==='object' && value) return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,resolve(v)]));
+    if (typeof value!=='string') return value;
+    const match = value.match(/^\{\{([^}]+)\}\}$/);
+    return match ? values[match[1].trim()] : value.replace(/\{\{qty\}\}/g,qty);
+  }
+  const list = state.chapter==='waiting' ? spans.map(span=>({...byId[span.id],...span})) : paths[id].map(k=>byId[k]);
+  const result = [];
+  for (const item of list) {
+    const step = resolve(item);
+    if (step.par && result.at(-1)?.[0].par===step.par) result.at(-1).push(step);
+    else result.push([step]);
+  }
+  return result;
+}
+function navigation() {
+  return '<nav aria-label="'+navTitle()+'">'+views.map((v,i)=>`
+    <a href="#chapter=${v.id}" class="chapter" ${act('chapter',v.id)} ${v.id===state.chapter?'aria-current="page"':''}>
+      <span class="index">${finished.has(v.id)?icon('check')+'<span class="sr">'+t('Complete','مكتمل')+'</span>':num(String(i+1).padStart(2,'0'))}</span>
+      <span>${esc(tr(v.title))}</span>
+    </a>`).join('')+'</nav>';
+}
+function renderChrome() {
+  root.lang = state.lang;
+  root.dir = rtl()?'rtl':'ltr';
+  root.dataset.palette = state.palette;
+  root.dataset.theme = state.theme;
+  document.title = tr(doc.title);
+  const position = views.indexOf(chapter())+1;
+  $('top').innerHTML = `
+    <div class="brand row"><svg class="mark" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+      <path d="M6 7v5a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3V7m-8 8v7" stroke="currentColor" stroke-width="2.5"/>
+      <rect width="10" height="10" x="1" y="1" rx="3" fill="currentColor"/>
+      <rect width="10" height="10" x="17" y="1" rx="3" fill="var(--highlight)"/>
+      <rect width="10" height="10" x="9" y="17" rx="3" fill="currentColor"/>
+    </svg><span>${tr(doc.title)}</span></div>
+    <button class="chapter-toggle" ${act('chapters')} aria-haspopup="dialog">${icon('list')}
+      <span>${position} ${t('of','من')} ${views.length}: ${tr(chapter().title)}</span>${icon('down')}
+    </button>
+    <button class="search" ${act('search')} aria-haspopup="dialog" aria-label="${t('Search','بحث')}">
+      ${icon('search')}<span class="grow">${t('Search','بحث')}</span><kbd>/</kbd>
+    </button>
+    <button class="language" ${act('language')} aria-label="${t('التبديل للعربية','Switch to English')}">
+      ${rtl()?'<b lang="ar">ع</b>':'<span lang="ar">ع</span>'} / ${rtl()?'<span lang="en">EN</span>':'<b lang="en">EN</b>'}
+    </button>
+    ${tool('theme',themeName(),themeGlyph(),'theme')}
+    ${tool('more',t('More','المزيد'),'more')}`;
+  $('rail').innerHTML = '<h2 class="label cap">'+navTitle()+'</h2>'+navigation()+preview();
+}
+function introduction() {
+  const fact = (key,name,text) => '<div><dt class="label row">'+icon(key)+name+'</dt><dd>'+rich(text)+'</dd></div>';
+  const frame = doc.frame;
+  return `<div class="heading"><h1>${tr(doc.title)}</h1><span class="evidence meta row">${icon('info')}${t('Illustrative example','مثال توضيحي')}</span></div>
+    <p class="dek">${tr(overview.intro).split('. ')[1]}</p>
+    <dl class="facts">
+      ${fact('what',t('What','ماذا'),tr(frame.what).split('. ')[0]+'.')}
+      ${fact('how',t('How','كيف'),tr(frame.does).split('. ')[0]+'.')}
+      ${fact('why',t('Why','لماذا'),tr(frame.why).split('. ')[1])}
+    </dl>
+    <details><summary>${icon('down')}${t('A real-world analogy','تشبيه من الحياة اليومية')}</summary>
+      <p>${rich(doc.analogy.text)}</p><p class="muted">${rich(doc.analogy.limits)}</p>
+    </details>`;
+}
+
+const outcomeIcon = s => s.outcome==='success' ? icon('ok','out-ok') : icon('fail','out-err');
+function picker() {
+  if (state.chapter==='waiting') {
+    $('picker').innerHTML = '<div class="label row">'+icon('restart')+tr(scenario('retry').title)+' · '+code('0–15 ticks')+'</div>';
+    return;
+  }
+  const s = scenario(now());
+  const qty = s.id==='invalid'?0:state.qty;
+  $('picker').innerHTML = `
+    <button class="pick" ${act('scenarios')} aria-expanded="false">
+      <span class="muted">${t('Scenario','السيناريو')}</span>${outcomeIcon(s)}<b>${tr(s.title)}</b>${icon('down')}
+    </button>
+    ${state.chapter==='payload'?`<label class="label row">${t('Qty','الكمية')}
+      <select class="quantity" id="qty">${[0,1,2,3].map(n=>'<option '+(n===qty?'selected':'')+'>'+n+'</option>').join('')}</select>
+    </label>`:''}`;
+}
+function endpoint(id) {
+  return `<button ${act('node',id)} class="item" style="--kind:var(--${kind[id]})">${icon(id)}${label(id)}</button>`;
+}
+function dataFor(s) {
+  if (s.data) return s.data;
+  return ({
+    'decide-token':{valid:true},'decide-reject':{valid:false},
+    rejected:{status:'rejected'},expired:{lookups:1,writes:0},
+    fail:{status:'failed',events:0},unavailable:{status:503}
+  })[s.id];
+}
+function sample(data,expanded=false) {
+  const value = JSON.stringify(data,null,expanded?2:0);
+  const formatted = value.replace(/"[^"]*"(?=:)|"[^"]*"|\b(?:true|false|\d+)\b|[:,]/g,(part,i) => {
+    if (part===':' || part===',') return part+(expanded?'':' ');
+    const cls = value[i+part.length]===':'?'key':part.startsWith('"')?'string':'num';
+    return '<span class="'+cls+'">'+esc(part)+'</span>';
+  });
+  return '<code dir="ltr" class="sample">'+formatted+'</code>';
+}
+function stepBody(s) {
+  const decision = ['decide-token','decide-reject'].includes(s.id);
+  const yes = s.id==='decide-token';
+  const alt = yes?'unauthorized':'ok';
+  const detail = state.chapter==='waiting' ? `<div class="meta muted">${code(s.start+' → '+s.end+' ticks')}</div>` : '';
+  return `<div class="step-body">
+    <p>${rich(s.text)}</p>
+    ${fail(s)?'<div class="outcome label">'+icon('fail')+reason()+'</div>':''}
+    ${detail}
+    ${sample(dataFor(s))}
+    <div class="involved row">${involved(s).map(endpoint).join(icon('arrow','mirror'))}</div>
+    ${decision?`<div class="row branch label"><span>${yes?t('Yes','نعم'):t('No','لا')}</span>
+      <button ${act('branch',alt)}>${yes?t('Try no','جرّب لا'):t('Try yes','جرّب نعم')}${icon('arrow','mirror')}</button></div>`:''}
+  </div>`;
+}
+function reason() {
+  return ({
+    unauthorized:t('Token expired','انتهت الصلاحية'),
+    invalid:t('Zero quantity','الكمية صفر'),
+    'db-down':t('Connection refused','رفض الاتصال'),
+    timeout:t('Lookup timed out','انتهت المهلة')
+  })[now()];
+}
+function cards() {
+  $('steps').innerHTML = beats.map((beat,i)=>{
+    const n = i+1, active = n===state.step, past = n<state.step;
+    const failed = n<=state.step && beat.some(fail);
+    const status = failed?t('Failed','فشل'):past?t('Complete','مكتمل'):'';
+    const bullet = status?icon(failed?'cross':'check')+'<span class="sr">'+n+' '+status+'</span>':num(n);
+    const title = beat.map(s=>rich(s.label)).join(active?' + ':' + ');
+    const head = `<button class="step-head" ${act('step',n)} ${active?'aria-current="step"':''}>
+        <span class="bullet">${bullet}</span><span class="step-name">${title}</span>
+      </button>`;
+    const cls = [active?'active':past?'done':'',failed?'failed':'',Math.abs(state.step-n)===1?'adjacent':''].join(' ');
+    return `<li class="${cls}">${active?`<div class="current">${head}${beat.map(stepBody).join('')}</div>`:head}</li>`;
+  }).join('');
+}
+function player() {
+  const name = playing?t('Pause','إيقاف مؤقت'):t('Play','تشغيل');
+  const total = beats.length;
+  const transport = (key,text,off) => `<button class="tool" ${act(key)} ${off?'disabled':''} aria-label="${text}" title="${text}">${icon(key,'mirror')}</button>`;
+  $('player').innerHTML = `
+    <div class="row transport">
+      ${transport('prev',t('Previous step','الخطوة السابقة'),state.step===1)}
+      ${tool('play',name,playing?'pause':'play','play')}
+      ${transport('next',t('Next step','الخطوة التالية'),state.step===total)}
+    </div>
+    <div class="meter">
+      <div class="segments">${beats.map((beat,i)=>`<button class="segment ${i+1<state.step?'past':''} ${i<state.step&&beat.some(fail)?'error':''}"
+        ${act('step',i+1)} aria-label="${esc(titleOf(beat))}" ${i+1===state.step?'aria-current="step"':''}></button>`).join('')}</div>
+      <bdi class="counter" dir="ltr">${state.step} / ${total}</bdi>
+    </div>
+    <button class="speed" ${act('speed')} aria-label="${t('Playback speed','سرعة التشغيل')} ${speed}×">${num(speed+'×')}${icon('down')}</button>
+    ${preview(true)}`;
+}
+function motion(el,frames,ms,delay=0) {
+  if (!reduce.matches && el.animate) el.animate(frames,{duration:ms,delay,fill:'backwards',easing:'cubic-bezier(.22,.68,.35,1)'});
+}
+function centerRow(list,row,offset=0) {
+  if (!row || list.clientHeight===0) return;
+  const height = list.clientHeight;
+  const top = row.getBoundingClientRect().top-list.getBoundingClientRect().top+list.scrollTop;
+  list.scrollTop = Math.max(0,top-Math.max(offset,(height-row.offsetHeight)/2));
+}
+function fitList(reset=false) {
+  const list = $('steps');
+  const row = list.querySelector('.active');
+  if (!row) return;
+  if (phone.matches) {
+    list.style.overflowY='auto';
+    if (reset) {
+      list.scrollTop=0;
+      if (row.offsetHeight>list.clientHeight-36) centerRow(list,row);
+    }
+  } else {
+    list.style.overflowY = row.offsetHeight>list.clientHeight ? 'auto' : 'hidden';
+    centerRow(list,row,4);
+  }
+}
+
+const subtitles = {
+  client:['Web','تطبيق ويب'],backend:['Gateway · Auth · Orders','البوابة والهوية والطلبات'],
+  shipping:['Read only','استعلام فقط'],storage:['Database · Queue','قاعدة البيانات والطابور'],
+  db:['PostgreSQL','PostgreSQL'],gateway:['HTTPS','HTTPS'],orders:['Checkout','إنشاء طلب'],
+  auth:['Session','الجلسة'],queue:['Events','الأحداث']
+};
+function payloadLabel(s) {
+  const names = {
+    submit:'POST /orders','check-token':'token','decide-token':'valid','token-ok':'200 OK',
+    forward:'createOrder()',validate:'qty > 0',price:(state.qty*75)+' SAR',lookup:'Riyadh',
+    covered:'covered',save:'INSERT order',saved:'id: 1042',emit:'order.created',created:'201 Created',done:'201 Created',
+    'decide-reject':'invalid','refresh-hint':'refresh_token',expired:'timeout',second:'Riyadh × 2'
+  };
+  return fail(s) ? reason() : code(names[s.id]);
+}
+function graph(animate) {
+  const canvas = $('canvas');
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (!w || !h) return;
+  const big = state.chapter==='overview';
+  const compact = w<530 || h<400;
+  const small = w<470 || h<360;
+  const focusOnly = (!big && compact) || h<270 || w<330;
+  const map = id => big && !focusOnly ? group(id) : id;
+  const previous = beats.slice(0,state.step-1).flat();
+  const visited = new Set(previous.flatMap(involved).map(map));
+  const parts = current();
+  const hot = new Set(parts.map(s=>map(s.to||s.at)));
+  const related = new Set(parts.flatMap(involved).map(map));
+  const shown = new Set([...previous,...parts].map(s=>s.id));
+  const nodes = {};
+  const links = [];
+  const mid = Math.round(w/2);
+  const side = rtl()?-1:1;
+  const dense = compact || !big || w<620 || h<460;
+  const boxH = small?64:dense?72:84;
+  const outer = Math.max(boxH/2+20,Math.round(h*.16));
+  const lower = h-outer;
+  function add(id,x,y,width,height=boxH) {
+    nodes[id]={x:Math.round(rtl()?w-x:x),y:Math.round(y),width:Math.round(width),height};
+  }
+  if (focusOnly) {
+    const keys = [...related];
+    const width = Math.min(w-48,252);
+    if (keys.length===1) {
+      add(keys[0],mid,h*.54,width);
+    } else {
+      add(keys[0],mid,Math.max(boxH/2+12,h*.22),width);
+      if (keys.length===2) add(keys[1],mid,h*.78,width);
+      else {
+        add(keys[1],w*.25,h*.76,w*.5-24);
+        add(keys[2],w*.75,h*.76,w*.5-24);
+      }
+    }
+  } else if (big) {
+    const width = Math.min(260,w*.5-32);
+    add('client',mid,outer,small?164:dense?184:204);
+    add('backend',mid,h/2,small?204:dense?232:260);
+    add('shipping',w*.25,lower,width,small?76:boxH);
+    add('storage',w*.75,lower,width,small?76:boxH);
+    for (const edge of overview.edges) links.push({a:edge.from,b:edge.to,text:rich(edge.label)});
+  } else {
+    const width = Math.min(212,w/3-24);
+    const upper = Math.max(96,h*.18);
+    add('client',w/6,upper,width);
+    add('gateway',mid,upper,width);
+    add('auth',w*5/6,upper,width);
+    add('orders',mid,h*.51,Math.min(224,w-64));
+    add('shipping',w/6,lower,width,84);
+    add('db',mid,lower,width,84);
+    add('queue',w*5/6,lower,width,84);
+    for (const [a,b] of [['client','gateway'],['gateway','auth'],['gateway','orders'],['orders','shipping'],['orders','db'],['orders','queue']]) links.push({a,b});
+  }
+  for (const s of parts) {
+    const a = map(s.from||s.at), b = map(s.to||s.at);
+    const idx = links.findIndex(l=>l.a===a&&l.b===b || l.a===b&&l.b===a);
+    if (idx!==-1) links.splice(idx,1);
+    links.push({a,b,text:payloadLabel(s),active:true,error:fail(s)});
+  }
+  const status = id => {
+    let text,problem=false;
+    if (map('db')===id && shown.has('db-error')) { text=t('Write failed','فشل الحفظ'); problem=true; }
+    else if (map('db')===id && shown.has('saved')) text=t('Stored','تم الحفظ');
+    else if (id==='queue' && shown.has('emit')) text=t('Published','نُشر');
+    else if (id==='shipping' && shown.has('expired') && !shown.has('covered')) {
+      text=t('Timeout','انتهت المهلة'); problem=true;
+    }
+    return text?`<span class="status meta ${problem?'problem':''}">${text}</span>`:'';
+  };
+  function renderNode(id) {
+    const {x,y,width,height} = nodes[id];
+    const cls = hot.has(id)?'hot':related.has(id)||visited.has(id)?'':'faint';
+    const checked = visited.has(id)?'<span class="visit">'+icon('check')+'</span>':'';
+    const style = `left:${x-width/2}px;top:${y-height/2}px;width:${width}px;height:${height}px;--kind:var(--${kind[id]})`;
+    const sub = small && id==='storage' ? t('DB · Queue','حفظ ونشر') : t(...subtitles[id]);
+    const subText = ['db','gateway'].includes(id) ? code(sub) : sub;
+    return `<button class="node ${cls}" ${act('node',id)} style="${style}" ${hot.has(id)?'aria-current="true"':''}>
+      <span class="tile">${icon(id)}</span>
+      <span><span class="node-title">${label(id)}</span><span class="node-sub">${subText}</span></span>
+      ${checked}${status(id)}</button>`;
+  }
+  // Every curve begins at the sender, including replies and internal calls.
+  function curve(link,i) {
+    const a = nodes[link.a], b = nodes[link.b];
+    const ax = a.x, ay = a.y, bx = b.x, by = b.y;
+    const dx = bx-ax, dy = by-ay;
+    const sign = Math.sign(dy);
+    let d,tip,arrow;
+    if (a===b) {
+      link.loop=true;
+      const x = ax+side*(a.width/2+4);
+      const reach = Math.min(w/2-a.width/2-12,108);
+      const bend = x+side*reach*1.32;
+      const y = ay-18;
+      d=`M${x} ${y} C${bend} ${y-24} ${bend} ${ay+42} ${x+side*4} ${ay+18}`;
+      tip=[x+side*4,ay+18]; arrow=side>0?180:0;
+    } else if (ay===by) {
+      link.arch=true;
+      const y = ay-a.height/2-4;
+      const u = ax+dx*.18, v = bx-dx*.18;
+      d=`M${u} ${y} C${u} ${y-52} ${v} ${y-52} ${v} ${y-4}`;
+      tip=[v,y-4]; arrow=90;
+    } else {
+      const x = ax+clamp(dx*.24,-a.width*.3,a.width*.3);
+      const start = ay+sign*(a.height/2+3);
+      const end = by-sign*(b.height/2+8);
+      const center = (start+end)/2;
+      const toX = bx-clamp(dx*.24,-b.width*.3,b.width*.3);
+      d=`M${x} ${start} C${x} ${center} ${toX} ${center} ${toX} ${end}`;
+      tip=[toX,end]; arrow=sign*90;
+    }
+    const cls = 'edge'+(link.active?' lit':'')+(link.error?' fault':'');
+    return `<path id="wire${i}" class="${cls}" d="${d}"/><path class="${cls}" d="M-5 -4 0 0 -5 4" transform="translate(${tip.join(' ')}) rotate(${arrow})"/>`;
+  }
+  canvas.className='canvas'+(dense?' dense':'')+(small?' small':'');
+  canvas.innerHTML = `<svg class="wires" aria-hidden="true">${links.map(curve).join('')}</svg>
+    <div class="nodes">${Object.keys(nodes).map(renderNode).join('')}</div>`;
+  const loop = links.some(l=>l.loop);
+  for (const [i,link] of links.entries()) {
+    if (!link.active && (!link.text || compact || (loop && link.a==='client'))) continue;
+    const path = $('wire'+i), length=path.getTotalLength();
+    const point = f=>path.getPointAtLength(length*f);
+    const p = point(.5);
+    const badge = document.createElement('span');
+    badge.className='route-label meta'+(link.active?' lit':'')+(link.error?' fault':'');
+    badge.innerHTML=link.text;
+    canvas.append(badge);
+    const bw=badge.offsetWidth, bh=badge.offsetHeight;
+    let x=p.x-bw/2, y=p.y-bh/2;
+    const vertical=nodes[link.a].x===nodes[link.b].x;
+    if (link.loop) {
+      const node=nodes[link.a];
+      x=side>0?Math.min(p.x-bw/2,w-bw-8):Math.max(p.x-bw/2,8);
+      y=node.y-node.height/2-bh-6;
+    } else if (link.arch) {
+      y=p.y+12;
+    } else if (vertical) {
+      x=p.x+(side===1?20:-bw-20);
+    } else if (link.active) {
+      const leftBranch=p.x<mid;
+      x=p.x+(leftBranch?-bw-18:18);
+    }
+    if (link.active && !link.loop && !link.arch && !vertical && (x<4 || x+bw>w-4)) {
+      x=p.x+(p.x<mid?16:-bw-16);
+    }
+    badge.style.left=clamp(x,6,w-bw-6)+'px';
+    badge.style.top=clamp(y,6,h-bh-6)+'px';
+    if (!link.active) continue;
+    const packet = document.createElement('span');
+    packet.className='packet'+(link.error?' fault':'');
+    if (link.error) packet.innerHTML=icon('cross');
+    canvas.append(packet);
+    const stop = link.error ? .50 : .64;
+    const r = packet.offsetWidth/2;
+    const place = q => `translate(${q.x-r}px,${q.y-r}px)`;
+    packet.style.left=packet.style.top='0';
+    packet.style.transform=place(point(stop));
+    if (animate) {
+      const positions = Array.from({length:17},(_,k)=>({transform:place(point(.02+(stop-.02)*k/16))}));
+      motion(packet,positions,220);
+      const start=point(.08);
+      motion(badge,[{transform:`translate(${(start.x-p.x)*.32}px,${(start.y-p.y)*.32}px)`,opacity:0},{transform:'translate(0,0)',opacity:1}],200,20);
+    }
+  }
+  if (animate && !reduce.matches) {
+    for (const node of canvas.querySelectorAll('.hot')) {
+      const base = node.cloneNode(true);
+      base.removeAttribute('data-action');
+      base.className='node';
+      base.inert=true;
+      base.setAttribute('aria-hidden','true');
+      node.before(base);
+      motion(node,[{transform:'scale(1)',opacity:0},{transform:'scale(1.04)',opacity:1}],144,180);
+      motion(base,[{opacity:1},{opacity:0}],144,180);
+      setTimeout(()=>base.remove(),324);
+    }
+  }
+}
+
+function otherStage(animate) {
+  const canvas = $('canvas');
+  canvas.className='canvas document';
+  if (state.chapter==='payload') {
+    const seen = new Set(beats.slice(0,state.step).flat().map(s=>s.id));
+    const rows = lineage.filter(row=>seen.has(row.to.split(':')[0]));
+    canvas.innerHTML = current().map(s=>`<section class="data-view">
+        <h3>${rich(s.label)}</h3><div class="row involved">${involved(s).map(endpoint).join(icon('arrow','mirror'))}</div>
+        ${sample(dataFor(s),true)}
+      </section>`).join('')+rows.reverse().map(row=>`<div class="data-view">
+        <p>${rich(row.op)}</p><div class="meta">${code(row.from+' → '+row.to)}</div></div>`).join('');
+    canvas.scrollTop=0;
+  } else {
+    const waterfall = state.chapter==='waiting';
+    canvas.innerHTML = '<div class="timeline">'+beats.map((beat,i)=>beat.map(s=>{
+      const attrs = act('step',i+1)+(i+1===state.step?' aria-current="step"':'');
+      if (waterfall) {
+        return `<button class="span-row" ${attrs}>
+          <span>${label(s.lane)}<span class="meta muted" style="display:block">${num(s.start+' – '+s.end)}</span></span>
+          <span class="track"><i class="span" style="--kind:var(--${kind[s.lane]});inset-inline-start:${100*s.start/15}%;width:${100*(s.end-s.start)/15}%"></i></span>
+        </button>`;
+      }
+      return `<button class="message" ${attrs}>
+        <span class="meta muted">${num(i+1)}</span>
+        <span class="row route">${involved(s).map(k=>'<span>'+label(k)+'</span>').join(icon('arrow','mirror'))}</span>
+        <b>${rich(s.label)}</b></button>`;
+    }).join('')).join('')+'</div>';
+    centerRow(canvas,canvas.querySelector('[aria-current]'));
+  }
+  if (animate) for (const row of canvas.querySelectorAll('.data-view,[aria-current]')) motion(row,[{opacity:.5},{opacity:1}],180,120);
+}
+function draw(animate=false) {
+  sizeKey=$('canvas').clientWidth+'x'+$('canvas').clientHeight;
+  if (['overview','detail'].includes(state.chapter)) graph(animate);
+  else otherStage(animate);
+}
+let answer = -1;
+function reading() {
+  const [heading,table,rule,trouble,hypotheses,quiz] = notes;
+  const glossaryPaths = [['ok','check-token'],['ok','emit'],['retry','second']];
+  const cases = Object.keys(paths);
+  const notesHTML = `
+    <div class="paper table-wrap">
+      <h2>${rich(heading.text)}</h2>
+      <table><thead><tr>${table.head.map(h=>'<th scope="col">'+rich(h)+'</th>').join('')}</tr></thead>
+        <tbody>${table.rows.map(([cause,result],i)=>`<tr>
+          <td><button ${act('example',cases[i])}>${outcomeIcon(scenario(cases[i]))}${tr(scenario(cases[i]).title)}</button></td>
+          <td>${rich(cause)}</td><td>${rich(result)}</td>
+        </tr>`).join('')}</tbody>
+      </table>
+    </div>
+    <section class="paper"><h3>${rich(rule.title)}</h3><p>${rich(rule.text)}</p></section>
+    <section class="paper"><h3>${rich(trouble.text)}</h3>
+      ${hypotheses.items.map(item=>`<p><strong>${rich(item.claim)}</strong> ${[...(item.for||[]),...item.against].map(rich).join(' ')}</p>`).join('')}
+    </section>
+    <section class="paper quiz"><h3>${rich(quiz.q)}</h3>
+      ${quiz.options.map((o,i)=>`<button ${act('answer',i)} aria-pressed="${i===answer}" class="${answer===i?i===quiz.answer?'out-ok':'out-err':''}">
+        ${answer===i?icon(i===quiz.answer?'ok':'fail'):num(i+1)}${rich(o)}</button>`).join('')}
+      ${answer<0?'':`<p role="status"><strong>${answer===quiz.answer?t('Correct.','صحيح.'):t('Try again.','جرّب مرة ثانية.')}</strong> ${rich(quiz.why)}</p>`}
+    </section>`;
+  const definitions = '<h2>'+tr(views.at(-1).title)+'</h2>'+glossary.map(({term,def},i)=>`
+    <section class="paper"><h3>${code(term)}</h3><p>${rich(def)}</p>
+      <button class="text-link" ${act('example',glossaryPaths[i].join('/'))}>${t('Open step','افتح الخطوة')} ${rich(byId[glossaryPaths[i][1]].label)}${icon('arrow','mirror')}</button>
+    </section>`).join('');
+  $('reading').innerHTML = (state.chapter==='notes'?notesHTML:definitions)+preview(true,'reader-preview');
+}
+
+const popup = $('popup'), dialog = $('dialog');
+let opener,popScroll;
+function dismiss(restore=false) {
+  if (dialog.open) dialog.close();
+  popup.hidden=true;
+  if (opener) {
+    opener.setAttribute('aria-expanded','false');
+    if (restore && opener.isConnected) opener.focus({preventScroll:true});
+    opener=null;
+  }
+}
+function pop(anchor,html,cls='') {
+  if (anchor===opener && cls!=='info') return dismiss(true);
+  dismiss();
+  opener=anchor;
+  popScroll=scrollY;
+  anchor.setAttribute('aria-expanded','true');
+  popup.className='pop '+cls;
+  popup.innerHTML=html;
+  popup.hidden=false;
+  const r=anchor.getBoundingClientRect();
+  popup.style.width=cls==='options'?Math.max(r.width,300)+'px':'';
+  popup.style.maxHeight='';
+  const maxY=innerHeight-12;
+  const before=r.top-8-12, after=maxY-r.bottom-8;
+  const above=after<popup.offsetHeight && before>after;
+  const alongside=cls==='info' && Math.max(r.left,innerWidth-r.right)>popup.offsetWidth+24;
+  if (!alongside) popup.style.maxHeight=Math.max(160,above?before:after)+'px';
+  const height=popup.offsetHeight,width=popup.offsetWidth;
+  let left=rtl()?r.right-width:r.left, top=above?r.top-8-height:r.bottom+8;
+  if (alongside) {
+    left=r.left>innerWidth-r.right?r.left-width-12:r.right+12;
+    top=r.top+(r.height-height)/2;
+  }
+  popup.style.left=clamp(left,12,innerWidth-width-12)+'px';
+  popup.style.top=clamp(top,12,maxY-height)+'px';
+  (popup.querySelector('[aria-pressed=true]')||popup.querySelector('button'))?.focus({preventScroll:true});
+}
+function modal(title,body,sheet=false) {
+  dismiss();
+  dialog.className=sheet?'sheet':'';
+  dialog.innerHTML=`<div class="dialog-head row"><h2 id="dialog-title">${title}</h2>${tool('close',closeName(),'cross')}</div>${body}`;
+  dialog.showModal();
+  dialog.scrollTop=0;
+}
+function choice(action,value,content,selected) {
+  return `<button class="choice" ${act(action,value)} ${selected==null?'':'aria-pressed="'+selected+'"'}>
+    ${content}${selected?icon('check'):''}</button>`;
+}
+function scenarioMenu(anchor) {
+  pop(anchor,Object.keys(paths).map(id=>{
+    const s=scenario(id);
+    const outcome = {
+      ok:t('Order stored','تم حفظ الطلب'),unauthorized:t('Sign in again','تسجيل الدخول من جديد'),
+      'db-down':t('Order not stored','ما انحفظ الطلب'),invalid:t('Correct the quantity','تعديل الكمية'),
+      timeout:t('Coverage unknown','تعذّر تأكيد التغطية'),retry:t('Two lookups, one write','استعلامين وحفظ واحد')
+    }[id];
+    return choice('scenario',id,outcomeIcon(s)+`<span class="grow"><b>${rich(s.title)}</b><span class="meta">${code(results[id])} · ${outcome}</span></span>`,now()===id);
+  }).join(''),'options');
+}
+function nodeInfo(anchor,id) {
+  const node=entities[id];
+  const steps=beats.map((beat,i)=> {
+    if (!beat.some(s=>involved(s).some(k=>k===id || node.covers?.includes(k)))) return '';
+    return choice('step',i+1,`<span class="meta">${num(i+1)}</span><span class="grow">${beat.map(s=>rich(s.label)).join(' + ')}</span>`,i+1===state.step);
+  }).join('');
+  const description = id==='backend'?t('Checks identity and quantity, looks up delivery and submits the order for storage.','يتحقق من الهوية والكمية ويستعلم عن التوصيل ثم يرسل الطلب للحفظ.'):
+    id==='storage'?t('Stores the order and carries the creation event to the rest of the system.','يحفظ الطلب ويوصل حدث إنشائه لباقي النظام.'):tr(node.does||node.summary);
+  pop(anchor,`<div class="row"><h3>${label(id)}</h3>${tool('close',closeName(),'cross')}</div>
+    <p>${rich(description)}</p>
+    ${node.covers?'<div class="row involved">'+node.covers.map(endpoint).join('')+'</div>':''}
+    <h2 class="label muted">${t('Steps in this scenario','الخطوات في هذا السيناريو')}</h2>
+    ${steps||'<p class="muted">'+t('This path does not reach this component.','هذا المسار ما يوصل لهذا المكوّن.')+'</p>'}
+    ${node.covers?choice('chapter','detail',tr(views[1].title)+icon('arrow','mirror')):''}`,'info');
+}
+function moreMenu(anchor) {
+  const item=(name,symbol,title,key='')=>choice(name,'',icon(symbol)+'<span class="grow">'+title+'</span>'+(key?'<kbd>'+key+'</kbd>':''));
+  pop(anchor,
+    (isStory()?item('restart','restart',t('Restart','إعادة من البداية'),'R'):'')+
+    (phone.matches?item('search','search',t('Search','بحث'))+item('theme',themeGlyph(),themeName())+item('intro','book',t('Introduction','المقدمة')):'')+
+    item('shortcuts','keys',t('Keyboard shortcuts','اختصارات لوحة المفاتيح')));
+}
+function search() {
+  const title=t('Search','بحث');
+  modal(title,`<input id="query" type="search" autocomplete="off" aria-label="${title}" placeholder="${t('Chapters, steps or components','الفصول والخطوات والمكوّنات')}"><div id="results"></div>`);
+  const input=$('query');
+  function match() {
+    const q=input.value.trim().toLowerCase();
+    const rows=[];
+    function add(key,value,text,context,extra='') {
+      if ((text+' '+context+' '+extra).toLowerCase().includes(q))
+        rows.push(choice(key,value,`<span class="grow">${rich(text)}<span class="meta">${esc(context)}</span></span>${icon('arrow','mirror') }`));
+    }
+    for (const v of views) add('chapter',v.id,tr(v.title),t('Chapter','الفصل'));
+    if (q) {
+      const seen=new Set();
+      for (const id of new Set([now(),...Object.keys(paths)])) {
+        for (const k of paths[id]) {
+          if (seen.has(k)) continue;
+          seen.add(k);
+          const s=byId[k];
+          add('example',id+'/'+k,tr(s.label),tr(scenario(id).title),tr(s.text));
+        }
+      }
+      for (const [id,n] of Object.entries(entities)) add('component',id,label(id),tr(views[1].title),plain(n.summary));
+      for (const entry of glossary) add('chapter','glossary',entry.term,tr(views.at(-1).title),plain(entry.def));
+    }
+    $('results').innerHTML=rows.join('')||'<p>'+t('No results','ما فيه نتائج')+'</p>';
+    $('results').scrollTop=0;
+  }
+  input.addEventListener('input',match);
+  input.addEventListener('keydown',event=>{ if (event.key==='Enter') $('results').querySelector('button')?.click(); });
+  match();
+  input.focus();
+}
+
+// The page is the scroll track. The list only scrolls internally to frame the active card.
+const stride=144;
+let screenWidth=0, screenHeight=0, introHeight=0, pendingScroll=null;
+let resizeFrame=null, restoredY=null;
+const viewportChanged=()=>innerWidth!==screenWidth || innerHeight!==screenHeight;
+function measure() {
+  if (viewportChanged()) {
+    screenWidth=innerWidth;
+    screenHeight=innerHeight;
+    root.style.setProperty('--screen',screenHeight+'px');
+    const stageHeight=Math.max(screenHeight*.38,Math.min(screenHeight*.42,screenHeight-472));
+    root.style.setProperty('--stage-height',Math.round(stageHeight)+'px');
+  }
+  introHeight=$('intro').offsetHeight;
+  if (!isStory()) return;
+  const base=screenHeight-(phone.matches?96:56);
+  $('run').style.height=(base+stride*(beats.length-1))+'px';
+  visibleIntro();
+}
+function visibleIntro() {
+  root.style.setProperty('--intro-visible',Math.max(0,introHeight-Math.max(0,scrollY))+'px');
+}
+function rememberFocus() {
+  const el=document.activeElement;
+  const region=el.closest('#top,#rail,#player,#steps,#picker,#canvas,#reading');
+  if (!region || !el.matches(':focus-visible')) return ()=>{};
+  const {action,value}=el.dataset;
+  return ()=>{
+    if (el.isConnected) return;
+    const buttons=[...region.querySelectorAll('[data-action]')];
+    const replacement=buttons.find(b=>b.dataset.action===action && b.dataset.value===value && !b.disabled);
+    (replacement||region.querySelector('[aria-current=step],.play'))?.focus({preventScroll:true});
+  };
+}
+function completed() {
+  if (finished.has(state.chapter)) return;
+  finished.add(state.chapter);
+  $('rail').querySelector('nav').outerHTML=navigation();
+}
+function renderPosition(animate=false) {
+  const restore=rememberFocus();
+  cards();
+  player();
+  fitList(true);
+  draw(animate);
+  if (animate) {
+    for (const snippet of $('steps').querySelectorAll('.sample')) motion(snippet,[{opacity:0,transform:'translateY(4px)'},{opacity:1,transform:'translateY(0)'}],124,292);
+  }
+  $('live').textContent=state.step+' / '+beats.length+' · '+titleOf(current());
+  if (state.step===beats.length) completed();
+  saveHash();
+  restore();
+}
+function scrollToPosition(target,smooth=false) {
+  const limit=Math.max(0,root.scrollHeight-innerHeight);
+  pendingScroll=clamp(target,0,limit);
+  const animate=smooth && !reduce.matches && Math.abs(scrollY-pendingScroll)>1;
+  window.scrollTo({top:pendingScroll,behavior:animate?'smooth':'instant'});
+  if (!animate) {
+    pendingScroll=null;
+    visibleIntro();
+    if (isStory()) { fitList(true); draw(); }
+  }
+}
+function resizeTrack() {
+  if (resizeFrame!==null) return;
+  resizeFrame=requestAnimationFrame(()=>{
+    const y=pendingScroll??scrollY;
+    const inIntro=state.step===1 && y<introHeight;
+    measure();
+    if (isStory()) {
+      scrollToPosition(inIntro?Math.min(y,introHeight):introHeight+(state.step-1)*stride);
+      restoredY=scrollY;
+    }
+    resizeFrame=null;
+  });
+}
+function refresh(mode='keep',stepId='') {
+  const restore=rememberFocus();
+  const oldY=scrollY;
+  const introVisible=scrollY<introHeight;
+  const open=$('intro').querySelector('details')?.open;
+  renderChrome();
+  $('intro').innerHTML=introduction();
+  $('intro').querySelector('details').open=!!open;
+  $('run').hidden=!isStory();
+  $('reading').hidden=isStory();
+  if (isStory()) {
+    beats=makeBeats();
+    if (stepId) state.step=beats.findIndex(b=>b.some(s=>s.id===stepId))+1;
+    state.step=clamp(state.step,1,beats.length);
+    $('reading').replaceChildren();
+    picker();
+  } else {
+    beats=[];
+    state.step=1;
+    reading();
+  }
+  measure();
+  if (isStory()) renderPosition();
+  else saveHash();
+  let target=introHeight+stride*(state.step-1);
+  if (mode==='hash' && state.chapter==='overview' && state.step===1) target=0;
+  if (mode==='keep' && (introVisible || !isStory())) target=oldY;
+  scrollToPosition(target,mode==='chapter');
+  restore();
+}
+function stopPlayback() {
+  clearTimeout(timer);
+  playing=false;
+}
+function pausePlayer() {
+  if (playing) {
+    stopPlayback();
+    const restore=rememberFocus();
+    player();
+    restore();
+  }
+}
+function move(to,{auto=false,scroll=false}={}) {
+  if (!isStory()) return;
+  dismiss();
+  const next=clamp(to,1,beats.length);
+  if (!auto || next===beats.length) stopPlayback();
+  state.step=next;
+  if (!scroll) {
+    pendingScroll=null;
+    window.scrollTo({top:introHeight+(next-1)*stride,behavior:'instant'});
+    visibleIntro();
+  }
+  renderPosition(true);
+}
+function tick() {
+  clearTimeout(timer);
+  if (!playing) return;
+  timer=setTimeout(()=>{
+    move(state.step+1,{auto:true});
+    tick();
+  },(current().length>1?5200:3400)/speed);
+}
+function play() {
+  if (!isStory()) return;
+  if (playing) return pausePlayer();
+  playing=true;
+  if (state.step===beats.length) move(1,{auto:true});
+  else {
+    const restore=rememberFocus();
+    player();
+    restore();
+  }
+  tick();
+}
+function jump(chapterId,id=state.scenario,stepId='',mode='chapter') {
+  stopPlayback();
+  dismiss();
+  state.chapter=chapterId;
+  state.scenario=id;
+  state.step=1;
+  refresh(mode,stepId);
+}
+function shortcuts() {
+  const keys = [
+    [t('Play or pause','تشغيل أو إيقاف مؤقت'),'Space'],
+    [t('Previous / next','السابق / التالي'),rtl()?'→ / ←':'← / →'],
+    [t('Restart','إعادة من البداية'),'R'],
+    [t('Search','بحث'),'/'],
+    [t('Close','إغلاق'),'Esc']
+  ];
+  modal(t('Keyboard shortcuts','اختصارات لوحة المفاتيح'),'<div class="shortcuts">'+keys.map(([name,key])=>`<div class="row">${name}<kbd>${key}</kbd></div>`).join('')+'</div>');
+}
+function appearance(key,value) {
+  dismiss();
+  state[key]=value;
+  if (key==='palette') state.theme=value==='c'?'dark':'light';
+  refresh();
+}
+function component(id) {
+  const section=entities[id].covers?'overview':'detail';
+  const k=paths.ok.find(key=>involved(byId[key]).some(item=>item===id || group(item)===id));
+  jump(section,'ok',k,'jump');
+  const anchor=$('canvas').querySelector('.node[data-value="'+id+'"]')||$('steps').querySelector('.item[data-value="'+id+'"]');
+  if (anchor) nodeInfo(anchor,id);
+}
+const actions={
+  language:()=>appearance('lang',t('ar','en')),
+  theme:()=>appearance('theme',state.theme==='dark'?'light':'dark'),
+  palette:(_,el)=>pop(el,`<h2 class="label">${t('Palette preview','معاينة الألوان')}</h2>`+
+    Object.entries(palettes).map(([k,name])=>choice('color',k,`<i class="swatch ${k}"></i><bdi class="grow" dir="ltr">${k.toUpperCase()} · ${name}</bdi>`,state.palette===k)).join('')),
+  color:k=>appearance('palette',k),
+  more:(_,el)=>moreMenu(el),
+  search,shortcuts,
+  intro:()=>modal(t('Introduction','المقدمة'),'<section class="intro">'+introduction()+'</section>',true),
+  chapters:()=>modal(navTitle(),navigation(),true),
+  chapter:id=>jump(id),
+  scenarios:(_,el)=>scenarioMenu(el),
+  scenario:id=>{ state.qty=2; jump(state.chapter,id,'','jump'); },
+  branch:id=>jump(state.chapter,id,id==='ok'?'decide-token':'decide-reject','jump'),
+  example:value=>{
+    const [id,k]=value.split('/');
+    state.qty=2;
+    jump('overview',id,k,'jump');
+  },
+  component,
+  step:n=>move(Number(n)),
+  node:(id,el)=>{
+    if (el===opener) dismiss(true);
+    else nodeInfo(popup.contains(el)?opener:el,id);
+  },
+  play,
+  prev:()=>move(state.step-1),
+  next:()=>move(state.step+1),
+  restart:()=>move(1),
+  speed:(_,el)=>pop(el,'<h2 class="label">'+t('Speed','السرعة')+'</h2>'+[.5,1,1.5,2].map(n=>choice('rate',n,num(n+'×'),speed===n)).join('')),
+  rate:n=>{ dismiss(true); speed=Number(n); const restore=rememberFocus(); player(); restore(); tick(); },
+  answer:n=>{ const restore=rememberFocus(); answer=Number(n); reading(); restore(); },
+  close:()=>dismiss(true)
+};
+document.addEventListener('click',event=>{
+  const el=event.target.closest('[data-action]');
+  if (dialog.open && event.target===dialog) {
+    const r=dialog.getBoundingClientRect();
+    if (event.clientX<r.left || event.clientX>r.right || event.clientY<r.top || event.clientY>r.bottom) dismiss();
+  }
+  if (!popup.hidden && !popup.contains(event.target) && el!==opener) dismiss();
+  if (!el || el.disabled || event.metaKey || event.ctrlKey) return;
+  event.preventDefault();
+  const {action,value}=el.dataset;
+  if (['node','more','chapters','search','scenarios'].includes(action)) pausePlayer();
+  actions[action](value,el);
+});
+document.addEventListener('change',event=>{
+  if (event.target.id!=='qty') return;
+  const q=Number(event.target.value);
+  const id=!q?'invalid':state.scenario==='invalid'?'ok':state.scenario;
+  state.qty=q||2;
+  const key=!q?'bad-qty':paths[id].includes('price')?'price':'submit';
+  jump('payload',id,key,'jump');
+  $('qty').focus({preventScroll:true});
+});
+document.addEventListener('keydown',event=>{
+  if (event.key==='Escape') {
+    event.preventDefault();
+    if (dialog.open || !popup.hidden) dismiss(true);
+    else pausePlayer();
+    return;
+  }
+  if (dialog.open || event.metaKey || event.ctrlKey || event.altKey || event.target.closest('input,select,textarea')) return;
+  if (!popup.hidden && ['ArrowDown','ArrowUp'].includes(event.key)) {
+    const items=[...popup.querySelectorAll('button')];
+    const next=items.indexOf(document.activeElement)+(event.key==='ArrowDown'?1:-1);
+    items[(next+items.length)%items.length].focus();
+    event.preventDefault();
+    return;
+  }
+  if (event.key==='/') { event.preventDefault(); pausePlayer(); return search(); }
+  if (!isStory()) return;
+  let delta=0;
+  if (event.key==='ArrowDown') delta=1;
+  if (event.key==='ArrowUp') delta=-1;
+  if (event.key==='ArrowRight') delta=rtl()?-1:1;
+  if (event.key==='ArrowLeft') delta=rtl()?1:-1;
+  if (delta) { event.preventDefault(); move(state.step+delta); }
+  else if (event.key.toLowerCase()==='r' || event.code==='KeyR') { event.preventDefault(); move(1); }
+  else if (event.code==='Space' && !event.target.closest('button,a,summary')) {
+    event.preventDefault();
+    if (!event.repeat) play();
+  }
+});
+document.addEventListener('focusin',event=>{
+  if (!popup.hidden && !popup.contains(event.target) && opener!==event.target) dismiss();
+});
+document.addEventListener('visibilitychange',()=>{ if (document.hidden) pausePlayer(); });
+window.addEventListener('scroll',()=>{
+  // The browser can clamp the old track before it delivers the resize event.
+  if (viewportChanged()) resizeTrack();
+  if (resizeFrame!==null) return;
+  // Ignore the restoration only if the user hasn't already scrolled away.
+  const restored=scrollY===restoredY;
+  restoredY=null;
+  if (restored) return;
+  if (!popup.hidden && scrollY!==popScroll) dismiss();
+  visibleIntro();
+  if (pendingScroll!=null) {
+    if (Math.abs(scrollY-pendingScroll)<1) pendingScroll=null;
+    else return;
+  }
+  if (!isStory()) {
+    if (scrollY+innerHeight>=root.scrollHeight-2) completed();
+    return;
+  }
+  const pos=clamp(1+Math.round((scrollY-introHeight)/stride),1,beats.length);
+  if (pos!==state.step) move(pos,{scroll:true});
+},{passive:true});
+for (const key of ['wheel','touchstart']) window.addEventListener(key,()=>{pendingScroll=null;},{passive:true});
+window.addEventListener('resize',()=>{
+  if (!viewportChanged()) return;
+  if (!dialog.open || !phone.matches || screenWidth!==innerWidth) dismiss();
+  resizeTrack();
+});
+new ResizeObserver(()=>{
+  if ($('intro').offsetHeight!==introHeight) resizeTrack();
+}).observe($('intro'));
+let sizeKey='';
+new ResizeObserver(()=>{
+  if (!isStory()) return;
+  const key=$('canvas').clientWidth+'x'+$('canvas').clientHeight;
+  if (sizeKey===key) return;
+  sizeKey=key;
+  fitList();
+  draw();
+}).observe($('canvas'));
+function load() {
+  dismiss();
+  stopPlayback();
+  readHash();
+  refresh('hash');
+}
+history.scrollRestoration='manual';
+window.addEventListener('hashchange',load);
+load();
+</script>
+</body>
+</html>
