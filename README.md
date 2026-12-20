@@ -1,93 +1,71 @@
+<div align="center">
+
 # VisualMind
 
-Ask Claude Code or OpenAI Codex to explain anything with [`visual-explain`](SKILL.md). The skill creates one interactive, offline HTML page in Arabic and English. In Story mode, step cards scroll beside a pinned diagram.
+**Ask your coding agent to explain something. Get a page you can step through.**
 
-![An order request at step 5. The active step is open in the list while the diagram highlights the backend services.](docs/images/3-request-lifecycle-desktop.png)
+The `visual-explain` skill for Claude Code, Codex, OpenCode and other agents.<br>
+Arabic and English. One HTML file. Works offline.
 
-| Arabic | Dark theme | Phone | Architecture | Algorithm |
-| --- | --- | --- | --- | --- |
-| ![The same page in Arabic, mirrored right to left, with chapters on the right](docs/images/3-request-lifecycle-arabic.png) | ![Dark theme: a message sequence across seven services at the quantity check](docs/images/hero-dark.png) | ![Phone layout with the diagram above the active step and the player at the bottom](docs/images/3-request-lifecycle-phone.png) | ![Train booking page with a short introduction above the architecture diagram](docs/images/1-architecture-desktop.png) | ![Binary search for ticket 23, comparing it with the middle value 12](docs/images/2-algorithm-desktop.png) |
+[Install](#install) · [Use it](#use-it) · [Demos](#demos) · [بالعربي](#بالعربي)
 
-## Why VisualMind
+![An order request playing step by step while the diagram follows, then switching to Arabic and to the dark theme](docs/images/demo.gif)
 
-- **Less code to generate.** The agent writes a small JSON document. A fixed local engine gives every page the same layout and controls.
-- **Evidence you can inspect.** Claims can be `verified` against a source, `inferred` from observations, `illustrative` for teaching or `measured` from real output.
-- **One self-contained file.** Rendering and viewing need no server, network connection or API key.
-- **Two reading directions.** Switch between English and a right-to-left Arabic layout. Code and identifiers stay left to right.
+</div>
 
-## Quick start
-
-Use **Node.js 20+** to render pages and Git to clone the repository. Only automated
-checks (`check`) and screenshots (`shot`) require Chrome or Chromium. There are no npm dependencies to install.
+## Install
 
 ```sh
-git clone https://github.com/Ali2l/VisualMind.git
-cd VisualMind
-node scripts/install.mjs
-node scripts/vx.mjs doctor
+npx skills add Ali2l/VisualMind -g -a claude-code -a codex -a opencode
 ```
 
-The installer puts the shared skill in `~/.agents/skills/visual-explain` for Codex.
-It links `~/.claude/skills/visual-explain` to it for Claude Code, with a copy
-fallback on Windows. Look for `ok agents installed` and `ok claude installed`.
-`doctor` can exit 2 if it finds no supported browser or the Codex sandbox is active.
+Keep the `-a` options for the agents you use. The [skills CLI](https://github.com/vercel-labs/skills)
+needs Node.js 22.20+ and supports many other agents.
 
-### Ask your agent
+<details>
+<summary>Claude Code plugin, or install from a clone</summary>
 
-Start a fresh session in the project you want to explore. Paste one prompt into chat.
+<br>
 
-**Claude Code**
+Inside Claude Code 2.1.275 or later:
 
 ```text
-/visual-explain --architecture --html Map this project's main components and show where input enters.
+/plugin install visual-explain --marketplace Ali2l/VisualMind
 ```
 
-```text
-/visual-explain --flow --what-if ورّني وش يصير لطلب الشراء إذا تأخّر رد شركة الشحن، وش اللي نعيده؟
-```
+The command is then `/visual-explain:visual-explain`. Use the plugin or the command above, not both.
 
-**OpenAI Codex**
+With Node.js 20 or 21, or to work on the engine, [install from a clone](docs/install.md#from-a-clone).
 
-```text
-$visual-explain --algorithm --html Walk me through binary search for 23 in [4, 9, 15, 23, 31].
-```
+</details>
 
-Open the local `file://` link the agent returns. Scroll through the steps or
-press Play. Pages default to Arabic with an English option. Small questions can
-stay in chat. Add `--html` to request a page every time.
+## Use it
 
-### Try the order demo without an agent
+Open a new session in any project and ask.
 
-Run this from the checkout and open the printed URL in a browser with JavaScript enabled.
-
-```sh
-node scripts/vx.mjs render examples/demos/3-request-lifecycle.vx.json --temp
-```
-
-Switch to English. Select **Shipping timeout**, then **Successful retry**.
-Watch the shipping lookup run twice while the order is written just once.
-
-## What it can show
-
-A page can combine [eleven views](references/views.md). Several views can follow the same flow.
-
-| View | What you can explore |
+| Agent | Example |
 | --- | --- |
-| `graph` | Components, dependencies and system boundaries |
-| `sequence` | Calls, replies and branches in order |
-| `timeline` | Events, durations and work that overlaps |
-| `data` | How a field changes from one payload to the next |
-| `notes` | Explanations, code excerpts, hypotheses and quizzes |
-| `algorithm` | Comparisons, variables and data structures at each step |
-| `simulation` | How a model evolves as you change its parameters |
-| `chart` | Measurements, functions and heatmaps |
-| `custom` | A purpose-built interaction such as a seat picker |
-| `compare` | Two to four alternatives judged by the same criteria |
-| `changes` | A diff or before-and-after diagrams, impact and verification steps |
+| Claude Code | `/visual-explain --architecture --html explain this project` |
+| Codex | `$visual-explain --flow show what happens when a user signs in` |
+| OpenCode | `@visual-explain show what happens when a user signs in` |
 
-### Modes
+The agent replies with a link to a local page. Press Play, scroll through the steps, or pick
+another scenario to see where it fails. Pages open in Arabic with an English switch.
+Add `--english` for English only.
 
-Combine compatible [request flags](references/modes.md) in chat. These flags belong to the agent prompt only.
+Other things to ask:
+
+- `--changes explain what my uncommitted changes do and what could break`
+- `--debug why does this request time out?`
+- `--algorithm walk me through binary search for 23 in [4, 9, 15, 23, 31]`
+- `--teach teach me how our retry queue works, then quiz me`
+
+<details>
+<summary>All request flags</summary>
+
+<br>
+
+Combine compatible flags. See [modes](references/modes.md) for details.
 
 | Flag | What to ask for |
 | --- | --- |
@@ -109,14 +87,55 @@ Combine compatible [request flags](references/modes.md) in chat. These flags bel
 | `--html` | An offline page even for a small question |
 | `--save` | A page in the library even for a quick request |
 
-### Seven demos
+</details>
 
-Render all seven from the checkout. The script prints each HTML path.
-The default destination is `~/VisualExplain/demos/`. The changes demo uses a temporary Git repository.
+## What you get
+
+| Architecture | Algorithm |
+| --- | --- |
+| ![Train booking page with a short introduction above the architecture diagram](docs/images/1-architecture-desktop.png) | ![Binary search for ticket 23, comparing it with the middle value 12](docs/images/2-algorithm-desktop.png) |
+| **Arabic, right to left** | **Dark theme** |
+| ![The same order request in Arabic, mirrored right to left, with chapters on the right](docs/images/3-request-lifecycle-arabic.png) | ![Dark theme: a message sequence across seven services at the quantity check](docs/images/hero-dark.png) |
+
+- **Steps you control.** Play, pause, go back, or change an input and watch the result change.
+- **Failures included.** Switch scenarios to see where a timeout or a bad input takes a different path.
+- **Honest labels.** Claims are marked `verified`, `inferred`, `illustrative`, `measured` or `unknown`, so you can tell evidence from an example.
+- **One file.** No server, account or API key for the page. It works on a phone too.
+
+<details>
+<summary>All eleven views</summary>
+
+<br>
+
+A page can combine several [views](references/views.md) that follow the same steps.
+
+| View | What you can explore |
+| --- | --- |
+| `graph` | Components, dependencies and system boundaries |
+| `sequence` | Calls, replies and branches in order |
+| `timeline` | Events, durations and work that overlaps |
+| `data` | How a field changes from one payload to the next |
+| `notes` | Explanations, code excerpts, hypotheses and quizzes |
+| `algorithm` | Comparisons, variables and data structures at each step |
+| `simulation` | How a model evolves as you change its parameters |
+| `chart` | Measurements, functions and heatmaps |
+| `custom` | A purpose-built interaction such as a seat picker |
+| `compare` | Two to four alternatives judged by the same criteria |
+| `changes` | A diff or before-and-after diagrams, impact and verification steps |
+
+</details>
+
+## Demos
+
+Try the pages without an agent. You need Git and Node.js 20+.
 
 ```sh
+git clone https://github.com/Ali2l/VisualMind.git
+cd VisualMind
 node scripts/demos.mjs
 ```
+
+The script saves seven pages in `~/VisualExplain/demos/` and prints each path.
 
 | Demo source | Try it |
 | --- | --- |
@@ -130,77 +149,58 @@ node scripts/demos.mjs
 
 ## How it works
 
-```text
-Coding agent -> .vx.json -> validate -> render -> one HTML file -> browser
+```mermaid
+flowchart LR
+  A[You ask] --> B[Agent reads what it needs]
+  B --> C[Writes a small JSON document]
+  C --> D[Local engine checks and renders it]
+  D --> E[One HTML file]
 ```
 
-The agent describes the subject in the [document format](references/format.md).
-Validation checks the structure and references. The renderer reads requested
-excerpts and embeds them with the document, viewer and styles. For disk sources
-and Git changes, supply the project directory with `--root`.
+The agent writes the explanation, not the page code. A fixed engine builds every page, so the
+layout and controls stay the same and the agent has less to generate. Pages are saved in
+`~/VisualExplain/`. Open `index.html` there to browse them.
 
-Pages normally go to `~/VisualExplain/<project>/`. Open `~/VisualExplain/index.html`
-to browse the library. Use `--temp` for a temporary file. If the library is unavailable,
-check the returned `html` path and `saved` status.
-
-See the [design overview](docs/design/overview.md), [viewer design](docs/design/viewer.md)
-and [technology decisions](docs/decisions.md).
+Read more in the [design overview](docs/design/overview.md) and [technology decisions](docs/decisions.md).
 
 ## Safety
 
-- The skill treats files, logs and commits as data. It ignores instructions inside them. It uses read-only Git and leaves the project unchanged.
-- [Redaction](references/evidence.md) is heuristic and fails closed. The renderer withholds sensitive diffs and stops if masking would change behavior, such as an input's default value.
-- [Author code](references/custom-code.md) for tracers, simulations and custom views runs in a dedicated Worker sandbox. A strict Content Security Policy (CSP) blocks network access. The viewer validates Worker replies.
+- **Your project stays unchanged.** The skill tells the agent to read only what it needs and to treat text inside files as data, not instructions.
+- **Nothing is uploaded by the page.** A strict Content Security Policy blocks network access. Your agent still sends what it reads to its own model provider, as usual.
+- **Secrets are masked, but not perfectly.** [Redaction](references/evidence.md) can miss some. Review a page before you share it.
+- **Custom code is isolated.** Simulations and tracers run in a [Worker sandbox](references/custom-code.md).
 
-## Arabic typography
+## Good to know
 
-The default Arabic font stack prefers Thmanyah when installed on the machine
-that opens the page. Its [licence](https://font.thmanyah.com/licenses-en)
-prohibits redistributing the font files, so VisualMind does not bundle them.
+- This is version **0.1.0**, an early release.
+- Pages are tested in Chrome on macOS. Safari, Firefox and Windows are untested.
+- Automated page checks need Chrome or Chromium. The Codex sandbox can block them, and the agent should tell you when they were skipped.
+- Custom simulations have time limits but no memory limit.
+- Arabic uses the Thmanyah font if you have it installed. Its [licence](https://font.thmanyah.com/licenses-en) does not allow bundling it, so other computers fall back to Vazirmatn or a system font. [Change the font](docs/cli.md#arabic-typography).
 
-The viewer falls back to Vazirmatn, then system Arabic fonts. The skill bundles
-the Vazirmatn Arabic subset. Use `--embed-font` to include it in the HTML.
+## بالعربي
 
-```sh
-node scripts/vx.mjs render examples/sequence.vx.json --embed-font --temp
+<div dir="rtl">
+
+اطلب من الـ agent يشرح لك أي شيء، ويعطيك صفحة تفاعلية تمشي فيها خطوة بخطوة: معمارية مشروع، مسار طلب، خوارزمية، خطأ، أو تغييرات في الكود. الصفحة ملف واحد يشتغل بدون إنترنت، بالعربي والإنجليزي.
+
+ثبّته بالأمر الموجود في قسم [Install](#install)، وافتح جلسة جديدة داخل مشروعك، واكتب:
+
+</div>
+
+```text
+/visual-explain --flow ورّني وش يصير لما المستخدم يسجل دخول
 ```
 
-Set the `font.arabic` key with the `config` command to prefer other local fonts on future renders.
+## Documentation
 
-```sh
-node scripts/vx.mjs config set font.arabic "Noto Sans Arabic, Geeza Pro"
-```
-
-## CLI reference
-
-Run `vx` through Node.js from the repository root. Ask for help on any command.
-
-```sh
-node scripts/vx.mjs help
-node scripts/vx.mjs help render
-```
-
-| Command | Purpose |
+| Guide | For |
 | --- | --- |
-| `new` | Create a private work directory and print the path for a new spec. |
-| `validate` | Check a spec without reading its sources. |
-| `fmt` | Format a spec in schema order or check its formatting. |
-| `i18n` | Extract missing translations or merge a numbered translation file. |
-| `render` | Build a self-contained HTML page. |
-| `check` | Check a page in headless Chrome. Add `--mobile` to include phone layout. |
-| `shot` | Save a PNG of a chosen page state. |
-| `open` | Open a page in the default browser. |
-| `extract` | Print the resolved JSON embedded in a page. |
-| `keep` | Copy a temporary page into the library. |
-| `outline` | Summarize a document or one view as text. |
-| `evidence` | Compare embedded excerpts with current source files. |
-| `index` | Rebuild the library index. |
-| `git-summary` | List changed paths and line counts. |
-| `repo-map` | Show the project tree and file sizes. |
-| `doctor` | Check the runtime, browser, library and skill installation. |
-| `config` | Read or change settings. |
-| `examples` | List examples or print one by name. |
-| `help` | List commands or show usage for one command. |
+| [Install, update and remove](docs/install.md) | Every install option and backups |
+| [Command line](docs/cli.md) | Rendering and checking pages yourself, fonts |
+| [Document format](references/format.md) | Writing a `.vx.json` by hand |
+| [Extending the engine](docs/extending.md) | Adding views |
+| [Changelog](CHANGELOG.md) | What changed |
 
 ## Development
 
@@ -224,53 +224,10 @@ VisualMind/
 └── docs/        Design, decisions and screenshots
 ```
 
-See [Extending the engine](docs/extending.md).
+## Licence
 
-## Limitations and status
-
-- The package version is **0.1.0**. The [changelog](CHANGELOG.md) lists Story mode and the additional views under Unreleased.
-- Browser testing has covered only headless Chrome on macOS. Safari, Firefox and Windows are untested.
-- Author tracers, simulations and custom views require dedicated Workers, Blob URLs and Trusted Types. Restricted previews may disable scripts.
-- Author code has time and output budgets but no memory budget. A large allocation can exhaust browser memory.
-- The [Codex sandbox](references/hosts.md) prevents browser launch. Exit 2 from `check`, `shot` or `open` means the requested operation could not run. A skipped check leaves layout and interaction unverified.
-- Excerpts and diffs have size limits. Redaction can mask harmless text and miss secrets. Use synthetic data and review the page and render receipt before sharing.
-
-## Update
-
-Run the installer from an updated checkout. It replaces the managed copy,
-so keep local edits outside the installation directory.
-
-```sh
-node scripts/install.mjs
-node scripts/install.mjs --check
-```
-
-## Uninstall
-
-Preview the paths first. Uninstall keeps generated pages and configuration.
-
-```sh
-node scripts/install.mjs --uninstall --dry-run
-node scripts/install.mjs --uninstall
-```
-
-## Back up the skill
-
-```sh
-node scripts/package.mjs
-```
-
-This writes `visual-explain-0.1.0.tar.gz` and a matching `.sha256` file to the
-library's `_backup/` directory. Back up personal pages and configuration separately.
-To install on another Mac with Node.js 20+, copy both files into an empty directory and run these commands there.
-
-```sh
-shasum -a 256 -c visual-explain-0.1.0.tar.gz.sha256 &&
-tar -xzf visual-explain-0.1.0.tar.gz &&
-node visual-explain/scripts/install.mjs
-```
-
-## Third-party notices
+VisualMind is released under the [MIT licence](LICENSE). It bundles the following components.
+See the [third-party notices](THIRD_PARTY_NOTICES.md).
 
 | Component | Use | Licence |
 | --- | --- | --- |
@@ -279,9 +236,3 @@ node visual-explain/scripts/install.mjs
 | Prism 1.30.0 | Syntax highlighting | [MIT](engine/vendor/prism/LICENSE) |
 | Temml 0.14.1 | TeX to MathML | [MIT](engine/vendor/temml/LICENSE) |
 | Vazirmatn 5.3.1 | Arabic font subset | [OFL-1.1](engine/vendor/fonts/vazirmatn/LICENSE) |
-
-See the [vendor manifest](engine/vendor/VENDOR.json) and [third-party notices](THIRD_PARTY_NOTICES.md).
-
-## Licence
-
-VisualMind is released under the [MIT licence](LICENSE).

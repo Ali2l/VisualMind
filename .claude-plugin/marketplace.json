@@ -1,0 +1,11 @@
+{
+  "name": "visualmind",
+  "owner": { "name": "Ali2l" },
+  "plugins": [
+    {
+      "name": "visual-explain",
+      "source": "./",
+      "description": "Interactive visual explanations in Arabic and English"
+    }
+  ]
+}

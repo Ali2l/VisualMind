@@ -1,0 +1,8 @@
+{
+  "name": "visual-explain",
+  "version": "0.1.0",
+  "description": "Interactive visual explanations in Arabic and English",
+  "author": { "name": "Ali2l" },
+  "repository": "https://github.com/Ali2l/VisualMind",
+  "license": "MIT"
+}
