@@ -32,6 +32,8 @@ spaces, dots, underscores or hyphens. Avoid paths and machine names.
 
 Use `meta.subtitle` for a short second line and `meta.summary` for the mental model.
 `meta.frame` requires `what` and `does` and accepts `solves`, `why` and `fits`.
+The introduction shows up to three available facts in the order `what`, `does`,
+`why`, `solves`, `fits`. The analogy opens on demand.
 Use arrays of prose for `objectives` and `caveats`. An `analogy` requires `text`
 and `limits`. `complexity` takes `low`, `medium` or `high`. See [modes.md](modes.md)
 for `meta.modes`. Validate before rendering, then inspect the receipt.
@@ -155,6 +157,9 @@ Avoid reserved ids, `x` and all built-in expression functions and constants.
 | `list` | Array with `itemType` of `number` (default) or `string`. `maxItems` is 1 to 200, default 24. Numeric bounds apply per item. String `maxLength` defaults to 40. |
 
 Use `help` for guidance and `target` for the affected endpoint id.
+The graph shows the input label and value when it differs from the default.
+To mark an outage, author the state in the scenario or step badges. An off
+toggle by itself says nothing about service availability.
 `validate` is a bare input expression. `error` explains invalid entries.
 Allow inputs that produce a modeled failure so the reader can try them.
 `apply` defaults to `live`. Flow controls ignore the simulation option `restart`.

@@ -1,7 +1,7 @@
 import { MAX_CANVAS_PIXELS, DEFAULT_FONT, DEFAULT_STROKE } from '../shared/caps.js';
 import { checkDisplayList, visibleText } from '../shared/protocol.js';
 import { dirOf } from '../shared/text.js';
-import { colors } from './theme.js';
+import { colors, typeScale } from './theme.js';
 
 const aliases = new Map([
   ['text', 'text'], ['muted', 'text-2'], ['line', 'border'], ['surface', 'surface'], ['accent', 'focus']
@@ -43,7 +43,8 @@ export function replay(canvas, list, { width = canvas.clientWidth, height = canv
   const css = getComputedStyle(document.documentElement);
   const ui = css.getPropertyValue('--font-ui');
   const mono = css.getPropertyValue('--font-code');
-  const font = (size, options) => (options?.bold ? '600 ' : '400 ') + size + 'px ' + (options?.mono ? mono : ui);
+  const scaled = typeScale(css);
+  const font = (size, options) => (options?.bold ? '600 ' : '400 ') + scaled(size) + 'px ' + (options?.mono ? mono : ui);
   const paint = name => name === null || name.startsWith('#') ? name : palette[aliases.get(name) ?? name + '-solid'];
   const ratio = Math.min(devicePixelRatio, Math.sqrt(MAX_CANVAS_PIXELS / (width * height)));
   const w = Math.floor(width * ratio);

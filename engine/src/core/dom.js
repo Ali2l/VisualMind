@@ -152,9 +152,12 @@ const list = 'M4 6v.1M4 12v.1M4 18v.1M9 6h11M9 12h11M9 18h11';
 
 const paths = new Map(Object.entries({
   // Playback, chrome and search result types.
+  down: 'M6 9l6 6 6-6',
+  moon: 'M20.7 14A9 9 0 0 1 10 3.3 9 9 0 1 0 20.7 14Z',
+  sun: 'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5',
   arrow: 'M3 12h18m-7-7 7 7-7 7', 'external-link': external,
   play, pause: 'M8 4v16M16 4v16', restart: replay, replay,
-  next: 'M5 5l10 7-10 7ZM19 5v14', prev: 'M19 5 9 12l10 7ZM5 5v14',
+  next: 'M6 5l8 7-8 7M18 5v14', prev: 'M18 5l-8 7 8 7M6 5v14',
   fit: corners + 'M9 9h6v6H9Z', zoomin: plus, zoomout: minus, fullscreen: corners,
   speed: 'M3 18a10 10 0 1 1 18 0ZM12 14l5-6', steps: list, options: more, legend: list,
   search, help: question, more, close: cross, tour: 'M6 22V3l12 2-2 5 2 5-12-2',
@@ -171,7 +174,7 @@ const paths = new Map(Object.entries({
   'code-derived': 'M8 6l-6 6 6 6m8-12 6 6-6 6M14 3l-4 18', runtime: play, recorded: circle + dot,
   added: plus, removed: minus, modified: 'M3 13q4-6 9-1t9-1',
   transformed: opposed, rejected: cross, masked: more, fork: branch,
-  success: check, failure: cross, partial: circle, neutral: dot,
+  success: circle + 'M7 12l4 4 6-7', failure: circle + 'M9 9l6 6m-6 0 6-6', partial: circle, neutral: dot,
   'failure-pin': 'M12 22Q4 15 4 10a8 8 0 1 1 16 0q0 5-8 12ZM9 7l6 6m0-6-6 6',
   ok: check, warn: triangle, error: cross, wait: 'M6 3h12v3L6 18v3h12v-3L6 6Z',
   retry: replay, skip: minus, info: circle + 'M12 11v6m0-10v.1', debug: 'M5 5h14v14H5Z',

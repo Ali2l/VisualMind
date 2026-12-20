@@ -97,18 +97,18 @@ under `engine/src/views/` and the files under `engine/src/tracers/`:
 | module | responsibility |
 |---|---|
 | `shell.js` | page regions and breakpoints |
-| `topbar.js` | title, levels, language and theme controls |
-| `viewbar.js` | view tabs and the basis badge |
+| `topbar.js` | title, search, language, theme, More and chapter navigation |
+| `story.js` | the sticky step list, document scroll track and viewport restoration |
 | `stage.js` | mounts the current view, catches view exceptions, shows the error card |
-| `caption.js` | the caption strip, the only narration slot; it also hosts the live region |
-| `scenario-strip.js` | the scenario strip of `viewer.md` section 2.5: scenario chips or menu, the line that says why the scenario was chosen, the action buttons, the inputs disclosure with its presets |
+| `caption.js` | step titles, narration, data samples and endpoints |
+| `story-setup.js` | the scenario picker, selection reason, comparison and input disclosure |
 | `inputs.js` | one control per `Input.type` |
-| `playback.js` | transport controls, scrubber, counter, the step-list popover |
-| `inspector.js` | the inspector frame and its three tabs |
+| `playback.js` | transport, segments or slider, counter and step list |
+| `details.js` | on-demand step, item and document details |
 | `tab-step.js` | the `step` tab: built-in sections and view panels (section 6) |
 | `tab-item.js` | the `item` tab: the description of the selection, including "where else is this?" |
 | `tab-doc.js` | the `doc` tab: view and document facts, view panels, the embedded-content list |
-| `landing.js` | the landing state built from `meta.frame` |
+| `landing.js` | compact introduction and launch actions in More |
 | `tour.js` | guided mode |
 | `search.js` | search over entities, views and glossary |
 | `help.js` | the help overlay |
@@ -241,7 +241,7 @@ Cursor = { scenarioId,       // null for a cursor without scenarios
 
 A selection of type `entity` is global: it has no `viewId` and survives a view change. Every
 other type is local to `viewId`. There is no selection of a step: activating any
-representation of a step (a sequence row, a row of the step list, a scrubber tick) seeks.
+representation of a step (a sequence row, a row of the step list, a progress segment) seeks.
 
 Of these fields only `lang`, `theme`, `motion`, `keys` and `predict` are stored preferences
 (`core/prefs.js` in section 2.2; the field list is in `viewer.md` section 2.9.4). No other
@@ -279,7 +279,7 @@ positions and is not automatic playback; its loop pauses as section 7.9 states.
 | 1 | `go(viewId)` or `level(n)`, new view uses the same cursor | an entity selection is kept; a local selection is cleared | same | same | same | paused |
 | 2 | `go` or `level`, new view uses another cursor | as row 1 | the old cursor is kept as it is; the new cursor is restored, or created by section 3.2 | restored, or `minPos` | restored, or initial | paused |
 | 3 | `setLang`, `setTheme` | same | same | same | same | paused; no relayout |
-| 4 | `pickScenario(key, S)` with `S` not on screen: scenario chip or menu, a `#scenario:` link, a `#step:` link into another scenario, a tour stop, the start-card button, `VX.scenario`, a decision option with `to` | same | pick rule (section 3.4) | landing rule (section 2.5) | pick rule | paused |
+| 4 | `pickScenario(key, S)` with `S` not on screen: scenario picker, a `#scenario:` link, a `#step:` link into another scenario, a tour stop, the play shortcut in More, `VX.scenario`, a decision option with `to` | same | pick rule (section 3.4) | landing rule (section 2.5) | pick rule | paused |
 | 5 | a valid input value on a flow cursor | same | `auto`: scenario becomes `select(inputs).scenarioId`; `manual` and `fixed`: same | landing rule | the value is stored and its draft removed | paused |
 | 6 | a valid input value on an algorithm cursor | same | none | same until `applyInputs(key)`; Apply recomputes the frames and sets `minPos` | a draft until Apply | Apply pauses |
 | 7 | a valid input value on a simulation or chart cursor | same | none | none | stored at once; an input with `apply: "restart"` re-runs `init` | same |
@@ -309,7 +309,7 @@ Notes to the table:
   after step `k` (the wording is in `viewer.md` section 7).
 - Row 4: `pickScenario(key, S)` with `S` already on screen changes neither the scenario, the
   mode, the inputs nor the position; playback pauses. After either case a `#step:` link and
-  a tour stop continue with row 9, and the start-card button with rows 12 and 11.
+  a tour stop continue with row 9, and the play shortcut in More with rows 12 and 11.
 - Row 9: a position given as a step is `beatOfStep` of section 2.5.
 - Row 14: a selection is made by the reader when it comes from a pointer or key gesture on
   an item, a search result, a chip of the inspector or `VX.select`. A selection made by
@@ -443,7 +443,7 @@ instance = {
   reveal(id),              // makes an addressable visible (expands groups, pans) and returns its rectangle
   focus(ids),              // tour spotlight
   panels(),                // optional; section 5.3
-  inputs(),                // optional; { list: Input[], presets, apply: "live" | "manual" } for the inputs disclosure of the scenario strip
+  inputs(),                // optional; { list: Input[], presets, apply: "live" | "manual" } for the inputs disclosure of the story setup
   describe(selection),     // optional; the description of a selection only this view understands (section 6)
   focusOrder(),            // optional; ids in reading order for keyboard traversal
   fit(),                   // optional; resets pan and zoom
@@ -880,7 +880,7 @@ they are measured are defined in `viewer.md` section 4. The CLI command
 
 | measure | rule |
 |---|---|
-| scrubber | above 60 positions it draws outcome segments instead of one tick per beat |
+| scrubber | above 24 positions it uses a continuous slider |
 | step list and frame list | above 200 rows they are windowed: fixed row height, the current row plus and minus 40 |
 | live region | announces only when playback is paused or the reader stepped by hand |
 | URL hash and history | when the hash is written and which changes push a history entry are defined in `viewer.md` section 2.9.2; a playback advance never writes the hash |
@@ -931,6 +931,6 @@ they are measured are defined in `viewer.md` section 4. The CLI command
   reads in a display list.
 - Links, images, form fields, the `class` attribute, `use` and `foreignObject` in an element
   tree.
-- A what-if dock. Inputs and presets live in the scenario strip; readouts and plots live in
+- A what-if dock. Inputs and presets live in the story setup; readouts and plots live in
   the `step` tab.
 - WebGL.

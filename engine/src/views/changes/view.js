@@ -4,7 +4,7 @@ import { rovingTabindex } from '../../core/a11y.js';
 import { GRAMMAR_BY_LANG, LANG_BY_EXT } from '../../shared/langmap.js';
 import { diffModel, renderDiffModel } from '../../ui/diff-view.js';
 import { renderBlock } from '../../ui/blocks.js';
-import { statusBadge } from '../../ui/status.js';
+import { itemBadge } from '../../ui/status.js';
 import { button } from '../../ui/topbar.js';
 import { createPanes } from '../compare/panes.js';
 import { changesModel, diffPages } from './model.js';
@@ -225,7 +225,7 @@ function panels(host, model, open) {
       if (view.why) el.append(h('h4', null, t('changes.why')), renderRich(view.why, ctx));
       for (const row of view.behavior ?? []) {
         const block = h('article', { class: 'vx-card' }, h('strong', null, renderLabel(row.topic, ctx)),
-          statusBadge(row.status, ctx));
+          itemBadge(row.status, ctx));
         for (const key of ['before', 'after']) block.append(h('h4', null,
           renderLabel(view.labels?.[key] ?? t('diff.' + key), ctx)), renderRich(row[key], ctx));
         el.append(block);
@@ -241,7 +241,7 @@ function panels(host, model, open) {
             {}, renderLabel(name, ctx)));
         }
         if (item.risk) el.append(h('span', { class: 'vx-chip' }, t('changes.' + item.risk)));
-        el.append(h('div', null, statusBadge(item.status, ctx), renderRich(item.text, ctx)));
+        el.append(h('div', null, itemBadge(item.status, ctx), renderRich(item.text, ctx)));
       }
       if (view.regressions?.length) el.append(h('h4', null, t('changes.regressions')),
         renderBlock({ t: 'list', items: view.regressions }, ctx));

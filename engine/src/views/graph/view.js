@@ -1,30 +1,18 @@
 import { h, svg, icon, on, clear } from '../../core/dom.js';
 import { createMeasure } from '../../core/measure.js';
 import { createPanZoom, zoomAbout } from '../../core/panzoom.js';
-import { renderLabel, sentence } from '../../core/rich.js';
-import { statusBadge } from '../../ui/status.js';
+import { dataText, renderLabel, sentence } from '../../core/rich.js';
+import { itemBadge } from '../../ui/status.js';
 import { defaultStatus, effectiveBasis } from '../../shared/evidence.js';
 import { own } from '../../shared/shapes.js';
 import { dirOf } from '../../shared/text.js';
+import { nodeFace } from './card.js';
 import { schema } from './schema.js';
 import { strings } from './strings.js';
 import { visibleModel, keyedEdges, filtersOf } from './model.js';
 import { fitBounds, layout, project, stageArea, storyFrame } from './layout.js';
 import { center, edgeBox, pointAt, intersects, crossesBox, titleBox } from './route.js';
 import { marksAt, beatPlayer, packet, packetBadge, travelPath } from './packets.js';
-
-function hue(kind) {
-  switch (kind) {
-    case 'actor': case 'ui': case 'client': return 'blue';
-    case 'decision': return 'orange';
-    case 'store': case 'data': case 'cache': case 'queue': case 'file': case 'event': return 'cyan';
-    case 'external': case 'network': case 'note': return 'gray';
-    case 'concept': case 'state': return 'teal';
-    case 'success': case 'start': return 'green';
-    case 'end': case 'error': return 'red';
-    default: return 'purple';
-  }
-}
 
 function button(action, props, ...children) {
   return h('button', { type: 'button', ...props, dataset: { vxAction: action, ...props.dataset } }, ...children);
@@ -117,7 +105,7 @@ function create(host) {
   const band = host.mode === 'full' ? 'full' : 'compact';
   const cleanups = [];
   let stage, world, layer, overlay, decoration, toolbar, navigation, tooltip, pan, measure;
-  let sizes, model, graph, cursor, context, lastPos, lastResolution;
+  let sizes, model, graph, cursor, context, lastPos, lastResolution, layoutWidth, rankGap;
   let order = [], focused, selection = host.selection, spotlight = [], reach = null, hovered, timer;
   let legendOpen = false, suppressStep = false, fitted = false, reported = false;
   let transform = { x: 0, y: 0, k: 1 }, adjustment = { x: 0, y: 0, k: 1 };
@@ -150,11 +138,11 @@ function create(host) {
     const scenario = flow?.scenarios.find(s => s.id === cursor?.scenarioId);
     const basis = effectiveBasis(doc, { view, flow, scenario });
     context = { doc, lang, dir: lang === 'ar' ? 'rtl' : 'ltr', tx, t, actions, motion,
-      speed: host.speed, basis, status: defaultStatus(basis, false) };
+      basis, evidence: host.ctx?.evidence, status: defaultStatus(basis, false) };
   }
 
   function badge(item, refs) {
-    return context.basis && item.status !== context.status ? statusBadge(item.status, context, refs) : null;
+    return itemBadge(item.status, context, refs);
   }
 
   function label(value, className) {
@@ -164,16 +152,15 @@ function create(host) {
   function nodeCard(n) {
     const custom = declarations.get(n.kind);
     const name = tx(n.name).s;
-    const kind = n.icon ?? custom?.icon ?? n.kind;
-    const kindIcon = icon(kind === 'store' ? 'database' : kind);
+    const { tile, copy, hue } = nodeFace(n, custom, kindName(n.kind), context);
+    const evidence = badge(n, own(doc.entities, n.id)?.refs);
+    if (evidence) copy.append(evidence);
     const hops = reach?.get(n.id);
-    const copy = h('span', { class: 'vg-copy' }, label(n.name, 'vg-name'),
-      n.sub && label(n.sub, 'vg-sub'), badge(n, own(doc.entities, n.id)?.refs),
-      hops && h('bdi', { class: 'vg-hops', dir: 'ltr' }, hops));
+    if (hops) copy.append(h('bdi', { class: 'vg-hops', dir: 'ltr' }, hops));
     const el = button('graph-select', { class: 'vg-node', dir: context.dir, tabindex: -1, title: name,
       'aria-label': name + ' · ' + kindName(n.kind), dataset: { vxNode: n.id, kind: n.kind, drill: !!n.drill,
-        hue: custom?.hue ?? hue(n.kind), emphasis: n.emphasis ?? '', vxStatus: n.status ?? '' }
-    }, h('span', { class: 'vg-icon' }, kindIcon), copy);
+        hue, emphasis: n.emphasis ?? '', vxStatus: n.status ?? '' }
+    }, tile, copy);
     el.append(markRow());
     if (n.rows?.length) {
       const rows = h('span', { class: 'vg-rows', dir: 'ltr' });
@@ -218,14 +205,18 @@ function create(host) {
     const bin = h('div', { class: 'vg-world vg-sizing', 'aria-hidden': true, dataset: { band } });
     const nodes = new Map(), titles = new Map(), labels = new Map(), entries = [];
     const samples = new Map();
-    marksAt(viewModel(), cursor, flow, frame => {
+    // Opening the chapter must not reserve space for future packets. On a
+    // phone, measure the current beat too so both endpoints can share a frame.
+    function sample(frame) {
       for (const [id, value] of frame) {
-        const signature = JSON.stringify([value.failure, value.count, value.work?.length, value.up, value.down,
-          value.badges, value.outcomes.map(s => [s.outcome, s.attempt]), value.packets?.map(s => s.label)]);
+        const signature = JSON.stringify([value.failure, value.count, value.work?.length, value.inputs,
+          value.badges, value.outcomes.map(s => [s.outcome, s.attempt]), value.packets?.map(s => s.reason ?? s.label)]);
         if (!samples.has(id)) samples.set(id, new Map());
         samples.get(id).set(signature, value);
       }
-    });
+    }
+    if (inMenu && (cursor?.pos < 0 || stage.clientWidth < 500)) sample(marksAt(model, cursor, flow).marks);
+    else marksAt(model, cursor, flow, sample);
     function add(table, key, el) {
       const serial = entries.length;
       table.set(serial, el);
@@ -242,9 +233,24 @@ function create(host) {
         add(table, id, sample);
       }
     }
+    // Two branches can share a phone-width rank at the label floor.
+    // Leave single nodes the full width, especially drill-down titles.
+    const branchWidth = Math.floor(((stage.clientWidth - 24) / minZoom - 16) / 2) - 1;
     for (const v of familyViews) {
       const visible = visibleModel(v, { collapsed });
-      for (const n of v.nodes) measureRows(nodes, n.id, nodeCard(n));
+      const children = new Map();
+      if (inMenu && stage.clientWidth < 500 && v.layout?.mode === 'layered' && !v.groups?.length) {
+        for (const edge of visible.edges) {
+          if (!children.has(edge.from)) children.set(edge.from, new Set());
+          children.get(edge.from).add(edge.to);
+        }
+      }
+      const siblings = new Set([...children.values()].flatMap(ids => ids.size > 1 ? [...ids] : []));
+      for (const n of v.nodes) {
+        const card = nodeCard(n);
+        if (siblings.has(n.id)) card.style.maxInlineSize = Math.min(270, Math.max(180, branchWidth)) + 'px';
+        measureRows(nodes, n.id, card);
+      }
       for (const g of visible.groups) {
         if (g.collapsed) measureRows(nodes, g.id, groupTab(g));
         else add(titles, g.id, groupTab(g));
@@ -268,15 +274,27 @@ function create(host) {
     sizes = { nodes: maxima(measured.nodes), titles: maxima(headers), edgeLabels: maxima(measured.edgeLabels) };
   }
 
+  function rankSpacing() {
+    if (!inMenu || combined.layout?.spacing !== 'normal' || combined.groups?.length) return;
+    if (stage.clientWidth < 500) return 16;
+    if (stage.clientHeight < 540 && (cursor?.pos ?? -1) < 0) return 24;
+    return combined.nodes.length <= 5 ? 80 : 64;
+  }
+
   function geometry(set) {
-    const narrow = stage.clientWidth <= 800;
-    const cacheKey = JSON.stringify(['graph', combined.id, narrow, [...set].sort(), [...expandedRows].sort(),
+    layoutWidth = stage.clientWidth;
+    const narrow = layoutWidth <= 800 || (inMenu && combined.nodes.length <= 5 && !combined.layout?.dir);
+    rankGap = rankSpacing();
+    const nodeGap = rankGap && layoutWidth < 500 ? 16 :
+      rankGap && layoutWidth >= 600 && combined.nodes.length <= 5 ? 88 : 40;
+    const cacheKey = JSON.stringify(['graph', combined.id, narrow, rankGap, nodeGap, [...set].sort(), [...expandedRows].sort(),
       ...[...sizes.nodes, ...sizes.titles, ...sizes.edgeLabels].map(([id, v]) => [id, v.width, v.height])]);
     if (!cache.has(cacheKey)) {
       const source = visibleModel(combined, { collapsed: set });
       if (narrow && [undefined, 'layered', 'lanes'].includes(source.layout.mode)) {
         source.layout = { ...source.layout, dir: 'TB' };
       }
+      source.layout = { ...source.layout, rankGap, nodeGap };
       const result = layout(source, sizes);
       cache.set(cacheKey, result);
     }
@@ -353,7 +371,7 @@ function create(host) {
     if (move) controls.get(focused)?.focus({ preventScroll: true });
   }
 
-  function render(restore = false) {
+  function render(restore = false, animate = false) {
     motion.cancel(travel);
     motion.cancel(movement);
     hideTip();
@@ -376,7 +394,7 @@ function create(host) {
     world.append(decoration);
     order = [...controls.keys()].sort((a, b) => rank(a).rank - rank(b).rank || rank(a).x - rank(b).x);
     rove(idFor(focused), restore);
-    return draw(false);
+    return draw(animate);
   }
 
   function neighbourhood(id) {
@@ -430,13 +448,16 @@ function create(host) {
     for (const id of value.work ?? []) {
       parts.push(h('span', { dataset: { vxStep: id }, title: local('compute') }, icon('compute')));
     }
-    if (value.up) parts.push(icon('ok'));
+    for (const input of value.inputs ?? []) {
+      const text = input.option ? renderLabel(input.option, context) :
+        typeof input.value === 'boolean' ? t(input.value ? 'input.on' : 'input.off') : dataText(String(input.value), context);
+      parts.push(h('span', { class: 'vg-badge' }, renderLabel(input.label, context), ' · ', text));
+    }
     for (const s of value.outcomes) {
-      if (s.outcome !== 'ok') parts.push(h('span', { dataset: { outcome: s.outcome } },
+      if (s.outcome !== 'ok' && !value.packets?.some(p => p.id === s.id)) parts.push(h('span', { dataset: { outcome: s.outcome } },
         icon(s.outcome), s.outcome === 'retry' && s.attempt && h('bdi', { dir: 'ltr' }, s.attempt)));
     }
     for (const text of value.badges) parts.push(label(text, 'vg-badge'));
-    if (value.down) parts.push(h('span', { class: 'vg-down' }, t('input.down')));
     for (const step of value.packets ?? []) parts.push(packetBadge(step, context));
     return parts;
   }
@@ -452,7 +473,6 @@ function create(host) {
       el.dataset.vxActive = active;
       el.dataset.visited = String(value?.count ?? 0);
       el.dataset.sender = String(!!value?.sender);
-      el.dataset.down = String(!!value?.down);
       wrappers.get(id).dataset.affected = String(!!value?.affected);
       marks.get(id)?.replaceChildren(...(value ? passMarks(value) : []));
       const line = lines.get(id);
@@ -473,9 +493,9 @@ function create(host) {
         decoration.append(question);
       }
       if (animate) {
-        const dock = [...marks.get(link.to).querySelectorAll('[data-vx-docked]')]
+        const dock = [...(marks.get(link.edge ?? link.to)?.querySelectorAll('[data-vx-docked]') ?? [])]
           .find(el => el.dataset.vxDocked === link.step.id);
-        packet(decoration, link, stroke, context, cursor, dock, travel);
+        if (dock) packet(decoration, link, stroke, context, dock, travel);
       }
     }
     const outside = stage.querySelector('[data-vx-outside]');
@@ -527,20 +547,30 @@ function create(host) {
     }
   }
 
+  // A distant plate may not fit even at the minimum readable zoom. Use
+  // the routed box so panning can reveal it again without remeasuring.
+  function frameLabels({ x, y, k }) {
+    const { width, height } = viewport();
+    for (const [id, { label }] of graph.paths) {
+      if (!label) continue;
+      const left = x + label.x * k, top = y + label.y * k;
+      const clipped = left < 0 || top < 0 || left + label.width * k > width || top + label.height * k > height;
+      wrappers.get(id).style.visibility = clipped ? 'hidden' : '';
+    }
+  }
+
   function applyTransform(next) {
     transform = next;
+    frameLabels(next);
     const { x, y, k } = next;
     world.style.transform = `translate(${x}px, ${y}px) scale(${k})`;
-    stage.style.backgroundPosition = `${x}px ${y}px`;
-    stage.style.backgroundSize = `${24 * k}px ${24 * k}px`;
     const out = navigation.querySelector('[data-vx-action="graph-zoomout"]');
     const into = navigation.querySelector('[data-vx-action="graph-zoomin"]');
     if (out) out.disabled = k <= minZoom;
-    if (into) into.disabled = k >= 2.5;
+    if (into) into.disabled = k >= 1;
   }
 
-  // The shared controller caps fit at 1. Rebase its pointer coordinates
-  // at a supported scale and carry any extra magnification in the view.
+  // An explicit overview may be smaller than the pan controller's floor.
   function placeViewport(next) {
     if (next.k !== pan.transform.k) {
       const { width, height } = viewport();
@@ -561,7 +591,7 @@ function create(host) {
     paused();
     fitted = false;
     const requested = raw.k * adjustment.k;
-    const k = Math.min(2.5, Math.max(Math.min(minZoom, transform.k), requested));
+    const k = Math.min(1, Math.max(Math.min(minZoom, transform.k), requested));
     const next = { x: raw.x + raw.k * adjustment.x, y: raw.y + raw.k * adjustment.y, k };
     if (requested !== k) {
       // Clamp the pointer-centred translation by the same fraction as zoom.
@@ -603,13 +633,16 @@ function create(host) {
       for (const id of r.steps[i].focus ?? []) if (idFor(id)) active.add(idFor(id));
     }
     for (const link of state.current) if (link.edge) active.add(link.edge);
-    if (!active.size) active.add(idFor(view.nodes[0]?.id));
+    if (!active.size) {
+      const entry = r?.steps[0];
+      active.add(idFor(entry?.from ?? entry?.at) ?? idFor(view.nodes[0]?.id));
+    }
     if (!world.contains(stage.ownerDocument.activeElement)) rove(active.values().next().value);
     for (const id of active) {
       for (const peer of neighbourhood(id)) neighbours.add(peer);
       for (const group of model.index.ancestors.get(id) ?? []) neighbours.add(group);
     }
-    return storyFrame(graph, active, neighbours, area, minZoom);
+    return storyFrame(graph, active, neighbours, area, minZoom, inMenu ? viewport() : area);
   }
 
   function fitGraph(state, animate = false) {
@@ -622,7 +655,7 @@ function create(host) {
     hideTip();
     const area = availableArea(graph.bounds);
     fittedArea = area;
-    const whole = fitBounds(graph.bounds, area);
+    const whole = fitBounds(graph.bounds, area, 1);
     const fits = overview || whole.k >= minZoom;
     const next = fits ? whole : frameStep(state, area);
     const start = transform;
@@ -631,7 +664,7 @@ function create(host) {
       fitted = fits;
       return;
     }
-    motion.tween({ scope: camera, ms: 340 / (host.speed || 1), ease: t => t * t * (3 - 2 * t),
+    motion.tween({ scope: camera, ms: 360, ease: t => t * t * (3 - 2 * t),
       update(t) {
         if (t === 1) return placeViewport(next);
         placeViewport({ x: start.x + (next.x - start.x) * t, y: start.y + (next.y - start.y) * t,
@@ -653,7 +686,8 @@ function create(host) {
     manual = true;
     paused();
     fitted = false;
-    const factor = direction < 0 ? Math.max(1 / 1.2, minZoom / transform.k) : 1.2;
+    const factor = direction < 0 ? Math.max(1 / 1.2, minZoom / transform.k) : Math.min(1.2, 1 / transform.k);
+    if (factor === 1) return;
     if (direction < 0 && factor >= 1) return;
     const { width, height } = viewport();
     placeViewport(zoomAbout(transform, { x: width / 2, y: height / 2 }, factor));
@@ -776,8 +810,8 @@ function create(host) {
     if (event.code === 'Home') next = order[0];
     if (event.code === 'End') next = order.at(-1);
     if (next) {
-      rove(next, true);
       bringIntoView(next);
+      rove(next, true);
     }
   }
 
@@ -932,10 +966,10 @@ function create(host) {
     return findings;
   }
 
-  function resizeLabels() {
+  function resizeLabels(animate = false) {
     readSizes();
     graph = geometry(collapsed);
-    const state = render(world.contains(stage.ownerDocument.activeElement));
+    const state = render(world.contains(stage.ownerDocument.activeElement), animate);
     if (manual) applyTransform(transform);
     else fitGraph(state);
   }
@@ -957,8 +991,6 @@ function create(host) {
     const outside = h('span', { class: 'vg-outside', dataset: { vxOutside: '' }, hidden: true });
     stage = h('div', { class: 'vg-stage', dir: 'ltr', role: 'group', 'aria-label': tx(view.title).s,
       dataset: { vxView: view.id } }, world, !inMenu && toolbar, !inMenu && navigation, tooltip, outside);
-    stage.style.setProperty('--vg-min', 12 / minZoom + 'px');
-    stage.style.setProperty('--vg-ar-min', 13 / minZoom + 'px');
     el.append(stage);
     let dragged = false;
     cleanups.push(
@@ -996,14 +1028,19 @@ function create(host) {
     // The shell can finish laying out the caption and player after mount,
     // without a window resize. Preserve a reader's manual viewport.
     const observer = new ResizeObserver(() => {
-      if (manual || !stage.isConnected || !hasSize()) return;
-      if (!fittedArea) {
+      if (!stage.isConnected || !hasSize()) return;
+      if (manual) return frameLabels(transform);
+      if (!fittedArea || stage.clientWidth !== layoutWidth || rankGap !== rankSpacing()) {
         resizeLabels();
         return;
       }
       const area = availableArea(graph.bounds);
       if (area.width !== fittedArea.width || area.height !== fittedArea.height ||
-          area.x !== fittedArea.x || area.y !== fittedArea.y) resizeLabels();
+          area.x !== fittedArea.x || area.y !== fittedArea.y) {
+        // Scrolling the introduction changes the viewport height, not the
+        // measured graph. Preserve the travelling packet and the live controls.
+        fitGraph(marksAt(model, cursor, flow));
+      }
     });
     observer.observe(stage);
     if (!inMenu) {
@@ -1020,18 +1057,20 @@ function create(host) {
     const prior = context.status;
     refresh();
     if (changed.has('selection') && 'selection' in host) selection = host.selection;
-    const moved = cursor?.pos !== lastPos || cursor?.resolution !== lastResolution;
+    const moved = changed.has('reset') || cursor?.pos !== lastPos || cursor?.resolution !== lastResolution;
     if (moved) {
       suppressStep = false;
       manual = overview = false;
     }
     const advance = changed.has('pos') && cursor?.resolution === lastResolution && cursor?.pos === lastPos + 1;
-    if (prior !== context.status || cursor?.resolution !== lastResolution || changed.has('lang') || changed.has('size')) {
+    const remeasure = inMenu && moved && (cursor?.pos < 0 || lastPos < 0 || stage.clientWidth < 500);
+    if (remeasure || prior !== context.status || cursor?.resolution !== lastResolution || changed.has('lang') || changed.has('size')) {
       stage.setAttribute('aria-label', tx(view.title).s);
-      resizeLabels();
+      resizeLabels(advance);
     } else {
       const state = changed.has('theme') ? render(world.contains(stage.ownerDocument.activeElement)) : draw(advance);
       if (moved) fitGraph(state, true);
+      else if (changed.has('theme')) frameLabels(transform);
     }
     lastPos = cursor?.pos;
     lastResolution = cursor?.resolution;

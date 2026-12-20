@@ -8,7 +8,7 @@
   touch-action: pan-x pan-y pinch-zoom;
 }
 .vx-custom { display: flex; flex-direction: column; gap: var(--space-8); }
-.vx-custom-tree small { font-size: var(--size-13); }
+.vx-custom-tree small { font-size: var(--size-label); }
 .vx-custom-tree {
   flex: 1;
   contain: layout paint style;
@@ -27,11 +27,11 @@
   cursor: pointer;
 }
 .vx-code-stage .vx-sim-controls [data-vx-action=play] {
-  background: var(--blue-soft);
-  color: var(--blue-ink);
-  border-color: var(--blue-solid);
+  background: var(--focus);
+  color: var(--on);
+  border-color: var(--focus);
 }
-.vx-code-stage :disabled { opacity: .5; cursor: default; }
-@media (width < 700px) {
+.vx-code-stage :disabled { color: var(--text-2); cursor: default; }
+@media (width < 760px) {
   .vx-code-stage.vx-scroll-stage { padding: var(--space-8); scrollbar-gutter: auto; }
 }

@@ -10,9 +10,10 @@ import { createActions } from '../core/actions.js';
 import { createPlayback } from '../core/playback.js';
 import { liveRegion, saveFocus } from '../core/a11y.js';
 import { strings } from './strings.js';
-import { button, topbar } from './topbar.js';
-import { figureTitle } from './figure-title.js';
-import { landing } from './landing.js';
+import { button, topbar, chapters, frameChapter } from './topbar.js';
+import { effectiveBasis, defaultStatus, evidenceCounts } from '../shared/evidence.js';
+import { statusBadge } from './status.js';
+import { landing, startActions } from './landing.js';
 import { createStory } from './story.js';
 import { createStage } from './stage.js';
 import { legend } from './legend.js';
@@ -102,37 +103,65 @@ export function mountShell(root, store, runtime) {
   const { get } = store;
   const { doc } = get();
   const { prefs, errors, motion } = runtime;
-  const phone = matchMedia('(width < 700px)');
+  const phone = matchMedia('(width < 760px)');
+  const wide = matchMedia('(width >= 1200px)');
+  const multiple = doc.views.filter(v => !v.hidden).length > 1;
+  const sidebar = h('aside', { class: 'vx-sidebar' });
+  const finished = new Set();
   const header = h('div', { class: 'vx-header' });
-  const hero = h('div');
-  const panel = h('div');
+  const intro = h('div', { class: 'vx-introduction' });
+  const panel = h('div', { class: 'vx-settings' });
   const cards = h('div', { class: 'vx-rail' });
   const article = h('div', { class: 'vx-story' }, panel, cards);
   const stageEl = h('div', { class: 'vx-stage' });
-  const toggle = button('legend', '', () => actions.legend());
-  const tools = h('div', { class: 'vx-tools' }, toggle);
-  const title = h('div');
-  let menuBadge;
+  const evidence = h('div', { class: 'vx-evidence' });
   const step = button('step-details', '', () => {
-    if (ui.legendOpen) close();
+    close();
     actions.openDetails('step');
   }, { 'aria-haspopup': 'dialog' });
   const bar = h('div', { class: 'vx-controls', dir: 'ltr', dataset: { vxPlayback: '' } });
-  const figure = h('section', { class: 'vx-figure' },
-    h('div', { class: 'vx-figure-head' }, title, tools), stageEl, bar);
+  const figure = h('section', { class: 'vx-figure' }, stageEl, bar);
   const work = h('section', { class: 'vx-work' }, article, figure);
+  const run = h('div', { class: 'vx-run' }, work);
   const details = h('aside', { class: 'vx-details', role: 'dialog', hidden: true });
   const live = h('div', { class: 'vx-live' });
   const announce = liveRegion(live);
   const modal = h('dialog', { class: 'vx-dialog' });
   root.className = 'vx-shell';
-  root.replaceChildren(header, h('main', null, hero, work), details, live, modal);
+  root.classList.toggle('vx-multiple', multiple);
+  root.replaceChildren(header, ...(multiple ? [sidebar] : []), h('main', null, intro, run), details, live, modal);
+  function navigation(state) {
+    if (!multiple || !wide.matches) return sidebar.replaceChildren();
+    const scroll = sidebar.querySelector('nav')?.scrollTop ?? 0;
+    sidebar.replaceChildren(chapters(state, ui));
+    sidebar.querySelector('nav').scrollTop = scroll;
+    frameChapter(sidebar);
+  }
+  function complete() {
+    const state = get();
+    if (finished.has(state.viewId) || state.tour) return;
+    finished.add(state.viewId);
+    navigation(state);
+  }
   const clock = createPlayback(key => actions.advance(key));
   const history = createHistory(store, hash => actions.applyHash(hash));
   const actions = createActions(store, commit);
   let booting = true;
   const whatif = createWhatIf(get, actions);
+  const statuses = Object.keys(evidenceCounts(doc));
   const ctx = {
+    get evidence() {
+      const basis = this.basis;
+      if (statuses.length === 1 && basis === effectiveBasis(doc)) return statuses[0];
+      return defaultStatus(basis, false);
+    },
+    get basis() {
+      const state = get();
+      const view = doc.views.find(v => v.id === state.viewId);
+      const cursor = cursorAt(state);
+      const scenario = cursor?.flow?.scenarios.find(s => s.id === cursor.scenarioId);
+      return effectiveBasis(doc, { view, flow: cursor?.flow, scenario });
+    },
     doc, externalLinks: doc.rendered.externalLinks !== false, checks: prefs.checks,
     get lang() { return get().lang; }, get dir() { return get().lang === 'ar' ? 'rtl' : 'ltr'; },
     ...createI18n({ strings: dictionary(runtime.views), getLang: () => get().lang }),
@@ -173,12 +202,14 @@ export function mountShell(root, store, runtime) {
     return stepsList({ ...state, cursors }, player, ui);
   }
   const ui = {
-    actions, get, ctx, stage, header, panel, whatif, edit: whatif.edit, close,
-    startTour, openOverlay, closeDetails, showChapter: () => story.show(),
+    actions, get, ctx, stage, header, motion, panel, whatif, edit: whatif.edit, close,
+    openPicker, closePicker, startTour, startActions, openOverlay, closeDetails, finished, complete, intro, evidence, showChapter: () => story.show(),
     get phone() { return phone.matches; },
-    more: false, options: false, legendOpen: false,
+    more: false, options: false,
     get inputsOpen() {
-      return get().disclosures[get().viewId] ?? ['algorithm', 'simulation', 'chart'].includes(cursorAt(get())?.kind);
+      const state = get();
+      return state.overlay === 'inputs' || (state.disclosures[state.viewId] ??
+        ['algorithm', 'simulation', 'chart'].includes(cursorAt(state)?.kind));
     },
     theme: () => actions.setTheme(themes[(themes.indexOf(get().theme) + 1) % themes.length]),
     language: () => actions.setLang(get().lang === 'ar' ? 'en' : 'ar')
@@ -189,18 +220,83 @@ export function mountShell(root, store, runtime) {
   Object.assign(actions, {
     more() { ui.more = !ui.more; actions.interrupt(); refresh(); },
     options() { closeDetails(); ui.options = !ui.options; refresh(); },
-    legend() { ui.legendOpen = !ui.legendOpen; actions.interrupt(); refresh(); },
-    disclose() { actions.setInputsOpen(!ui.inputsOpen); },
-    openInputs() { closeDetails(); actions.setInputsOpen(true); story.show(panel); },
+    disclose(event) {
+      if (event.currentTarget.getAttribute('aria-expanded') === 'true') actions.setInputsOpen(false);
+      else showInputs();
+    },
+    openInputs() { story.show(); showInputs(); },
     steps() { openOverlay('steps'); },
     playPause() { return get().playing ? actions.pause() : actions.play(); }
   });
   const transport = createTransport(bar, { actions, ctx, panel, get, stage: { player: playerForTransport },
     get phone() { return phone.matches; }, get options() { return ui.options; } });
   const inspect = createDetails(details, ui);
-  const story = createStory(root, work, figure, cards, ui);
+  const story = createStory(root, run, cards, ui);
   const keys = shortcuts(ui);
   let restoreFocus;
+
+  function showInputs() {
+    if (ui.phone) return openOverlay('inputs');
+    closeDetails();
+    actions.setInputsOpen(true);
+  }
+
+  // A reset button, validation message or smaller viewport can make an
+  // initially inline form too tall. Never open a modal just by loading a view.
+  function fitInputs(requested, wasInline) {
+    const fields = panel.querySelector('.vx-input-panel');
+    if (!fields || fields.hidden || get().overlay) return;
+    const rect = fields.getBoundingClientRect();
+    // In a non-sticky view a reader can scroll past the form. Only check
+    // its viewport position when opening it, not on an unrelated redraw.
+    const inView = requested ? rect.top >= header.offsetHeight && rect.bottom <= innerHeight :
+      rect.height <= innerHeight - header.offsetHeight;
+    if (!ui.phone && panel.scrollHeight <= panel.clientHeight && panel.scrollWidth <= panel.clientWidth &&
+        inView) return;
+    if (requested || wasInline) return openOverlay('inputs');
+    inputSize.disconnect();
+    fields.hidden = true;
+    panel.querySelector('[data-vx-action="inputs"]').setAttribute('aria-expanded', 'false');
+  }
+  const inputSize = new ResizeObserver(() => fitInputs(false, true));
+
+  let picker;
+  function openPicker(anchor, menu) {
+    closePicker();
+    picker = { anchor, menu };
+    const rect = anchor.getBoundingClientRect();
+    const width = Math.min(innerWidth - 24, Math.max(rect.width, 320));
+    menu.style.width = width + 'px';
+    menu.style.left = Math.max(12, Math.min(innerWidth - width - 12,
+      ctx.dir === 'rtl' ? rect.right - width : rect.left)) + 'px';
+    menu.hidden = false;
+    const above = rect.top - 20;
+    const below = innerHeight - rect.bottom - 20;
+    const flip = below < menu.scrollHeight && above > below;
+    menu.style.maxHeight = Math.max(144, flip ? above : below) + 'px';
+    menu.style.top = Math.max(12, Math.min(innerHeight - menu.offsetHeight - 12,
+      flip ? rect.top - menu.offsetHeight - 8 : rect.bottom + 8)) + 'px';
+    anchor.setAttribute('aria-expanded', 'true');
+    const selected = menu.querySelector('[aria-pressed="true"]');
+    selected?.focus({ preventScroll: true });
+    if (selected) menu.scrollTop = selected.offsetTop - menu.clientHeight / 2;
+  }
+  function closePicker(restore = false) {
+    if (!picker) return false;
+    const { anchor, menu } = picker;
+    picker = null;
+    menu.hidden = true;
+    anchor.setAttribute('aria-expanded', 'false');
+    if (restore) anchor.focus({ preventScroll: true });
+    return true;
+  }
+  function outsidePicker(event) {
+    if (picker && !picker.menu.contains(event.target) && !picker.anchor.contains(event.target)) closePicker();
+  }
+  on(document, 'click', outsidePicker, true);
+  on(document, 'focusin', outsidePicker);
+  on(window, 'scroll', () => closePicker(), { passive: true });
+  on(window, 'resize', () => closePicker());
 
   function closeDetails() {
     return actions.closeDetails();
@@ -230,6 +326,16 @@ export function mountShell(root, store, runtime) {
       restoreFocus = saveFocus(stageEl.firstElementChild);
       actions.interrupt();
     }
+    const inputs = get().overlay === 'inputs';
+    modal.classList.toggle('vx-sheet', inputs || ['chapters', 'intro'].includes(get().overlay));
+    modal.classList.toggle('vx-setup', inputs);
+    if (inputs) {
+      const recap = document.activeElement?.matches('[data-vx-action="change-inputs"]');
+      restoreFocus = () => {
+        const source = recap && cards.querySelector('[data-vx-action="change-inputs"]');
+        (source || panel.querySelector('[data-vx-action="inputs"]'))?.focus({ preventScroll: true });
+      };
+    }
     modal.setAttribute('aria-label', label);
     modal.replaceChildren(button('close', ctx.t('help.close'), close, {}, icon('close')), content);
     if (!modal.open) modal.showModal();
@@ -250,22 +356,14 @@ export function mountShell(root, store, runtime) {
       header.querySelector('[data-vx-action="more"]').focus();
       return true;
     }
-    else if (ui.legendOpen) {
-      ui.legendOpen = false;
+    else if (closePicker(true)) return true;
+    else if (ui.options) {
+      ui.options = false;
       refresh();
-      toggle.focus({ preventScroll: true });
+      bar.querySelector('[data-vx-action="options"]').focus({ preventScroll: true });
       return true;
     }
-    else if (panel.querySelector('.vx-menu:not([hidden])')) {
-      for (const menu of panel.querySelectorAll('.vx-menu')) {
-        menu.hidden = true;
-        menu.previousElementSibling?.setAttribute('aria-expanded', 'false');
-      }
-    } else if (ui.options) ui.options = false;
-    else if (get().details.open) return closeDetails();
-    else return false;
-    refresh();
-    return true;
+    return get().details.open ? closeDetails() : false;
   }
 
   function draw(state, old, name) {
@@ -285,38 +383,56 @@ export function mountShell(root, store, runtime) {
       return c.resolution !== before?.resolution || c.items !== before?.items || c.inputs !== before?.inputs;
     });
     const content = path || Boolean(state.tour) !== Boolean(old.tour) || old.pending !== state.pending;
+    const inputSheet = state.overlay === 'inputs';
     const rebuild = content || theme || name === 'ui' || name === 'input' || name === 'resetInputs' ||
+      inputSheet !== (old?.overlay === 'inputs') ||
       state.disclosures !== old.disclosures;
+    const wasInline = rebuild && !viewChanged && !!panel.querySelector('.vx-input-panel:not([hidden])');
     if (viewChanged) {
       ui.options = false;
-      ui.legendOpen = false;
       ui.more = false;
     }
     if (language || theme) ui.more = false;
+    if (language) {
+      const open = intro.querySelector('details')?.open;
+      intro.replaceChildren(landing(state, ui));
+      if (open) intro.querySelector('details').open = true;
+    }
     if (viewChanged || language || theme || name === 'ui' || Boolean(state.tour) !== Boolean(old.tour)) {
       header.replaceChildren(topbar(state, ui));
-      const nav = header.querySelector('nav');
-      const current = nav.querySelector('[aria-current=page]');
-      if (current) nav.scrollLeft += current.getBoundingClientRect().left - nav.getBoundingClientRect().left
-        + (current.offsetWidth - nav.clientWidth) / 2;
+      navigation(state);
     }
-    if (language || name === 'traceReady') hero.replaceChildren(landing(state, ui));
     if (rebuild) {
-      const heading = figureTitle(state, ui);
-      title.replaceChildren(heading.line);
-      menuBadge = heading.menuBadge;
-      toggle.title = ctx.t('story.tools');
-      toggle.setAttribute('aria-label', toggle.title);
-      toggle.replaceChildren(icon(ui.phone ? 'more' : 'legend'));
+      const badge = statusBadge(ctx.evidence, ctx);
+      if (badge && ctx.basis) badge.title = ctx.t('basis.' + ctx.basis);
+      evidence.replaceChildren(...(badge ? [badge] : []));
+      closePicker();
+      const panelScroll = panel.scrollTop;
+      inputSize.disconnect();
       panel.replaceChildren(storySetup(state, ui));
       if (cursor?.kind !== 'algorithm') whatif.bindReset(panel);
+      const fields = panel.querySelector('.vx-input-panel');
+      if (fields && inputSheet) {
+        // Keep the same dialog, scroll position and focus trap across edits.
+        const previous = modal.querySelector('.vx-input-panel');
+        if (old?.overlay === 'inputs' && previous) {
+          const top = previous.querySelector('.vx-action-body').scrollTop;
+          previous.replaceWith(fields);
+          fields.querySelector('.vx-action-body').scrollTop = top;
+        } else popup(h('section', null, h('h2', null, ctx.t('inputs.label')), fields), ctx.t('inputs.label'));
+      } else if (fields) {
+        inputSize.observe(panel);
+        inputSize.observe(fields);
+      }
+      panel.scrollTop = name === 'setInputsOpen' || viewChanged ? 0 : panelScroll;
       step.title = ctx.t('story.step');
       step.setAttribute('aria-label', step.title);
-      step.replaceChildren(icon('info'));
-      if (ui.phone) step.append(step.title);
+      step.replaceChildren(icon('info'), step.title);
     }
     root.dataset.vxGuided = String(Boolean(state.tour));
-    work.classList.toggle('vx-reading', Boolean(playerFor(state)));
+    const reading = Boolean(playerFor(state));
+    work.classList.toggle('vx-reading', reading);
+    work.classList.toggle('vx-graph', doc.views.find(v => v.id === state.viewId).type === 'graph');
     work.classList.toggle('vx-prose', !playerFor(state) && doc.views.find(v => v.id === state.viewId).type === 'notes');
     stage.update(state, old, name === 'showEntity' ? 'select' : name);
     if (Boolean(state.pending) !== Boolean(old?.pending) && !viewChanged) {
@@ -326,16 +442,15 @@ export function mountShell(root, store, runtime) {
       for (const pane of stage.panes()) pane.invoke('reveal', state.selection.id);
     }
     const player = playerForTransport();
-    step.hidden = !player;
-    const menu = legend(state, ui);
-    if (ui.phone && player) menu.prepend(step);
-    else if (!ui.phone && step.parentElement !== tools) tools.insertBefore(step, toggle);
-    if (menuBadge) menu.prepend(menuBadge);
-    toggle.hidden = !menu.childElementCount;
-    toggle.setAttribute('aria-expanded', String(ui.legendOpen));
-    tools.querySelector('.vx-menu')?.remove();
-    tools.append(menu);
     transport(state, player, rebuild);
+    const options = bar.querySelector('.vx-options');
+    const tools = legend(state, ui);
+    root.querySelector('.vx-view-options')?.remove();
+    if (player) {
+      options.dir = ctx.dir;
+      if (step.parentElement !== options) options.append(step);
+    }
+    if (tools.childElementCount) (player ? options : header.querySelector('.vx-menu')).append(tools);
     if (state.pending) {
       for (const pin of bar.querySelectorAll('.vx-marker')) pin.hidden = true;
     }
@@ -352,6 +467,13 @@ export function mountShell(root, store, runtime) {
     inspect(state, old, player);
     if (state.overlay !== old?.overlay) {
       switch (state.overlay) {
+        case 'inputs': break;
+        case 'chapters':
+          popup(chapters(state, ui, true), ctx.t('story.chapters'));
+          frameChapter(modal);
+          modal.querySelector('[aria-current="page"]')?.focus({ preventScroll: true });
+          break;
+        case 'intro': popup(landing(state, ui), ctx.t('start.title')); break;
         case 'steps': if (player) popup(stepsForOverlay(state, player), ctx.t('play.steps')); break;
         case 'search': popup(search(ui), ctx.t('top.search')); break;
         case 'help': popup(help(ui), ctx.t('help.title')); break;
@@ -362,6 +484,7 @@ export function mountShell(root, store, runtime) {
     }
     keys.setSingle(state.keys);
     clock.sync(player, state);
+    if (rebuild && !inputSheet) fitInputs(name === 'setInputsOpen', wasInline);
   }
 
   function commit(state, old, name) {
@@ -401,6 +524,14 @@ export function mountShell(root, store, runtime) {
       }
       return;
     }
+    const menu = event.target.closest?.('.vx-menu');
+    if (menu && ['ArrowDown', 'ArrowUp'].includes(event.code) && !event.target.matches('select,input')) {
+      const items = [...menu.querySelectorAll('button:enabled')].filter(el => el.getClientRects().length);
+      const next = items.indexOf(document.activeElement) + (event.code === 'ArrowDown' ? 1 : -1);
+      items[(next + items.length) % items.length]?.focus();
+      event.preventDefault();
+      return;
+    }
     if (event.code === 'Escape' && get().details.open) {
       event.preventDefault();
       closeDetails();
@@ -417,24 +548,44 @@ export function mountShell(root, store, runtime) {
   on(document, 'visibilitychange', () => { if (document.hidden) actions.interrupt(); });
   on(modal, 'cancel', event => { event.preventDefault(); close(); });
   on(modal, 'close', () => {
-    if (!modal.open) { modal.replaceChildren(); restoreFocus?.(); }
+    if (!modal.open) {
+      modal.classList.remove('vx-setup');
+      modal.replaceChildren();
+      restoreFocus?.();
+    }
   });
   on(document, 'click', event => {
     if (modal.open) return;
     if (get().details.open && !details.contains(event.target)) closeDetails();
-    if (ui.more && !header.contains(event.target)) actions.more();
-    if (ui.options && !bar.contains(event.target)) actions.options();
-    if (ui.legendOpen && !tools.contains(event.target)) {
-      ui.legendOpen = false;
-      toggle.setAttribute('aria-expanded', 'false');
-      tools.querySelector('.vx-menu').hidden = true;
+    if (ui.more && !header.contains(event.target)) {
+      ui.more = false;
+      header.querySelector('.vx-menu').hidden = true;
+      header.querySelector('[data-vx-action="more"]').setAttribute('aria-expanded', 'false');
+    }
+    if (ui.options && !event.target.closest('.vx-options, [data-vx-action="options"]')) {
+      ui.options = false;
+      bar.querySelector('.vx-options').hidden = true;
+      bar.querySelector('[data-vx-action="options"]').setAttribute('aria-expanded', 'false');
     }
   }, true);
-  on(tools, 'click', event => {
-    if (ui.legendOpen && event.target.closest('[data-vx-action="graph-fit"]')) close();
+  on(root, 'click', event => {
+    if (event.target.closest('[data-vx-action="graph-fit"]')) close();
   });
   on(phone, 'change', refresh);
-  on(globalThis, 'resize', () => stage.resize());
+  on(wide, 'change', () => {
+    if (get().overlay === 'chapters') close();
+    navigation(get());
+  });
+  on(globalThis, 'resize', () => {
+    frameChapter(sidebar);
+    stage.resize();
+  });
+  on(modal, 'click', event => {
+    if (event.target !== modal) return;
+    const r = modal.getBoundingClientRect();
+    if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) close();
+  });
+  window.history.scrollRestoration = 'manual';
   booting = false;
   commit(get(), null, 'boot');
   return { actions, stage, ctx, describe: () => describeItem(get(), stage) };

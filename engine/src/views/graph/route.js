@@ -53,7 +53,7 @@ function smooth(points) {
   let d = 'M' + xy(points[0]);
   for (let i = 1; i + 1 < points.length; i++) {
     const p = points[i], a = points[i - 1], b = points[i + 1];
-    const r = Math.min(10, distance(p, a) / 2, distance(p, b) / 2);
+    const r = Math.min(32, distance(p, a) / 2, distance(p, b) / 2);
     if (r) d += ' L' + xy(mix(p, a, r / distance(p, a))) + ' Q' + xy(p) + ' ' + xy(mix(p, b, r / distance(p, b)));
   }
   return d + ' L' + xy(points.at(-1));
@@ -146,9 +146,33 @@ export function route(a, b, boxes, bends = [], offset = 0) {
   const hit = boxes.find(box => box !== a && box !== b && crossesBox(points, box));
   const alternate = hit && detour(a, b, boxes, hit, points);
   if (alternate) points = alternate;
+  // Simple fan-outs have room for a continuous cubic between ranks.
+  // Keep the obstacle-tested bends when the swept area is occupied.
+  let d;
+  const start = points[0], end = points.at(-1);
+  const left = Math.min(start.x, end.x), top = Math.min(start.y, end.y);
+  const width = Math.abs(start.x - end.x), height = Math.abs(start.y - end.y);
+  if (a !== b && !offset && width && height && !hit &&
+      !boxes.some(box => box !== a && box !== b && intersects({ x: left, y: top, width, height }, box, 3))) {
+    const vertical = a.y + a.height <= b.y || b.y + b.height <= a.y;
+    const u = vertical ? { x: start.x, y: top + height / 2 } : { x: left + width / 2, y: start.y };
+    const v = vertical ? { x: end.x, y: top + height / 2 } : { x: left + width / 2, y: end.y };
+    const facing = vertical
+      ? start.y === (a.y < b.y ? a.y + a.height : a.y) && end.y === (a.y < b.y ? b.y : b.y + b.height)
+      : start.x === (a.x < b.x ? a.x + a.width : a.x) && end.x === (a.x < b.x ? b.x : b.x + b.width);
+    if (facing) {
+      d = 'M' + xy(start) + ' C' + xy(u) + ' ' + xy(v) + ' ' + xy(end);
+      // Plate placement, tangents and crossing checks use the same curve.
+      points = Array.from({ length: 17 }, (_, i) => {
+        const t = i / 16;
+        const mid = mix(u, v, t);
+        return mix(mix(mix(start, u, t), mid, t), mix(mid, mix(v, end, t), t), t);
+      });
+    }
+  }
   const lengths = [0];
   for (let i = 1; i < points.length; i++) lengths.push(lengths[i - 1] + distance(points[i], points[i - 1]));
-  return { points, d: smooth(points), lengths, exhausted: Boolean(hit && !alternate) };
+  return { points, d: d ?? smooth(points), lengths, exhausted: Boolean(hit && !alternate) };
 }
 
 /** @param {object} path @param {number} t @returns {object} */

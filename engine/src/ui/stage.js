@@ -85,6 +85,12 @@ export function createStage(el, store, runtime) {
     if (view && views[view.type]?.schema.figure) figures.add(mount(target, view, 'figure'));
   }
 
+  function stackPanes() {
+    if (!store.get().split) return;
+    const minimum = Math.max(0, ...mounted.map(item => item.invoke('minimumWidth') ?? 0));
+    el.classList.toggle('vx-stacked', minimum * mounted.length > el.clientWidth);
+  }
+
   function update(state, old, name) {
     const view = doc.views.find(v => v.id === state.viewId);
     const changed = new Set();
@@ -107,6 +113,7 @@ export function createStage(el, store, runtime) {
     } else {
       for (const field of ['lang', 'theme', 'selection']) if (state[field] !== old[field]) changed.add(field);
       if (cursor?.pos !== before?.pos) changed.add('pos');
+      if (name === 'restart' || name === 'seek' && cursor?.pos === -1) changed.add('reset');
       if (cursor?.resolution !== before?.resolution || state.paneKeys.some(key =>
         state.cursors.get(key)?.resolution !== old.cursors.get(key)?.resolution)) changed.add('cursor');
       if (cursor?.inputs !== before?.inputs || cursor?.generation !== before?.generation) changed.add('inputs');
@@ -122,6 +129,7 @@ export function createStage(el, store, runtime) {
         else if (changed.size) handle.invoke('update', changed);
       }
     }
+    stackPanes();
     const owner = focusOwner(state);
     const reach = owner === 'selection' ? state.reach : null;
     const spotlight = owner === 'tour' ? state.stops[state.tour.stop - 1].focus :
@@ -142,7 +150,10 @@ export function createStage(el, store, runtime) {
 
   return {
     el, update, mountFigure, panes: () => mounted,
-    resize() { for (const item of mounted) item.invoke('update', new Set(['size'])); },
+    resize() {
+      for (const item of mounted) item.invoke('update', new Set(['size']));
+      stackPanes();
+    },
     supports: method => mounted[0]?.supports(method),
     invoke: method => mounted[0]?.invoke(method),
     describe: selection => mounted[0]?.invoke('describe', selection),

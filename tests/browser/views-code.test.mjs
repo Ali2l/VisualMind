@@ -78,6 +78,26 @@ async function algorithm(page, assert) {
   if (code.desktop) {
     assert.equal(code.story, true);
     assert.ok(code.share > 0.32);
+    const clipped = await page.evaluate(() => {
+      const stage = document.querySelector('.vx-stage').getBoundingClientRect();
+      const panel = document.querySelector('.vx-algo-panel').getBoundingClientRect();
+      const body = document.querySelector('.vx-algo-body').getBoundingClientRect();
+      const issues = [];
+      for (let i = 0; i < VX.state().count; i++) {
+        VX.seek(i);
+        const cells = [...document.querySelectorAll('.vx-algo-body [data-vx-cell]')];
+        if (cells.length !== 8) issues.push([i, cells.length]);
+        for (const cell of cells) {
+          const r = cell.getBoundingClientRect();
+          if (!r.width || !r.height || r.left < Math.max(stage.left, body.left) - 1 ||
+              r.right > Math.min(stage.right, body.right) + 1 || r.top < Math.max(stage.top, body.top) - 1 ||
+              r.bottom > Math.min(stage.bottom, body.bottom, panel.top) + 1) issues.push([i, cell.dataset.vxCell]);
+        }
+      }
+      VX.seek(0);
+      return issues;
+    });
+    assert.deepEqual(clipped, []);
   }
   const result = await page.evaluate(() => {
     const root = document.querySelector('[data-vx-view=search]');
@@ -122,7 +142,7 @@ async function simulation(page, assert) {
     root.querySelector('[data-vx-action=reset]').click();
     await VX.settled();
     return [initial !== edited, stepped !== edited, picture() === edited, t,
-      root.querySelector('[data-vx-time]').textContent, !!root.querySelector('[data-vx-status=illustrative]')];
+      root.querySelector('[data-vx-time]').textContent, document.querySelectorAll('.vx-badge[data-vx-status=illustrative]').length === 1];
   });
   assert.deepEqual(result, [true, true, true, '0.008 s', '0.000 s', true]);
   const playback = await page.evaluate(async () => {

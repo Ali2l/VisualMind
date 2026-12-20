@@ -13,7 +13,7 @@
 .vd-range { unicode-bidi: isolate; }
 .vd-counts, .vd-path, .vd-range bdi[title] {
   font-family: var(--font-code);
-  font-size: var(--size-13);
+  font-size: var(--size-label);
   font-variant-numeric: tabular-nums;
 }
 .vd-counts > :first-child { color: var(--green-ink); }
@@ -48,23 +48,22 @@
 .vd-file.vx-highlight { outline: var(--focus-width) solid var(--focus); }
 .vd-detail > .vx-choices { margin-block-end: var(--space-8); }
 .vd-detail .vx-code { padding: var(--space-8); }
-.vd-detail .vx-code pre, .vd-detail .vx-code .vx-toolbar { font-size: var(--size-13); }
+.vd-detail .vx-code pre, .vd-detail .vx-code .vx-toolbar { font-size: var(--size-label); }
 .vd-detail .vx-code .vx-scroll { max-block-size: 52dvh; touch-action: pan-x pan-y; }
 .vd-detail .vx-hunk[data-vx-active="true"] {
-  border-inline-start: var(--space-4) solid var(--focus);
-  background: var(--blue-soft);
-  color: var(--blue-ink);
+  background: var(--soft);
+  color: var(--focus);
 }
 .vd-detail .vx-diff-grid > :nth-child(2n) { border-inline-start: var(--vx-line); }
 .vd-notes {
   margin-block-start: var(--space-16);
-  padding-inline-start: var(--space-12);
-  border-inline-start: var(--focus-width) solid var(--border);
+  padding-block-start: var(--space-8);
+  border-block-start: var(--vx-line);
 }
 .vd-notes > div { margin-block: var(--space-8); }
 .vd-notes p { margin-block: var(--space-4); }
 .vd-notes button { color: var(--blue-ink); font-family: var(--font-code); }
-@media (width < 700px) {
+@media (width < 760px) {
   .vd-browser { display: flex; flex-direction: column; }
   .vd-list {
     flex: none;

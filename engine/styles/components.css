@@ -1,7 +1,7 @@
 /* Shared controls and prose */
 :root { --vx-target: var(--space-32); }
 
-@media (width < 700px) {
+@media (width < 760px) {
   :root { --vx-target: 44px; }
 }
 
@@ -33,7 +33,7 @@
 
 :is(.vx-block, .vx-code, .vx-json) h3,
 :is(.vx-block, .vx-code, .vx-json) h3 bdi[lang] {
-  font-size: var(--size-16);
+  font-size: var(--size-step);
   font-weight: var(--weight-semibold);
 }
 
@@ -59,16 +59,16 @@
 }
 
 :is(.vx-toolbar, .vx-segments) button[aria-pressed="true"] {
-  color: var(--blue-ink);
-  background: var(--blue-soft);
-  border-color: var(--blue-solid);
+  color: var(--focus);
+  background: var(--soft);
+  border-color: var(--focus);
 }
 
 a.vx-link, button.vx-link {
   display: inline-block;
   background: none;
   border: none;
-  color: var(--blue-ink);
+  color: var(--focus);
   padding-inline: 0;
   text-align: start;
   text-decoration: underline;
@@ -102,7 +102,7 @@ a.vx-link, button.vx-link {
   padding-inline: var(--space-8);
   background: var(--surface-2);
   color: var(--text-2);
-  font: var(--size-label)/var(--line-body) var(--font-ui);
+  font: 500 var(--meta) var(--font-ui);
   border-radius: var(--radius-control);
 }
 
@@ -133,7 +133,7 @@ a.vx-link, button.vx-link {
 
 .vx-callout {
   --vx-tone: var(--blue-ink);
-  border-inline-start: var(--space-4) solid var(--vx-tone);
+  border-color: color-mix(in srgb, var(--vx-tone) 32%, var(--surface));
 }
 
 .vx-callout > header { padding-block-start: 0; color: var(--vx-tone); }
@@ -168,7 +168,7 @@ a.vx-link, button.vx-link {
   .vx-comparison { grid-template-columns: minmax(0, 1fr); }
 }
 
-@media (width < 700px) {
+@media (width < 760px) {
   .vx-comparison { grid-template-columns: minmax(0, 1fr); }
 }
 
@@ -184,7 +184,7 @@ a.vx-link, button.vx-link {
 .vx-card :is(p, li) .vx-link, .vx-option .vx-link { position: relative; }
 .vx-card:has(h3 .vx-link:hover), .vx-option:hover { border-color: var(--focus); }
 .vx-option, .vx-check { margin-block: var(--space-8); flex-wrap: nowrap; }
-.vx-check > input { flex: none; margin: 0; accent-color: var(--blue-solid); }
+.vx-check > input { flex: none; margin: 0; accent-color: var(--focus); }
 .vx-option > button { flex: none; }
 .vx-option [data-vx-status="ok"] { color: var(--green-ink); }
 .vx-option [data-vx-status="error"] { color: var(--red-ink); }
@@ -195,7 +195,7 @@ a.vx-link, button.vx-link {
 [data-vx-hue="red"] { color: var(--red-solid); }
 [data-vx-hue="cyan"] { color: var(--cyan-solid); }
 [data-vx-hue="gray"] { color: var(--gray-solid); }
-[data-vx-hue="yellow"] { color: var(--yellow-solid); }
+[data-vx-hue="yellow"] { color: var(--focus); }
 [data-vx-hue="teal"] { color: var(--teal-solid); }
 [data-vx-hue="pink"] { color: var(--pink-solid); }
 
@@ -219,9 +219,8 @@ a.vx-link, button.vx-link {
 }
 
 .vx-code-line[data-vx-active="true"] {
-  background: var(--yellow-soft);
-  border-inline-start: var(--space-4) solid var(--yellow-solid);
-  padding-inline-start: var(--space-4);
+  background: var(--soft);
+  color: var(--focus);
 }
 
 .vx-frame[data-vx-ours="false"] { color: var(--text-2); }
@@ -237,7 +236,7 @@ a.vx-link, button.vx-link {
 .vx-tok-number, .vx-tok-literal { color: var(--orange-ink); }
 .vx-tok-literal { font-weight: var(--weight-semibold); }
 .vx-tok-keyword { color: var(--purple-ink); }
-.vx-tok-function { color: var(--blue-ink); }
+.vx-tok-function { color: var(--focus); }
 .vx-tok-type { color: var(--teal-ink); }
 .vx-tok-property { color: var(--cyan-ink); }
 .vx-tok-punctuation { color: var(--text-2); }
@@ -256,7 +255,7 @@ a.vx-link, button.vx-link {
 .vx-note {
   white-space: normal;
   max-inline-size: 60ch;
-  font: var(--size-label)/var(--line-body) var(--font-ui);
+  font: var(--ui) var(--font-ui);
   color: var(--text-2);
 }
 
@@ -300,7 +299,7 @@ a.vx-link, button.vx-link {
 /* Inputs */
 .vx-inputs { grid-template-columns: minmax(0, 1fr); }
 .vx-inputs > button { justify-self: start; }
-.vx-input :is(input, select) { accent-color: var(--blue-solid); }
+.vx-input :is(input, select) { accent-color: var(--focus); }
 .vx-input input:is([type="text"], [type="number"]) { cursor: text; }
 .vx-input :is(input, select, .vx-segments)[aria-invalid="true"], .vx-input button[aria-invalid="true"] {
   border-color: var(--red-solid);
@@ -321,7 +320,7 @@ a.vx-link, button.vx-link {
   background: var(--gray-solid);
 }
 
-.vx-input input[role="switch"]:checked { background: var(--blue-soft); }
+.vx-input input[role="switch"]:checked { background: var(--soft); }
 .vx-input input[role="switch"]:checked::before {
   margin-inline-start: auto;
   background: var(--blue-solid);
@@ -330,7 +329,7 @@ a.vx-link, button.vx-link {
 .vx-input p { font-size: var(--size-label); color: var(--text-2); }
 .vx-validation, .vx-validation p { color: var(--red-ink); }
 
-.vx-dialog h2 { margin-block: 0 var(--space-12); font-size: var(--size-20); }
+.vx-dialog h2 { margin-block: 0 var(--space-12); font-size: var(--size-section); }
 .vx-search input, .vx-exports .vx-button {
   inline-size: 100%;
   min-block-size: var(--vx-target);
@@ -342,7 +341,7 @@ a.vx-link, button.vx-link {
 .vx-results, .vx-exports { display: grid; gap: var(--space-8); }
 .vx-results { margin-block-start: var(--space-12); }
 .vx-results .vx-button { text-align: start; flex-wrap: wrap; justify-content: flex-start; gap: var(--space-8); }
-.vx-results mark { background: var(--yellow-soft); color: var(--yellow-ink); }
+.vx-results mark { background: var(--soft); color: var(--focus); }
 .vx-shortcuts {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
@@ -361,7 +360,7 @@ a.vx-link, button.vx-link {
 :is(.vx-help, .vx-tour) .vx-check input {
   min-block-size: var(--vx-target);
   min-inline-size: var(--vx-target);
-  accent-color: var(--blue-solid);
+  accent-color: var(--focus);
 }
 .vx-edge-key { display: inline-flex; align-items: center; }
 .vx-edge-key i { inline-size: var(--space-32); border-block-start: var(--focus-width) solid currentColor; }
@@ -384,11 +383,21 @@ a.vx-link, button.vx-link {
   overflow-wrap: anywhere;
 }
 .vx-calculation { flex-direction: column; align-items: flex-start; }
-.vx-calculation output { color: var(--blue-ink); font-weight: var(--weight-semibold); }
+.vx-calculation output { color: var(--focus); font-weight: var(--weight-semibold); }
 .vx-watch { flex-wrap: wrap; }
 .vx-watch s { color: var(--text-2); }
-.vx-watch[data-vx-changed="true"] { background: var(--yellow-soft); }
+.vx-watch[data-vx-changed="true"] { background: var(--soft); }
 .vx-snapshots { display: grid; gap: var(--space-8); }
 @container (min-width: 480px) {
   .vx-snapshots:has(> :nth-child(2)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.vx-code pre, .vx-tree, .vx-sample { font: 500 var(--ui) var(--font-code); }
+.vx-input, .vx-block table { font: 400 var(--ui) var(--font-ui); }
+.vx-input :is(input, select, button), .vx-search input { min-block-size: 44px; }
+.vx-input input[role="switch"] { background: var(--border); }
+.vx-input input[role="switch"]:checked::before { background: var(--focus); }
+.vx-badge:is([data-vx-status="error"], [data-vx-status="success"], [data-vx-status="failure"],
+  [data-vx-status="verified"], [data-vx-status="checked"]) { color: var(--vx-accent); }
+.vx-badge:is([data-vx-status="inferred"], [data-vx-status="unknown"]) { color: var(--orange-ink); }
+.vx-badge:is([data-vx-status="proposed"], [data-vx-status="measured"]) { color: var(--purple-ink); }

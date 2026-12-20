@@ -10,7 +10,10 @@ async function load({ repoRoot, fixture, outDir, newPage }, lang, theme, width, 
     readFileSync(join(repoRoot, 'engine/styles', name + '.css'), 'utf8')).join('\n');
   const dagre = readFileSync(join(repoRoot, 'engine/vendor/dagre/dagre.min.js'), 'utf8');
   const data = JSON.parse(readFileSync(fixture('graph.doc.json'), 'utf8'));
-  if (detail) data.views = [{ ...data.views[1], scenario: 'ok' }];
+  if (detail) {
+    data.views = [{ ...data.views[1], scenario: 'ok' }];
+    data.flows['place-order'].scenarios[0].steps[0].badge = { client: { ar: 'سليم', en: 'Valid' } };
+  }
   const doc = JSON.stringify(data).replaceAll('<', '\\u003c');
   const file = join(outDir, `graph-${lang}-${theme}-${width}${detail ? '-detail' : ''}.html`);
   writeFileSync(file, `<!doctype html>
@@ -237,6 +240,7 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
         // Mount with no size, then expose and resize the stage without a window resize.
         main.hidden = false;
         await frames();
+        globalThis.fixture.seek(0);
         const desktop = innerWidth >= 700;
         if (desktop) main.style.inlineSize = '1050px';
         main.style.blockSize = desktop ? '500px' : 'calc(100dvh - 210px)';

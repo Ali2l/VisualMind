@@ -59,11 +59,11 @@ export function marksAt(model, cursor, flow, sample) {
   if (!r) return { marks: new Map(), participants, current: [], outside: [] };
   const failure = flow?.scenarios.find(s => s.id === r.scenarioId)?.failure;
   let failed;
-  const beats = r.beats.map(indices => indices.map(index => {
+  const beats = r.beats.map((indices, indexInPath) => indices.map(index => {
     const step = r.steps[index], link = connection(model, step);
     const ids = [link.from, link.to, link.edge].filter(Boolean);
-    for (const id of ids) participants.add(id);
-    if (step.id === failure?.step) failed = link.to;
+    if (indexInPath <= pos) for (const id of ids) participants.add(id);
+    if (failure?.step && step.id === failure.step) failed = link.to;
     return { ...link, step, ids };
   }));
 
@@ -93,16 +93,17 @@ export function marksAt(model, cursor, flow, sample) {
       const target = resolve(input.target);
       if (!target || !Object.hasOwn(r.inputs, input.id)) continue;
       const value = r.inputs[input.id];
-      if (input.type === 'toggle') {
-        if (value) mark(target).up = true;
-        else mark(target).down = true;
-      } else {
-        const option = input.options?.find(o => o.value === value);
-        mark(target).badges.push(option?.label ?? String(value));
-      }
+      // An off switch can mean "do not retry" or "no delay". It says
+      // nothing about the availability of the node it controls.
+      if (value === input.value || Array.isArray(value) && JSON.stringify(value) === JSON.stringify(input.value)) continue;
+      const option = input.options?.find(o => o.value === value);
+      (mark(target).inputs ??= []).push({ label: input.label, value, option: option?.label });
     }
     for (const link of beats[beat] ?? []) {
       const { step } = link;
+      const failurePoint = failure?.step && step.id === failure.step;
+      const packetStep = failurePoint || step.outcome === 'error'
+        ? { ...step, outcome: 'error', reason: failurePoint && failure.cause || step.label } : step;
       for (const id of step.focus ?? []) participants.add(resolve(id));
       if (link.outside && (link.from || link.to)) outside.push(step.id);
       if (link.from) {
@@ -112,7 +113,10 @@ export function marksAt(model, cursor, flow, sample) {
       if (link.to) {
         const target = mark(link.to);
         target.active = true;
-        if (link.local) (target.work ??= []).push(step.id);
+        if (link.local) {
+          if (packetStep.outcome === 'error') (target.packets ??= []).push(packetStep);
+          else (target.work ??= []).push(step.id);
+        }
         if (step.outcome !== 'ok') target.outcomes.push(step);
       }
       if (link.edge) {
@@ -120,8 +124,8 @@ export function marksAt(model, cursor, flow, sample) {
         mark(link.edge).outcomes.push(step);
       }
       if (link.from && link.to) {
-        current.push(link);
-        (mark(link.to).packets ??= []).push(step);
+        current.push({ ...link, step: packetStep });
+        (mark(link.edge ?? link.to).packets ??= []).push(packetStep);
       }
     }
     return { marks, participants, current, outside };
@@ -152,17 +156,18 @@ function short(text) {
 
 /** @param {object} step @param {object} ctx */
 export function packetBadge(step, ctx) {
-  const picked = ctx.tx(step.label);
-  const label = typeof step.label === 'string' ? short(picked.s) : { [picked.lang]: short(picked.s) };
+  const picked = ctx.tx(step.reason ?? step.label);
+  const text = picked.s.replace(/`([^`]+)`/g, '$1');
+  const label = typeof (step.reason ?? step.label) === 'string' ? short(text) : { [picked.lang]: short(text) };
   return h('span', { class: 'vg-packet', dir: ctx.dir, title: picked.s,
-    dataset: { vxStep: step.id, vxDocked: step.id, outcome: step.outcome } }, icon(step.kind), renderLabel(label, ctx));
+    dataset: { vxStep: step.id, vxDocked: step.id, outcome: step.outcome } }, icon(step.outcome === 'error' ? 'cross' : step.kind), renderLabel(label, ctx));
 }
 
 /** Keep the destination slot in the measured row during travel.
  * @param {HTMLElement} layer @param {object} link @param {SVGPathElement} stroke
- * @param {object} ctx @param {object} cursor @param {HTMLElement} dock @param {object} scope
+ * @param {object} ctx @param {HTMLElement} dock @param {object} scope
  */
-export function packet(layer, link, stroke, ctx, cursor, dock, scope) {
+export function packet(layer, link, stroke, ctx, dock, scope) {
   const { step, reverse } = link;
   const pill = dock.cloneNode(true);
   dock.style.visibility = 'hidden';
@@ -171,11 +176,12 @@ export function packet(layer, link, stroke, ctx, cursor, dock, scope) {
   layer.append(pill);
   const length = stroke.getTotalLength();
   function update(t) {
-    const p = stroke.getPointAtLength(length * (reverse ? 1 - t : t));
+    const progress = step.outcome === 'error' ? t * .5 : t;
+    const p = stroke.getPointAtLength(length * (reverse ? 1 - progress : progress));
     pill.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -50%)`;
   }
   update(0);
-  ctx.motion.tween({ scope, ms: moveMs(cursor.resolution, cursor.pos) / (ctx.speed || 1),
+  ctx.motion.tween({ scope, ms: 360,
     ease: t => t * t * (3 - 2 * t), update, done() {
       pill.remove();
       dock.style.visibility = '';

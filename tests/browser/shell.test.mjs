@@ -11,7 +11,7 @@ const settle = page => page.evaluate(async () => { await VX.ready; await VX.sett
 
 async function open(env, name, options = {}) {
   const { assemblePage } = await import('../../scripts/lib/page.mjs');
-  const raw = JSON.parse(readFileSync(join(env.repoRoot, 'examples/flow-notes.vx.json'), 'utf8'));
+  const raw = JSON.parse(readFileSync(join(env.repoRoot, options.demo ?? 'examples/flow-notes.vx.json'), 'utf8'));
   if (options.manual) delete raw.flows.booking.scenarios[2].given;
   if (options.guided) {
     raw.flows.booking.inputs[1].target = 'db';
@@ -24,7 +24,7 @@ async function open(env, name, options = {}) {
   const { html } = await assemblePage({ doc, rootDir: env.repoRoot, embedFont: false });
   const path = join(env.outDir, 'shell-' + name + '.html');
   writeFileSync(path, html);
-  const page = await env.newPage(options.mobile ? { width: 390, height: 844, mobile: true } : {});
+  const page = await env.newPage(options.mobile ? { width: 390, height: options.height ?? 844, mobile: true } : {});
   await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `
     globalThis.violations = [];
     document.addEventListener('securitypolicyviolation', event => violations.push(event.violatedDirective));
@@ -44,12 +44,16 @@ async function clean(page, assert) {
 
 // The driver normally centres its target by scrolling the document. Click
 // the control at its pinned position so this does not imitate a reader scroll.
-async function pressPinned(page, name) {
+async function pressPinned(page, name, selector = '[data-vx-playback] ' + control(name)) {
   const point = await page.evaluate(selector => {
-    const box = document.querySelector('[data-vx-playback] ' + selector).getBoundingClientRect();
-    if (!box.width || box.top < 0 || box.bottom > innerHeight) throw new Error('Unreachable ' + selector);
-    return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
-  }, control(name));
+    const target = document.querySelector(selector);
+    const box = target.getBoundingClientRect();
+    const x = box.left + box.width / 2, y = box.top + box.height / 2;
+    if (!box.width || box.top < 0 || box.bottom > innerHeight || !target.contains(document.elementFromPoint(x, y))) {
+      throw new Error('Unreachable ' + selector);
+    }
+    return { x, y };
+  }, selector);
   await page.click(point);
 }
 
@@ -59,17 +63,29 @@ async function physicalRestart(page) {
   })));
 }
 
+async function closeInputs(page) {
+  const sheet = await page.evaluate(() => !!document.querySelector('dialog.vx-setup[open]'));
+  if (sheet) await page.click('dialog.vx-setup[open] ' + control('close'));
+  else await pressPinned(page, 'inputs', '.vx-setup ' + control('inputs'));
+}
+
 function guidedCase(mobile, lang) {
   const size = mobile ? '390x844' : '1440x900';
   return {
-    name: 'shell hero, item details, search, help, tour and what-if ' + lang + ' ' + size,
+    name: 'shell introduction, item details, search, help, tour and what-if ' + lang + ' ' + size,
     async run(env) {
       const { assert } = env;
       const page = await open(env, lang + '-' + size, { mobile, hash: 'motion=instant&lang=' + lang, guided: true });
       const visible = selector => page.evaluate(s => !!document.querySelector(s)?.getClientRects().length, selector);
       assert.equal((await state(page)).tour, null);
       assert.equal(await visible('[data-vx-prediction]'), false);
-      assert.ok(await visible('[data-vx-landing]'));
+      if (mobile) {
+        await page.click(control('more'));
+        await page.click(control('intro'));
+        assert.ok(await visible('dialog[open] [data-vx-landing]'));
+        await page.press('Escape');
+      } else assert.ok(await visible('[data-vx-landing]'));
+      await page.click(control('more'));
       await page.click(control('start-play'));
       await page.waitFor('VX.state().playing && VX.state().position === 0');
       await page.click('.vx-notes ' + control('entity'));
@@ -99,9 +115,21 @@ function guidedCase(mobile, lang) {
       await page.click('.vx-setup ' + control('inputs'));
       await page.click('.vx-setup [data-vx-input="offline"]');
       await page.waitFor('VX.state().flow.scenario === "down"');
+      if (mobile) {
+        const unreachable = await page.evaluate(() => {
+          const sheet = document.querySelector('dialog.vx-setup[open]');
+          const controls = sheet.querySelectorAll('button, input, select, textarea, a[href], summary');
+          return [...controls].filter(el => !el.hidden).flatMap(el => {
+            const r = el.getBoundingClientRect();
+            const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            return r.width && r.height && el.contains(hit) ? [] : [el.dataset.vxInput ?? el.dataset.vxAction];
+          });
+        });
+        assert.deepEqual(unreachable, []);
+      }
       await page.click('.vx-setup ' + control('inputs-reset'));
       await page.waitFor('VX.state().flow.scenario === "ok"');
-      await page.click('.vx-setup ' + control('inputs'));
+      await closeInputs(page);
       await page.press('k', { ctrl: true });
       await page.type(control('query'), 'Failure cases');
       await page.click('dialog [data-vx-type="view"]');
@@ -146,6 +174,7 @@ export const tests = [
         location.protocol, Boolean(document.querySelector('#vx-root > p')), document.documentElement.dir
       ]), ['file:', false, 'rtl']);
       assert.equal((await state(page)).position, -1);
+      await page.click(control('more'));
       await page.click(control('start-pick'));
       await pressPinned(page, 'next');
       assert.equal((await state(page)).position, 0);
@@ -154,6 +183,7 @@ export const tests = [
       await pressPinned(page, 'steps');
       await page.click('[data-vx-action="seek-step"][data-vx-step="2"]');
       assert.equal((await state(page)).position, 2);
+      await pressPinned(page, 'options');
       await pressPinned(page, 'restart');
       assert.equal((await state(page)).position, -1);
       await pressPinned(page, 'play');
@@ -176,8 +206,9 @@ export const tests = [
       await page.evaluate(() => document.querySelector('[data-vx-action="seek"]').focus());
       await page.press('ArrowRight');
       await page.waitFor('VX.state().position === 0');
-      await page.click(control('inputs'));
-      await page.click('[data-vx-input="seats"]');
+      await pressPinned(page, 'inputs', '.vx-setup ' + control('inputs'));
+      await pressPinned(page, 'seats', '.vx-setup [data-vx-input="seats"]');
+      assert.equal(await page.evaluate(() => document.activeElement.dataset.vxInput), 'seats');
       await physicalRestart(page);
       assert.equal((await state(page)).position, 0);
       await clean(page, assert);
@@ -187,7 +218,7 @@ export const tests = [
     name: 'shell document scroll and VX.seek follow the same card',
     async run(env) {
       const page = await open(env, 'scroll', { hash: 'lang=en&motion=instant' });
-      await page.evaluate(() => document.querySelector('[data-vx-card="2"]').scrollIntoView({ block: 'start' }));
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight - innerHeight - 144));
       await page.waitFor('VX.state().position === 2');
       env.assert.equal((await state(page)).flow.position, 2);
       await page.evaluate(() => VX.seek(0));
@@ -212,11 +243,14 @@ export const tests = [
       });
       await page.waitFor('VX.state().position === 1 && VX.state().playing');
       const point = await page.evaluate(() => {
-        const box = document.querySelector('[data-vx-card="1"]').getBoundingClientRect();
-        return { x: box.left + box.width / 2, y: box.top + 100 };
+        const card = document.querySelector('[data-vx-card="1"][aria-current="step"]');
+        const box = card.getBoundingClientRect();
+        const rail = card.closest('.vx-rail').getBoundingClientRect();
+        if (box.top < rail.top || box.bottom > rail.bottom) throw new Error('Active step outside story');
+        return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
       });
-      env.assert.ok(point.y > 0 && point.y < 300);
-      await page.wheel(point, { deltaY: 90 });
+      env.assert.ok(point.y > 56 && point.y < 900);
+      await page.wheel(point, { deltaY: 48 });
       await page.waitFor('!VX.state().playing');
       env.assert.equal((await state(page)).position, 1);
       await clean(page, env.assert);
@@ -234,11 +268,11 @@ export const tests = [
       await page.evaluate(() => VX.seek(0));
       await settle(page);
       const first = await geometry();
-      await page.evaluate(() => document.querySelector('[data-vx-card="1"]').scrollIntoView({ block: 'start' }));
+      await page.evaluate(() => window.scrollBy(0, 144));
       await page.waitFor('VX.state().position === 1');
       const second = await geometry();
       env.assert.ok(second.y > first.y && Math.abs(first.top - second.top) < 2);
-      env.assert.ok(second.top >= 0 && second.top < 100 && second.height > 330 && second.height < 420);
+      env.assert.ok(second.top >= 96 && second.top <= 108 && second.height >= 286 && second.height < 420);
       env.assert.ok(second.title >= second.bottom && second.title < 844);
       await clean(page, env.assert);
     }
@@ -269,10 +303,10 @@ export const tests = [
       const { assert } = env;
       const page = await open(env, 'inputs', { manual: true, hash: 'lang=en' });
       await page.evaluate(() => VX.seek(3));
-      await page.click(control('inputs'));
+      await pressPinned(page, 'inputs', '.vx-setup ' + control('inputs'));
       await page.evaluate(() => {
         const field = document.querySelector('[data-vx-input="seats"]');
-        field.focus();
+        field.focus({ preventScroll: true });
         field.value = '0';
         field.dispatchEvent(new Event('input', { bubbles: true }));
       });
@@ -280,12 +314,17 @@ export const tests = [
       const edited = await state(page);
       assert.equal(edited.position, 1);
       assert.equal(edited.flow.fork, 2);
-      assert.match(await page.evaluate(() => document.querySelector('[data-vx-why]').textContent), /Scenario: Empty request/);
+      await settle(page);
       assert.match(await page.evaluate(() => document.querySelector('.vx-caption-note').textContent), /after step 2/);
-      await page.click(control('inputs'));
+      await closeInputs(page);
+      await pressPinned(page, 'scenarios', '.vx-setup ' + control('scenarios'));
+      const why = () => page.evaluate(() => document.querySelector('.vx-scenarios:not([hidden]) [data-vx-why]').textContent);
+      assert.match(await why(), /Scenario: Empty request/);
       await page.click('[data-vx-action="scenario"][data-vx-scenario="down"]');
       assert.equal((await state(page)).flow.pick, 'manual');
-      assert.match(await page.evaluate(() => document.querySelector('[data-vx-why]').textContent), /Picked by hand/);
+      await settle(page);
+      await pressPinned(page, 'scenarios', '.vx-setup ' + control('scenarios'));
+      assert.match(await why(), /Picked by hand/);
       await page.click(control('follow'));
       assert.equal((await state(page)).flow.scenario, 'ok');
       assert.equal((await state(page)).flow.pick, 'auto');
@@ -297,13 +336,11 @@ export const tests = [
     async run(env) {
       const { assert } = env;
       const page = await open(env, 'preferences');
-      await page.click(control('more'));
       await page.click(control('lang'));
-      await page.click(control('more'));
       await page.click(control('theme'));
       const presentation = () => page.evaluate(() => [
         document.documentElement.lang, document.documentElement.dir, document.documentElement.dataset.theme,
-        document.querySelector('.vx-figure-title h2 [lang="en"]:not([aria-hidden])')?.textContent
+        document.querySelector('.vx-chapters [aria-current="page"] .vx-chapter-name [lang="en"]:not([aria-hidden])')?.textContent
       ]);
       assert.deepEqual(await presentation(), ['en', 'ltr', 'light', 'How booking works']);
       await clean(page, assert);
@@ -339,6 +376,7 @@ export const tests = [
       const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
         document.body.scrollWidth <= innerWidth && innerWidth === 390 && innerHeight === 844);
       assert.ok(await fits());
+      await page.click(control('more'));
       await page.click(control('start-pick'));
       await pressPinned(page, 'next');
       assert.equal((await state(page)).position, 0);
@@ -351,6 +389,182 @@ export const tests = [
       assert.equal((await state(page)).position, -1);
       assert.ok(await fits());
       await clean(page, assert);
+    }
+  },
+  {
+    name: 'shell request overview fits and centres before playback and after restart at 1440 by 900',
+    async run(env) {
+      const page = await open(env, 'overview-fit', {
+        demo: 'examples/demos/3-request-lifecycle.vx.json', hash: 'motion=instant'
+      });
+      for (const lang of ['ar', 'en']) {
+        const result = await page.evaluate(async lang => {
+          VX.lang(lang);
+          window.scrollTo(0, 0);
+          await document.fonts.ready;
+          const stage = document.querySelector('.vg-stage');
+          const checks = [];
+          async function check() {
+            await VX.settled();
+            const r = stage.getBoundingClientRect();
+            const nodes = [...stage.querySelectorAll('.vg-object')];
+            const boxes = [...nodes, ...stage.querySelectorAll('.vg-edge')].map(el => el.getBoundingClientRect());
+            const left = Math.min(...boxes.map(b => b.left)) - r.left;
+            const right = r.right - Math.max(...boxes.map(b => b.right));
+            const top = Math.min(...boxes.map(b => b.top)) - r.top;
+            const bottom = r.bottom - Math.max(...boxes.map(b => b.bottom));
+            checks.push({ pos: VX.state().position, nodes: nodes.length, height: r.height,
+              inside: boxes.every(b => b.width && b.height) && Math.min(left, right, top, bottom) >= -1,
+              centered: Math.abs(left - right) < 2 && Math.abs(top - bottom) < 2 });
+          }
+          await check();
+          VX.next();
+          await check();
+          VX.restart();
+          await check();
+          return { width: innerWidth, height: innerHeight, checks };
+        }, lang);
+        env.assert.deepEqual([result.width, result.height], [1440, 900]);
+        env.assert.deepEqual(result.checks.map(c => c.pos), [-1, 0, -1]);
+        env.assert.ok(result.checks[0].height < result.checks[2].height);
+        for (const c of result.checks) env.assert.ok(c.nodes === 4 && c.inside && c.centered, lang + JSON.stringify(c));
+      }
+      await clean(page, env.assert);
+    }
+  },
+  {
+    name: 'shell request cards and endpoints remain reachable above the phone player',
+    async run(env) {
+      const page = await open(env, 'phone-cards', {
+        mobile: true, demo: 'examples/demos/3-request-lifecycle.vx.json', hash: 'motion=instant'
+      });
+      const issues = await page.evaluate(async () => {
+        const issues = [];
+        for (const lang of ['ar', 'en']) {
+          VX.lang(lang);
+          for (let i = 0; i < VX.state().count; i++) {
+            VX.seek(i);
+            await VX.settled();
+            const card = document.querySelector('.vx-step-card[aria-current="step"]');
+            const rail = card.closest('.vx-rail');
+            const r = rail.getBoundingClientRect();
+            const player = document.querySelector('[data-vx-playback]').getBoundingClientRect();
+            const stage = document.querySelector('.vx-figure').getBoundingClientRect();
+            const start = card.getBoundingClientRect();
+            if (start.height > rail.clientHeight - 8) rail.scrollTop += start.bottom - r.bottom + 4;
+            const end = card.getBoundingClientRect();
+            const endpoints = [...card.querySelectorAll('.vx-endpoints')];
+            if (!start.height || r.top < stage.bottom - 1 || r.bottom > player.top + 1 ||
+                start.top < r.top - 1 || end.bottom > r.bottom + 1 || !endpoints.length ||
+                endpoints.some(el => el.getBoundingClientRect().bottom > player.top + 1)) issues.push([lang, i]);
+          }
+        }
+        return issues;
+      });
+      env.assert.deepEqual(issues, []);
+      await clean(page, env.assert);
+    }
+  },
+  {
+    name: 'shell phone viewport expansion preserves the last step and scroll range',
+    async run(env) {
+      const page = await open(env, 'resize', { mobile: true, height: 724, hash: 'motion=instant' });
+      const end = () => page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      const last = (await state(page)).count - 1;
+      await end();
+      await page.waitFor('VX.state().position === VX.state().count - 1');
+      const before = await page.evaluate(() => [innerWidth, innerHeight, scrollY]);
+      env.assert.deepEqual(before.slice(0, 2), [390, 724]);
+      await page.setViewport({ width: 390, height: 804, mobile: true });
+      await page.waitFor('innerHeight === 804');
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      await settle(page);
+      const atEnd = () => page.evaluate(() => {
+        const title = document.querySelector('[aria-current="step"] h2').getBoundingClientRect();
+        const player = document.querySelector('[data-vx-playback]').getBoundingClientRect();
+        return [VX.state().position, scrollY, Math.abs(document.documentElement.scrollHeight - scrollY - innerHeight) <= 1,
+          title.top >= document.querySelector('.vx-figure').getBoundingClientRect().bottom &&
+          title.bottom <= player.top && Math.abs(player.bottom - innerHeight) <= 1];
+      });
+      env.assert.deepEqual(await atEnd(), [last, before[2], true, true]);
+      await page.evaluate(() => window.scrollBy(0, -144));
+      await page.waitFor('VX.state().position === VX.state().count - 2');
+      await end();
+      await page.waitFor('VX.state().position === VX.state().count - 1');
+      env.assert.deepEqual(await atEnd(), [last, before[2], true, true]);
+      await clean(page, env.assert);
+    }
+  },
+  ...[false, true].map(mobile => ({
+    name: 'shell English and Arabic type scale ' + (mobile ? 'phone' : 'desktop'),
+    async run(env) {
+      const page = await open(env, mobile ? 'sizes-phone' : 'sizes-desktop', {
+        mobile, demo: 'examples/demos/3-request-lifecycle.vx.json', hash: 'motion=instant'
+      });
+      for (const lang of ['ar', 'en']) {
+        const allowed = lang === 'ar' ? [13, 15, 17, 19, 24, mobile ? 28 : 34] :
+          [12, 14, 16, 18, 22, mobile ? 26 : 32];
+        const result = await page.evaluate(async ({ allowed, lang }) => {
+          VX.lang(lang);
+          const doc = JSON.parse(document.getElementById('vx-doc').textContent);
+          const invalid = new Set();
+          const sizes = new Set();
+          for (const view of doc.views.filter(v => !v.hidden)) {
+            VX.go(view.id);
+            await VX.settled();
+            if (VX.state().view !== view.id || VX.state().lang !== lang) throw new Error('Unexpected page state');
+            if (VX.state().count) VX.seek(0);
+            await VX.settled();
+            await document.fonts.ready;
+            for (const el of document.querySelectorAll('.vx-shell *')) {
+              if (!el.getClientRects().length) continue;
+              if (!el.matches('input:not([type=range]), select, textarea') &&
+                  ![...el.childNodes].some(n => n.nodeType === Node.TEXT_NODE && n.data.trim())) continue;
+              const style = getComputedStyle(el);
+              if (style.visibility !== 'visible') continue;
+              const size = parseFloat(style.fontSize);
+              sizes.add(size);
+              if (!allowed.includes(size)) invalid.add([view.id, el.tagName, el.className, size].join(' '));
+            }
+            if (view.id === 'overview' && /Down|متوقف/.test(document.querySelector('.vg-stage').innerText)) {
+              throw new Error('Success path reported an outage');
+            }
+          }
+          return { invalid: [...invalid], sizes: [...sizes] };
+        }, { allowed, lang });
+        env.assert.deepEqual(result.invalid, []);
+        env.assert.ok(result.sizes.includes(allowed[1]) && result.sizes.includes(allowed[2]));
+      }
+      await clean(page, env.assert);
+    }
+  })),
+  {
+    name: 'shell chapter names wrap in full at 1440 pixels',
+    async run(env) {
+      const page = await open(env, 'chapters', { demo: 'examples/demos/3-request-lifecycle.vx.json' });
+      for (const lang of ['ar', 'en']) {
+        const result = await page.evaluate(async lang => {
+          VX.lang(lang);
+          await VX.settled();
+          await document.fonts.ready;
+          const views = JSON.parse(document.getElementById('vx-doc').textContent).views.filter(v => !v.hidden);
+          const names = [...document.querySelectorAll('.vx-sidebar .vx-chapter-name')];
+          const clipped = names.filter(name => {
+            const label = name.querySelector('bdi[lang]:not([aria-hidden])');
+            const button = name.closest('button');
+            return !label || !label.textContent.trim() || [button, name, label].some(el => {
+              const style = getComputedStyle(el);
+              return !el.getClientRects().length || style.textOverflow === 'ellipsis' ||
+                parseInt(style.webkitLineClamp, 10) > 0 || el.scrollWidth > el.clientWidth + 1 ||
+                el.scrollHeight > el.clientHeight + 1;
+            });
+          });
+          return [innerWidth, views.length, names.length, clipped.map(el => el.textContent)];
+        }, lang);
+        env.assert.ok(result[1] > 1);
+        env.assert.deepEqual(result, [1440, result[1], result[1], []]);
+      }
+      await clean(page, env.assert);
     }
   },
   {

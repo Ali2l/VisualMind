@@ -7,6 +7,8 @@
   padding-block: var(--space-24);
 }
 .vx-stage-card {
+  scroll-snap-align: none start;
+  scroll-margin-inline-start: 16px;
   flex: none;
   inline-size: var(--card);
   padding: var(--space-12);
@@ -15,7 +17,7 @@
   border: var(--border-width) solid var(--border);
   cursor: pointer;
 }
-.vx-stage-card[data-vx-state="active"] { border-color: var(--yellow-solid); }
+.vx-stage-card[data-vx-state="active"] { border-color: var(--focus); box-shadow: 0 0 0 4px var(--halo); }
 .vx-stage-card[data-vx-state="upcoming"] { border-style: dashed; color: var(--text-2); }
 .vx-flow-view .vx-stage-title[data-vx-key] {
   justify-content: start;
@@ -34,7 +36,7 @@
   align-self: center;
   color: var(--text-2);
 }
-.vx-stage-op .vx-arrow { font-size: var(--size-28); color: var(--cyan-solid); }
+.vx-stage-op .vx-arrow { font-size: var(--size-section); color: var(--cyan-solid); }
 .vx-stage-values {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 232px), 1fr));

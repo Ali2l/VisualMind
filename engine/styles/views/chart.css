@@ -10,10 +10,10 @@
 .vx-chart-axes > span { display: block; padding-inline: var(--space-8); font-weight: var(--weight-semibold); }
 .vx-chart-axes > span:last-child { text-align: center; }
 .vx-chart-area { overflow: auto; max-block-size: 60vh; }
-.vx-chart-svg { display: block; font: var(--size-13) var(--font-ui); font-variant-numeric: tabular-nums; }
+.vx-chart-svg { display: block; font: var(--size-label) var(--font-ui); font-variant-numeric: tabular-nums; }
 .vx-chart-svg text { fill: var(--text); }
 .vx-chart-grid path { stroke: var(--border); fill: none; }
-.vx-chart-note { stroke: var(--yellow-soft); stroke-width: 8; paint-order: stroke; font-weight: var(--weight-semibold); }
+.vx-chart-note { stroke: var(--soft); stroke-width: 8; paint-order: stroke; font-weight: var(--weight-semibold); }
 .vx-chart-cross { stroke: var(--focus); stroke-dasharray: 4 3; fill: none; pointer-events: none; }
 .vx-chart-ring { stroke: var(--focus); stroke-width: 2; fill: none; pointer-events: none; }
 .vx-chart-scale {

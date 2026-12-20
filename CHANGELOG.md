@@ -2,8 +2,12 @@
 
 ## Unreleased
 
-- Switched generated pages to Story mode with chapter navigation, a pinned figure,
-  scroll-driven step cards, inline inputs and item details that open on demand.
+- Adopted the Palm light and dark themes across all eleven views. Added a compact
+  introduction, wrapping chapter sidebar, scenario picker, scroll-driven steps,
+  inline inputs and a player that stays at the bottom on phones.
+- Updated graph nodes, routing, visit and failure marks. Changed inputs show their
+  authored labels and values. Disabled toggles no longer imply an outage.
+- Added browser test file selection and parallel execution in isolated browsers.
 - Added local Thmanyah families for Arabic and the `font.arabic` preference.
   Pages fall back to Vazirmatn and system Arabic fonts.
 

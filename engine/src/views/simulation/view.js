@@ -111,7 +111,8 @@ function create(host) {
   };
 
   function labels() {
-    top.replaceChildren(basisBadge('illustrative', ctx));
+    top.replaceChildren();
+    if (ctx.basis !== 'illustrative') top.append(basisBadge('illustrative', ctx));
     const action = (name, fn) => h('button', {
       type: 'button', dataset: { vxAction: name }, onclick: fn
     }, t('sim.' + name));

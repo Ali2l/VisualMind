@@ -5,8 +5,8 @@ import { defaultStatus, effectiveBasis } from '../shared/evidence.js';
 import { button } from './topbar.js';
 
 /** @param {object} state @param {object} ui */
-export function legend(state, { ctx, actions, legendOpen, stage }) {
-  const tools = h('div', { class: 'vx-menu', hidden: !legendOpen });
+export function legend(state, { ctx, actions, stage }) {
+  const tools = h('div', { class: 'vx-view-options', role: 'group', 'aria-label': ctx.t('story.tools') });
   for (const pane of stage.panes()) {
     if (pane.toolMenu.childElementCount) tools.append(pane.toolMenu);
   }
@@ -38,7 +38,7 @@ export function legend(state, { ctx, actions, legendOpen, stage }) {
     for (const [i, step] of (c.resolution?.steps ?? []).entries()) {
       if (state.pending && c.resolution.beatOf[i] > c.pos) break;
       if (step.outcome && step.outcome !== 'ok') entries.set(step.outcome, ctx.t('outcome.' + step.outcome));
-      if (step.status && step.status !== defaultStatus(basis, true)) entries.set(step.status, ctx.t('status.' + step.status));
+      if (step.status && step.status !== defaultStatus(basis, false)) entries.set(step.status, ctx.t('status.' + step.status));
     }
   }
   for (const el of stage.el.querySelectorAll('[data-vx-status]')) {

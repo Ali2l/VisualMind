@@ -3,21 +3,31 @@ import { rovingTabindex } from '../../core/a11y.js';
 import { dataText, renderLabel } from '../../core/rich.js';
 import { effectiveBasis } from '../../shared/evidence.js';
 import { own } from '../../shared/shapes.js';
-import { basisBadge, outcomeBadge } from '../../ui/status.js';
+import { basisBadge, itemBadge, outcomeBadge, paneBadge } from '../../ui/status.js';
 import { button } from '../../ui/topbar.js';
 import { renderJson } from '../../ui/json-view.js';
 import { caption } from '../../ui/caption.js';
+import { nodeFace } from '../graph/card.js';
 import { layout } from '../graph/layout.js';
 import { intersects } from '../graph/route.js';
 import { marksAt, beatPlayer } from '../graph/packets.js';
 import { compareModel, graphUnion } from './model.js';
 
-function geometry(model) {
-  const nodes = new Map(), edgeLabels = new Map();
-  for (const node of model.nodes) nodes.set(node.id, { width: 184, height: 80 });
-  for (const group of model.groups) nodes.set(group.id, { width: 184, height: 44 });
-  for (const edge of model.edges) edgeLabels.set(edge.key, { width: edge.label ? 144 : 88, height: 44 });
-  return layout(model, { nodes, edgeLabels });
+// Measure the actual labels, marks and evidence before routing. For an
+// aligned pair, each slot must fit the larger of its two controls.
+function geometry(root, model, projections) {
+  const nodes = new Map(), titles = new Map(), edgeLabels = new Map();
+  const bin = h('div', { class: 'vc-world vc-sizing', 'aria-hidden': true });
+  for (const { controls } of projections) bin.append(...controls.values());
+  root.append(bin);
+  for (const { controls } of projections) for (const [id, el] of controls) {
+    const sizes = el.dataset.vxEdge ? edgeLabels : el.dataset.vxGroup ? titles : nodes;
+    const prior = sizes.get(id);
+    sizes.set(id, { width: Math.max(prior?.width ?? 0, el.offsetWidth + 1),
+      height: Math.max(prior?.height ?? 0, el.offsetHeight + 1) });
+  }
+  bin.remove();
+  return layout({ ...model, layout: { ...model.layout, rankGap: 24 } }, { nodes, titles, edgeLabels });
 }
 
 function place(box, bounds) {
@@ -44,18 +54,15 @@ function arrow(path, edge, change) {
 
 // Compact graph projection. Empty slots have no control, label or selection
 // target. Both projections and the overlay use the same world coordinates.
-function compactGraph(host, family, graph, side, overlay, related, flow) {
-  const { ctx, actions, t, tx } = host;
-  const { bounds, boxes, paths } = graph;
+function graphControls(host, family, side, overlay, flow) {
+  const { ctx, actions, t, tx, doc } = host;
   const changeView = host.viewDef.type === 'changes';
-  const world = h('div', { class: 'vc-world', dir: 'ltr', style: {
-    width: bounds.width + 'px', height: bounds.height + 'px'
-  } });
-  const layer = svg('svg', { class: 'vc-links', 'aria-hidden': true });
-  layer.setAttribute('viewBox', [bounds.x, bounds.y, bounds.width, bounds.height].join(' '));
-  const controls = new Map(), links = new Map();
+  const controls = new Map();
+  const declarations = new Map((doc.legend ?? []).map(item => [item.key, item]));
+  const refs = item => item.from ? item.refs : own(doc.entities, item.id)?.refs;
+  const evidence = paneBadge([...side.nodes, ...side.edges], ctx, refs);
   function status(type, id) {
-    if (overlay && overlay !== 'both') return 'unchanged';
+    if (type === 'group' || overlay && overlay !== 'both') return 'unchanged';
     const change = family.status(type, id);
     return !overlay && !changeView && change !== 'unchanged' ? 'only' : change;
   }
@@ -64,39 +71,63 @@ function compactGraph(host, family, graph, side, overlay, related, flow) {
     const word = value === 'only' ? t('compare.only') : t('mark.' + value);
     return h('span', { class: 'vc-mark', title: word }, icon(value === 'only' ? 'plus' : value), word);
   }
-  function control(type, id, item, rect, change) {
+  function control(type, id, item) {
+    const change = status(type, id);
     const label = item.name ?? item.label;
     const name = label ? tx(label).s : item.from + ' → ' + item.to;
     const key = type === 'node' ? 'entity' : type;
     const data = type === 'node' ? { vxNode: id } : type === 'group' ? { vxGroup: id } : { vxEdge: id };
+    const custom = declarations.get(item.kind);
+    const face = type === 'node' && nodeFace(item, custom, custom?.label ?? t('graph.' + item.kind), ctx);
+    const marker = mark(change);
     const el = button('pane-select', name, () => actions.select({ type: key, id }), {
-      class: 'vc-' + type, dir: ctx.dir, style: place(rect, bounds),
-      dataset: { vxAction: 'pane-select', ...data, vxChange: change, vxStatus: item.status ?? '' }
-    }, label ? h('span', { class: 'vc-name' }, renderLabel(label, ctx)) : icon('arrow'), mark(change));
-    if (change !== 'unchanged') el.setAttribute('aria-label', name + ' · ' + el.lastElementChild.textContent);
+      class: face ? 'vc-node vg-node' : 'vc-' + type, dir: ctx.dir,
+      dataset: { vxAction: 'pane-select', ...data, vxChange: change, vxStatus: item.status ?? '', hue: face?.hue }
+    }, face?.tile, face?.copy ?? (label ? h('span', { class: 'vc-name' }, renderLabel(label, ctx)) : icon('arrow')),
+    !evidence && itemBadge(item.status, ctx, refs(item)), marker, flow && h('span', { class: 'vc-badges' }));
+    if (marker) el.setAttribute('aria-label', name + ' · ' + marker.textContent);
     controls.set(id, el);
+  }
+  for (const g of side.groups) control('group', g.id, g);
+  for (const node of side.nodes) control('node', node.id, node);
+  for (const edge of side.edges) control('edge', edge.key, edge);
+  return { side, controls, evidence, flow };
+}
+
+function compactGraph(host, projection, graph, overlay, related) {
+  const { ctx } = host;
+  const { bounds, boxes, paths } = graph;
+  const { side, controls, flow } = projection;
+  const world = h('div', { class: 'vc-world', dir: 'ltr', style: {
+    width: bounds.width + 'px', height: bounds.height + 'px'
+  } });
+  const layer = svg('svg', { class: 'vc-links', 'aria-hidden': true });
+  layer.setAttribute('viewBox', [bounds.x, bounds.y, bounds.width, bounds.height].join(' '));
+  const links = new Map();
+  function add(id, rect) {
+    const el = controls.get(id);
+    Object.assign(el.style, place(rect, bounds));
     world.append(el);
   }
   for (const g of side.groups) {
     const box = boxes.get(g.id);
     if (!box) continue;
     world.append(h('div', { class: 'vc-boundary', style: place(box, bounds) }));
-    control('group', g.id, g, { ...box, height: box.title }, 'unchanged');
+    add(g.id, { ...box, height: box.title });
   }
   world.append(layer);
   for (const edge of side.edges) {
     const path = paths.get(edge.key);
     if (!path) continue;
-    const change = status('edge', edge.key);
-    const line = arrow(path, edge, change);
+    const line = arrow(path, edge, controls.get(edge.key).dataset.vxChange);
     links.set(edge.key, line);
     layer.append(line);
-    if (path.label) control('edge', edge.key, edge, path.label, change);
+    if (path.label) add(edge.key, path.label);
   }
   for (const [id, box] of boxes) {
     if (box.expanded) continue;
     const node = side.index.nodes.get(id);
-    if (node) control('node', id, node, box, status('node', id));
+    if (node) add(id, box);
     else if (!overlay) world.append(h('div', { class: 'vc-ghost', 'aria-hidden': true, style: place(box, bounds) }));
   }
   const ordered = [...controls.values()].sort((a, b) =>
@@ -117,10 +148,11 @@ function compactGraph(host, family, graph, side, overlay, related, flow) {
       el.dataset.vxFocus = String(focus.includes(id));
       el.dataset.vxVisited = String(!!mark?.count);
       if (links.has(id)) links.get(id).dataset.vxActive = String(active);
-      el.querySelector('.vc-badges')?.remove();
-      if (mark?.badges.length || mark?.outcomes.length) {
-        el.append(h('span', { class: 'vc-badges' }, ...mark.badges.map(v => renderLabel(v, ctx)),
-          ...mark.outcomes.map(step => icon(step.outcome))));
+      const badges = el.querySelector('.vc-badges');
+      if (badges) {
+        badges.replaceChildren(...(mark?.badges ?? []).map(v => renderLabel(v, ctx)),
+          ...(mark?.outcomes ?? []).map(step => icon(step.outcome)));
+        badges.title = (mark?.badges ?? []).map(v => ctx.tx(v).s).join(' · ');
       }
     }
   }
@@ -162,7 +194,7 @@ function paneHeader(host, pane, ended) {
   const scenario = flow?.scenarios.find(s => s.id === cursor?.scenarioId);
   const basis = effectiveBasis(doc, { flow, scenario, view: def });
   const head = h('header', { class: 'vc-header' }, h('strong', null, renderLabel(pane.title(), ctx)),
-    basisBadge(basis, ctx));
+    basis !== ctx.basis && basisBadge(basis, ctx), pane.graph?.evidence ?? pane.instance?.paneEvidence);
   if (scenario) head.append(h('div', { class: 'vc-scenario', dataset: { vxOutcome: scenario.outcome, vxEnded: ended } },
     ended ? outcomeBadge(scenario.outcome, ctx) : icon(scenario.outcome), renderLabel(scenario.title, ctx)));
   for (const [key, value] of Object.entries(values ?? {})) {
@@ -189,7 +221,7 @@ function footer(host, pane, position) {
   const state = { doc, viewId: viewDef.id, paneKeys: [pane.key] };
   const current = { kind: 'flow', flow, flowId: def.flow, key: cursor.key, scenarioId: cursor.scenarioId,
     inputs: cursor.inputs, mode: cursor.mode, resolution: cursor.resolution, pos };
-  const ui = { ctx, actions: { ...actions, select: ({ sel }) => actions.select(sel),
+  const ui = { ctx, paneEvidence: pane.instance?.paneEvidence, actions: { ...actions, select: ({ sel }) => actions.select(sel),
     steps: () => actions.setOverlay('steps'), pickScenario: ({ key, scenario }) => actions.pickScenario(key, scenario) } };
   const line = caption(state, current, ui);
   if (pos < 0) line.prepend(h('bdi', { class: 'vx-counter', dir: 'ltr' }, '0 / ', count, ' '));
@@ -203,7 +235,6 @@ export function createPanes(host, panes, options) {
   const { actions, viewDef: view, ctx, t, tx } = host;
   const graphs = panes.filter(p => p.def.type === 'graph');
   const family = graphs.length && graphUnion(graphs.map(p => p.def), view.modified);
-  const aligned = family && geometry(family.union);
   const stream = host.mode === 'full';
   const global = stream && host.cursor(view.id);
   const modes = [];
@@ -211,7 +242,7 @@ export function createPanes(host, panes, options) {
   if (graphs.length === 2 && panes.length === 2) modes.push('overlay');
   if (options.files) modes.push('files');
   let mode = global?.paneMode ?? modes[0], overlay = 'both', tab = 0, root, content, controls, instances = [], focus = [];
-  const phone = () => root.ownerDocument.documentElement.clientWidth < 700;
+  const phone = () => root.ownerDocument.documentElement.clientWidth < 760;
   let cursorIndex = 0;
   for (const [i, pane] of panes.entries()) {
     pane.hue ??= ['blue', 'purple', 'teal', 'orange'][i];
@@ -247,7 +278,8 @@ export function createPanes(host, panes, options) {
       p.tab?.setAttribute('aria-pressed', String(n === i));
     }
     if (panes[i].index !== undefined) actions.setFocusPane(panes[i].index);
-    panes[i].instance.update(new Set(['size']), panes[i].cursor);
+    const pane = panes[i];
+    pane.instance.update(new Set(['size']), pane.def.type === 'graph' ? pane.cursor : undefined);
   }
 
   function dispose() {
@@ -275,12 +307,20 @@ export function createPanes(host, panes, options) {
           i ? panes[i - 1].title() : t('changes.both')));
       }
       controls.append(filters);
-      const side = overlay === 'both' ? family.union : family.sides[overlay === 'before' ? 0 : 1];
-      const instance = compactGraph(host, family, aligned, side, overlay, options.related);
+      const projections = [family.union, ...family.sides].map((side, i) =>
+        graphControls(host, family, side, ['both', 'before', 'after'][i]));
+      const projection = projections[overlay === 'both' ? 0 : overlay === 'before' ? 1 : 2];
+      if (projection.evidence) controls.append(projection.evidence);
+      const instance = compactGraph(host, projection, geometry(root, family.union, projections), overlay, options.related);
       instances.push(instance);
       instance.mount(content);
       instance.update(new Set());
     } else {
+      const projections = graphs.map((pane, i) => {
+        pane.graph = graphControls(host, family, family.sides[i], null, own(host.doc.flows, pane.def.flow));
+        return pane.graph;
+      });
+      const aligned = family && view.align !== false && geometry(root, family.union, projections);
       const tabs = h('div', { class: 'vc-tabs' });
       if (panes.length > 2) controls.append(tabs);
       for (const [i, p] of panes.entries()) {
@@ -296,11 +336,9 @@ export function createPanes(host, panes, options) {
             { 'aria-pressed': i === tab }, renderLabel(p.title(), ctx));
           tabs.append(p.tab);
         }
-        const n = graphs.indexOf(p);
-        if (n >= 0) {
-          const side = family.sides[n];
-          p.instance = compactGraph(host, family, view.align === false ? geometry(side) : aligned,
-            side, null, options.related, own(host.doc.flows, p.def.flow));
+        if (p.graph) {
+          const graph = aligned || geometry(root, p.graph.side, [p.graph]);
+          p.instance = compactGraph(host, p.graph, graph, null, options.related);
         } else p.instance = options.child(p);
         instances.push(p.instance);
         p.instance.mount(body);
@@ -317,8 +355,12 @@ export function createPanes(host, panes, options) {
       return;
     }
     const { positions } = projection();
+    const minimum = Math.max(0, ...panes.map(p => p.instance.minimumWidth?.() ?? 0));
+    content.classList.toggle('vc-stacked', minimum > 0 &&
+      (minimum + 2) * panes.length + 12 * (panes.length - 1) > content.clientWidth);
     for (const [i, p] of panes.entries()) {
-      if (changed.size || p.def.type === 'graph') p.instance.update(changed, p.cursor);
+      if (p.graph) p.instance.update(changed, p.cursor);
+      else if (changed.size) p.instance.update(changed);
       p.el.firstElementChild.replaceWith(paneHeader(host, p, positions[i].ended));
       footer(host, p, positions[i]);
     }

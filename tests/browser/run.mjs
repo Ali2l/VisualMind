@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { BrowserUnavailableError, launchBrowser } from '../../scripts/lib/cdp.mjs';
 
-const { values } = parseArgs({ options: {
+const { values, positionals } = parseArgs({ allowPositionals: true, options: {
   filter: { type: 'string', default: '' },
   browser: { type: 'string' },
   shots: { type: 'string' }
@@ -17,13 +17,17 @@ const fixture = name => join(repoRoot, 'tests/fixtures', name);
 
 async function discover() {
   const files = readdirSync(testDir).filter(name => name.endsWith('.test.mjs')).sort();
-  // The driver's last case closes the shared browser and checks profile cleanup.
-  const ordered = files.filter(name => name !== 'driver.test.mjs');
-  if (files.includes('driver.test.mjs')) ordered.push('driver.test.mjs');
+  const names = new Set(positionals.map(arg => {
+    const name = files.find(file => arg === file || arg + '.test.mjs' === file ||
+      resolve(arg) === join(testDir, file));
+    if (!name) throw new Error('Unknown browser test file ' + arg);
+    return name;
+  }));
   const selected = [];
-  for (const name of ordered) {
+  for (const name of names.size ? names : files) {
     const { tests } = await import(pathToFileURL(join(testDir, name)).href);
-    selected.push(...tests.filter(test => test.name.includes(values.filter)));
+    const cases = tests.filter(test => test.name.includes(values.filter));
+    if (cases.length) selected.push(cases);
   }
   return selected;
 }
@@ -70,18 +74,28 @@ async function runTest(browser, { name, run }) {
 }
 
 async function main() {
-  const tests = await discover();
-  const browser = await launchBrowser({ browserPath: values.browser });
-  try {
-    mkdirSync(outDir, { recursive: true });
-    let failed = false;
-    for (const test of tests) {
-      if (!await runTest(browser, test)) failed = true;
+  const queue = await discover();
+  mkdirSync(outDir, { recursive: true });
+  let failed = false;
+  // Keep the tests in each file sequential. Each file owns a temporary
+  // profile, including the driver case which closes its own browser.
+  async function worker() {
+    while (queue.length) {
+      const tests = queue.shift();
+      const browser = await launchBrowser({ browserPath: values.browser });
+      try {
+        for (const test of tests) {
+          if (!await runTest(browser, test)) failed = true;
+        }
+      } finally {
+        await browser.close();
+      }
     }
-    return failed ? 1 : 0;
-  } finally {
-    await browser.close();
   }
+  const results = await Promise.allSettled(Array.from({ length: Math.min(3, queue.length) }, worker));
+  const rejected = results.find(r => r.status === 'rejected');
+  if (rejected) throw rejected.reason;
+  return failed ? 1 : 0;
 }
 
 try {

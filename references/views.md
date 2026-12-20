@@ -58,7 +58,8 @@ Default level 1. Supply `blocks`. A bare text or language pair is a paragraph.
 
 Choose a `t` from this table. Blocks also work in `notes` on any view, entity
 `details` and `advanced`, step `blocks` and a tour stop's single `example`.
-Block text is static. Keep dynamic narration on step cards.
+Block text is static. Put dynamic narration on the step. The connected list
+shows each heading and expands the active step with its narration and data.
 
 | `t` | Required content and useful options |
 |---|---|

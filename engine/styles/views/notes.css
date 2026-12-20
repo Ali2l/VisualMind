@@ -8,9 +8,17 @@
   user-select: text;
 }
 
+.vx-prose .vx-notes { inline-size: 100%; padding-block-start: 0; }
+.vx-prose .vx-notes > .vx-block {
+  border: var(--vx-line);
+  border-radius: var(--radius-panel);
+  padding: var(--space-16);
+  background: var(--surface);
+}
+
 .vx-notes > h2 {
   margin-block: 0 var(--space-16);
-  font-size: var(--size-20);
+  font-size: var(--size-section);
 }
 
 .vx-notes > .vx-block {
@@ -21,7 +29,7 @@
   outline: var(--focus-width) solid var(--focus);
 }
 
-@media (width < 700px) {
+@media (width < 760px) {
   .vx-notes { padding-block: var(--space-12) var(--space-24); }
-  .vx-notes > h2 { font-size: var(--size-16); }
+  .vx-notes > h2 { font-size: var(--size-body); }
 }

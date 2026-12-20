@@ -84,6 +84,7 @@ async function checkCompare(env, dir, mobile, lang) {
   });
   assert.deepEqual(result, [4, ['resource', 'invalid'], mobile,
     lang === 'ar' ? 'هنا يفترق المساران' : 'Paths diverge here']);
+  await page.click(action('more'));
   await page.click(action('overview'));
   assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('[data-vx-panel="criteria"] [data-vx-best="true"]')]
     .map(el => el.cellIndex)), [2, 1]);

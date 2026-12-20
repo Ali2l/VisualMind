@@ -1,8 +1,8 @@
 import { h, icon, mml } from '../core/dom.js';
-import { dataText, plainText, renderLabel, renderLink, renderRich, visibleText } from '../core/rich.js';
+import { plainText, renderLabel, renderLink, renderRich, visibleText } from '../core/rich.js';
 import { DEFAULT_FIGURE_HEIGHT } from '../shared/caps.js';
 import { parseRef } from '../shared/refs.js';
-import { statusBadge, basisBadge } from './status.js';
+import { itemBadge, basisBadge } from './status.js';
 import { renderCode } from './code-view.js';
 import { renderJson } from './json-view.js';
 
@@ -89,7 +89,7 @@ function comparison({ before, after, marks, labels, title }, ctx) {
 function evidence(block, ctx) {
   const { title, basis } = block;
   const header = h('header', { class: 'vx-toolbar', dir: ctx.dir },
-    heading(title, ctx), basisBadge(basis, ctx),
+    heading(title, ctx), basis !== ctx.basis && basisBadge(basis, ctx),
     basis === 'illustrative' && h('span', null, ctx.t('log.illustrative')));
   const body = h('div', { class: 'vx-scroll', dir: 'ltr' });
   if (block.t === 'log') {
@@ -173,7 +173,7 @@ function card(item, ctx) {
   // Stretch only the title link, leaving links in the body independently operable.
   return h('article', { class: 'vx-card' },
     h('h3', null, glyph, item.link ? renderLink(item.link, title, ctx) : title),
-    item.text && renderRich(item.text, ctx), statusBadge(item.status, ctx));
+    item.text && renderRich(item.text, ctx), itemBadge(item.status, ctx));
 }
 
 function hypothesis(item, ctx) {

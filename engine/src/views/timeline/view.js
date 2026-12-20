@@ -134,12 +134,33 @@ function create(host) {
     head.style.transform = '';
     if (!rebuild && player.moved(last, changed)) {
       const delta = layout.positions[last] - x;
-      host.motion.tween({
-        scope, ms: 900 / (host.speed ?? 1), ease: t => t * t * (3 - 2 * t),
-        update(t) { head.style.transform = t === 1 ? '' : 'translateX(' + delta * (1 - t) + 'px)'; }
-      });
+      const update = t => {
+        head.style.transform = t === 1 ? '' : 'translateX(' + delta * (1 - t) + 'px)';
+      };
+      update(0);
+      host.motion.tween({ scope, ms: 360, ease: t => t * t * (3 - 2 * t), update });
     }
-    if (rebuild || changed.has('pos')) scroll.scrollLeft = (layout.gutter + x) * stage.touch.scale - scroll.clientWidth / 2;
+    if (rebuild || changed.has('pos')) {
+      const scale = stage.touch.scale;
+      const active = model.beats[pos].map(i => buttons[i]);
+      const start = Math.min(...active.map(el => el.offsetParent.offsetTop));
+      const bottom = Math.max(...active.map(el => el.offsetParent.offsetTop + el.offsetTop + el.offsetHeight));
+      const header = scroll.querySelector('.vx-time-top').offsetHeight;
+      const room = scroll.clientHeight / scale - header;
+      // Keep the unit and the lane names pinned. Only pan when the next
+      // span no longer fits, aligning to the start of its track.
+      if (!pos) scroll.scrollTo(0, 0);
+      else {
+        const left = scroll.scrollLeft / scale;
+        const right = Math.max(...model.beats[pos].map(i => layout.boxes[i].left + layout.boxes[i].width));
+        if (x < left || right > left + scroll.clientWidth / scale - layout.gutter) {
+          scroll.scrollLeft = x * scale;
+        }
+        const top = scroll.scrollTop / scale;
+        if (start < top || bottom > top + room) scroll.scrollTop = start * scale;
+      }
+    }
+    stage.edges();
     last = pos;
   }
 
@@ -187,7 +208,7 @@ function create(host) {
   }
   return {
     ...stage.instance,
-    mount(el) { el.append(root); update(); },
+    mount(el) { el.append(root); update(); stage.watchWidth(update); },
     update, panels, describe, selfCheck, player: () => player
   };
 }

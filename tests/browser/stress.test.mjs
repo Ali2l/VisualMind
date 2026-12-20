@@ -158,6 +158,19 @@ async function checkScripts({ page, assert }) {
   });
 }
 
+// Centering a sticky player control scrolls the document and seeks a
+// different beat. Use its physical hit target, including inside the menu.
+async function pressPlayer(page, name) {
+  const point = await page.evaluate(selector => {
+    const el = document.querySelector(selector);
+    const rect = el.getBoundingClientRect();
+    const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+    if (!rect.width || !el.contains(document.elementFromPoint(x, y))) throw new Error('Unreachable ' + selector);
+    return { x, y };
+  }, '[data-vx-playback] ' + action(name));
+  await page.click(point);
+}
+
 async function inert({ page, assert, settle }) {
   async function inspect() {
     await settle();
@@ -177,6 +190,7 @@ async function inert({ page, assert, settle }) {
   assert.ok(await page.evaluate(() => document.title.includes('<img') &&
     document.querySelector('.vx-notes')?.textContent.includes('w'.repeat(20_000)) &&
     document.querySelector('.vx-json')?.textContent.includes('__pwned')));
+  await page.click(action('more'));
   await page.click(action('overview'));
   await page.click(action('glossary'));
   await page.click(action('term'));
@@ -184,9 +198,12 @@ async function inert({ page, assert, settle }) {
   assert.ok(await page.evaluate(() => document.querySelector('dialog[open]')?.textContent.includes('__pwned')));
   await page.press('Escape');
   await page.evaluate(() => { VX.go('exchange'); VX.next(); });
-  await page.click(action('step-details'));
+  await settle();
+  await pressPlayer(page, 'options');
+  await pressPlayer(page, 'step-details');
+  assert.equal(await page.evaluate(() => VX.state().position), 0);
   await inspect();
-  assert.ok(await page.evaluate(() => document.querySelector('.vx-details')?.textContent.includes('__pwned')));
+  assert.ok(await page.evaluate(() => document.querySelector('.vx-details[data-vx-details="step"]:not([hidden])')?.textContent.includes('__pwned')));
   await page.evaluate(() => VX.select('n0'));
   await inspect();
   // Entity selections survive navigation and filter the files in a changes view.
@@ -206,18 +223,22 @@ function hostileTracer() {
 }
 
 async function literalTrace({ page, assert }) {
+  await page.waitFor('document.querySelector(".vx-step-card[aria-current] .vx-caption p")');
   const result = await page.evaluate(() => {
-    const caption = document.querySelector('.vx-step-card .vx-caption');
+    const card = document.querySelector('.vx-step-card[aria-current]');
+    const caption = card.querySelector('.vx-caption');
+    const title = card.querySelector('.vx-step-name');
     const stage = document.querySelector('.vx-algo-body');
     const markup = 'a, button, [data-vx-action], [role=link], [role=button], b, strong, code, mark';
     return {
-      text: caption.querySelector('p')?.innerText, stage: stage.innerText,
-      markup: [caption, stage].some(el => el.querySelector(markup))
+      title: title.innerText, text: caption.querySelector('p').innerText, stage: stage.innerText,
+      markup: [title, caption, stage].some(el => el.querySelector(markup))
     };
   });
-  assert.deepEqual(result, { text: traceText, stage: traceText, markup: false });
-  await page.click(action('steps'));
-  assert.equal(await page.evaluate(() => document.querySelector('.vx-step-label').textContent), traceText);
+  assert.deepEqual(result, { title: traceText, text: traceText, stage: traceText, markup: false });
+  await pressPlayer(page, 'steps');
+  await page.waitFor('document.querySelector("dialog[open] .vx-step-label")');
+  assert.equal(await page.evaluate(() => document.querySelector('dialog[open] .vx-step-label').textContent), traceText);
 }
 
 async function exerciseWorker({ page, assert, worker, settle }) {
@@ -384,7 +405,11 @@ async function keyboard({ page, assert }) {
   // aria-labelledby, and controls which are erroneously hidden from the AX tree.
   await page.send('Accessibility.enable');
   const { root } = await page.send('DOM.getDocument');
-  const { nodeIds } = await page.send('DOM.querySelectorAll', { nodeId: root.nodeId, selector: controls });
+  // A modal makes the rest of the document inert. Walk the same controls
+  // and place both Tab boundaries inside the active focus scope.
+  const modal = await page.evaluate(() => !!document.querySelector('dialog[open]'));
+  const selector = modal ? 'dialog[open] :is(' + controls + ')' : controls;
+  const { nodeIds } = await page.send('DOM.querySelectorAll', { nodeId: root.nodeId, selector });
   const { nodes } = await page.send('Accessibility.getFullAXTree');
   const named = new Set(nodes.filter(n => !n.ignored && n.name?.value?.trim()).map(n => n.backendDOMNodeId));
   const visible = await page.evaluate(selector => {
@@ -396,15 +421,17 @@ async function keyboard({ page, assert }) {
     });
     // Boundaries make the end of Tab order observable independently of
     // whether the headless browser wraps or gives focus to browser chrome.
+    const dialog = document.querySelector('dialog[open]');
     const boundary = () => {
-      const marker = document.createElement('span');
+      const marker = document.createElement(dialog ? 'button' : 'span');
       marker.tabIndex = 0;
       marker.style.position = 'fixed';
       return marker;
     };
     const start = boundary(), end = boundary();
-    document.body.prepend(start);
-    document.body.append(end);
+    const scope = dialog ?? document.body;
+    scope.prepend(start);
+    scope.append(end);
     start.focus();
     globalThis.walk = {
       active() {
@@ -414,7 +441,7 @@ async function keyboard({ page, assert }) {
       finish() { start.remove(); end.remove(); }
     };
     return shown;
-  }, controls);
+  }, selector);
   assert.ok(visible.length > 0);
   const unnamed = [];
   for (const { i, label } of visible) {

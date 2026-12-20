@@ -399,6 +399,8 @@ function setInputsOpen(state, open) {
 }
 
 function setOverlay(state, value) {
+  // Dismissing the sheet must leave the inline disclosure closed.
+  if (value === 'inputs') state = setInputsOpen(state, false);
   return { ...(value ? interrupt(state) : state), overlay: value };
 }
 

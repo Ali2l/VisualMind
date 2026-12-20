@@ -6,7 +6,7 @@ import { overlay } from '../shared/inputs.js';
 import { effectiveBasis, defaultStatus } from '../shared/evidence.js';
 import { parseRef } from '../shared/refs.js';
 import { viewInfo } from '../shared/normalize.js';
-import { statusBadge, outcomeBadge } from './status.js';
+import { itemBadge, outcomeBadge } from './status.js';
 import { button } from './topbar.js';
 
 function endpoint(id, state, { ctx, actions }, inside) {
@@ -16,7 +16,7 @@ function endpoint(id, state, { ctx, actions }, inside) {
   const name = ctx.tx(entity.name).s + (outside ? ' · ' + ctx.t('caption.outside') : '');
   return button('endpoint', name, () => actions.select({ sel: id }), {
     dataset: { vxAction: 'endpoint', vxTarget: id }
-  }, renderLabel(entity.name, ctx), outside && icon('external-link'));
+  }, icon(entity.kind === 'store' ? 'database' : entity.kind), renderLabel(entity.name, ctx), outside && icon('external-link'));
 }
 
 export function note(state, cursor, items, ctx) {
@@ -58,7 +58,7 @@ function recap(cursor, scenario, { ctx, actions }) {
 function scopesFor(cursor, items) {
   const { resolution, pos, inputs } = cursor;
   const result = new Map();
-  if (!resolution) return result;
+  if (!resolution || !items.length) return result;
   const watch = resolution.states[pos].watch;
   const scope = overlay(inputs, (resolution.states[pos - 1] ?? resolution.initial).watch);
   for (const item of items) {
@@ -86,20 +86,41 @@ function technicalTitle(text) {
   return /^(?:`[^`]+`|[1-5]\d\d\s+[A-Z].*|(?:GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS)\s+\S+|[\w$.:]+\([^)]*\)|[\w$]+(?:\.[\w$]+)+)$/.test(text.trim());
 }
 
+export function stepTitles(cursor, source, ctx) {
+  const items = beatItems(cursor);
+  const scopes = scopesFor(cursor, items);
+  return items.map(item => {
+    const step = source.raw.get(item.id) ?? item;
+    const frame = cursor.kind === 'algorithm' && step.text;
+    const title = step.label ?? step.title ?? (frame || ctx.t('event.' + (step.event ?? 'info')));
+    const literal = ctx.tx(title).s;
+    const label = cursor.untrusted ? dataText(literal, ctx) : renderLabel(title, ctx, scopes.get(item.id) ?? cursor.inputs);
+    return h('span', { class: !cursor.untrusted && technicalTitle(literal) ? 'vx-technical' : '' }, label);
+  });
+}
+
 function snippet(item, ctx) {
   const value = item.data ?? item.out ?? item.in ?? item.value ?? item.set;
   if (value == null) return;
   const text = typeof value === 'string' ? value : JSON.stringify(value);
   if (!text || text === '{}') return;
   const sample = [...text.slice(0, 240)];
-  return h('code', { class: 'vx-sample', dir: 'ltr' },
-    dataText(sample.length > 112 ? sample.slice(0, 112).join('') + '…' : text, ctx));
+  const code = h('code', { class: 'vx-sample', dir: 'ltr' });
+  const preview = sample.length > 112 ? sample.slice(0, 112).join('') + '…' : text;
+  if (typeof value === 'string') code.append(dataText(preview, ctx));
+  else {
+    for (const token of preview.match(/"(?:\\.|[^"\\])*"(?=:)|"(?:\\.|[^"\\])*"|[,:]|[^",:]+|"/g) ?? []) {
+      const type = token === ':' || token === ',' ? 'punctuation' : token.startsWith('"') ? 'string' : 'number';
+      code.append(h('span', { class: 'vx-tok-' + type }, dataText(token, ctx)), type === 'punctuation' ? ' ' : '');
+    }
+  }
+  return code;
 }
 
 /** Use the saved scope for each parallel step. Only the original authored
  * strings can introduce markup, including in cards ahead of the playhead. */
 export function caption(state, cursor, ui, source = narration(state, cursor), story = false) {
-  const { ctx, actions } = ui;
+  const { ctx } = ui;
   const { resolution, flow, pos, untrusted } = cursor;
   const count = (resolution ?? cursor).beats.length;
   const { scenario, basis, raw, inside } = source;
@@ -111,23 +132,28 @@ export function caption(state, cursor, ui, source = narration(state, cursor), st
     return el;
   }
   const scopes = scopesFor(cursor, items);
-  for (const item of items) {
+  const titles = !story && stepTitles(cursor, source, ctx);
+  for (const [index, item] of items.entries()) {
     const step = raw.get(item.id) ?? item;
     const scope = scopes.get(item.id) ?? cursor.inputs;
-    const title = step.label ?? step.title ?? ctx.t('event.' + (step.event ?? 'info'));
     const disk = item.refs?.some(ref => state.doc.rendered?.sources?.[parseRef(ref)?.src]?.origin === 'disk');
     const status = item.status ?? defaultStatus(basis, disk);
     const line = h('section', { class: 'vx-caption-line', dataset: { vxStep: item.id ?? pos } },
       h('div', { class: 'vx-choices' },
-        item.outcome && (item.outcome !== 'ok' || !status) && outcomeBadge(item.outcome, ctx),
-        (story || item.status) && statusBadge(status, ctx, item.refs),
+        item.outcome && item.outcome !== 'ok' && outcomeBadge(item.outcome, ctx),
+        !ui.paneEvidence && itemBadge(status, ctx, item.refs, basis),
         item.attempt && sentence('caption.attempt', { n: item.attempt }, ctx)),
-      h(story ? 'h2' : 'strong', { class: !untrusted && technicalTitle(ctx.tx(title).s) ? 'vx-technical' : '' },
-        untrusted ? dataText(ctx.tx(title).s, ctx) : renderLabel(title, ctx, scope)));
+      !story && h('strong', null, titles[index]));
+    // A built-in frame's narration already supplies its card title. Keep
+    // Worker text literal in the caption as well as in the heading.
+    const titled = story && cursor.kind === 'algorithm' && !step.label && !step.title;
     if (step.text && untrusted) {
       const { s, dir, lang } = ctx.tx(step.text);
       line.append(h('p', { dir, lang }, dataText(s, ctx)));
-    } else if (step.text) line.append(renderRich(step.text, ctx, scope));
+    } else if (step.text && !titled) line.append(renderRich(step.text, ctx, scope));
+    if (scenario?.failure?.cause && scenario.failure.step === item.id) {
+      line.append(h('div', { class: 'vx-cause' }, icon('cross'), renderRich(scenario.failure.cause, ctx, scope)));
+    }
     if (story) {
       const sample = snippet(item, ctx);
       if (sample) line.append(sample);

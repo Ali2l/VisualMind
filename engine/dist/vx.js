@@ -157,9 +157,12 @@ const list = 'M4 6v.1M4 12v.1M4 18v.1M9 6h11M9 12h11M9 18h11';
 
 const paths = new Map(Object.entries({
   // Playback, chrome and search result types.
+  down: 'M6 9l6 6 6-6',
+  moon: 'M20.7 14A9 9 0 0 1 10 3.3 9 9 0 1 0 20.7 14Z',
+  sun: 'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5',
   arrow: 'M3 12h18m-7-7 7 7-7 7', 'external-link': external,
   play, pause: 'M8 4v16M16 4v16', restart: replay, replay,
-  next: 'M5 5l10 7-10 7ZM19 5v14', prev: 'M19 5 9 12l10 7ZM5 5v14',
+  next: 'M6 5l8 7-8 7M18 5v14', prev: 'M18 5l-8 7 8 7M6 5v14',
   fit: corners + 'M9 9h6v6H9Z', zoomin: plus, zoomout: minus, fullscreen: corners,
   speed: 'M3 18a10 10 0 1 1 18 0ZM12 14l5-6', steps: list, options: more, legend: list,
   search, help: question, more, close: cross, tour: 'M6 22V3l12 2-2 5 2 5-12-2',
@@ -176,7 +179,7 @@ const paths = new Map(Object.entries({
   'code-derived': 'M8 6l-6 6 6 6m8-12 6 6-6 6M14 3l-4 18', runtime: play, recorded: circle + dot,
   added: plus, removed: minus, modified: 'M3 13q4-6 9-1t9-1',
   transformed: opposed, rejected: cross, masked: more, fork: branch,
-  success: check, failure: cross, partial: circle, neutral: dot,
+  success: circle + 'M7 12l4 4 6-7', failure: circle + 'M9 9l6 6m-6 0 6-6', partial: circle, neutral: dot,
   'failure-pin': 'M12 22Q4 15 4 10a8 8 0 1 1 16 0q0 5-8 12ZM9 7l6 6m0-6-6 6',
   ok: check, warn: triangle, error: cross, wait: 'M6 3h12v3L6 18v3h12v-3L6 6Z',
   retry: replay, skip: minus, info: circle + 'M12 11v6m0-10v.1', debug: 'M5 5h14v14H5Z',
@@ -1956,12 +1959,13 @@ word('top.fullscreen', 'ملء الشاشة', 'Full screen');
 word('top.help', 'مساعدة', 'Help');
 word('top.export', 'تصدير', 'Export');
 word('story.chapters', 'الفصول', 'Chapters');
-word('story.figure', 'شكل {n}', 'Fig. {n}');
+word('story.contents', 'في هذه الصفحة', 'In this page');
+word('story.complete', 'مكتمل', 'Complete');
+word('story.chapter', '{i} من {n}', '{i} of {n}');
+word('story.scenario', 'السيناريو', 'Scenario');
+word('story.analogy', 'تشبيه من الحياة اليومية', 'A real-world analogy');
 word('story.tools', 'خيارات العرض ومفتاح الرموز', 'View options and legend');
 word('story.step', 'تفاصيل الخطوة', 'Step details');
-word('viewbar.all.code', 'كل شي هنا مؤكَّد من الكود', 'Everything here is verified in the code');
-word('viewbar.all', 'كل شي هنا: {basis}', 'Everything here: {basis}');
-word('viewbar.except', 'ما عدا المعلَّم: {n}', 'except the marked: {n}');
 word('tool.fit', 'ملاءمة', 'Fit');
 word('tool.zoomin', 'تكبير', 'Zoom in');
 word('tool.zoomout', 'تصغير', 'Zoom out');
@@ -2052,13 +2056,15 @@ word('strip.failure', 'انتقل لنقطة الفشل', 'Jump to failure');
 word('strip.compare', 'قارن مع…', 'Compare with…');
 word('strip.diverge', 'هنا يفترق المساران', 'Paths diverge here');
 word('strip.close', 'إغلاق المقارنة', 'Close comparison');
+word('inputs.label', 'المدخلات', 'Inputs');
 word('inputs.open', 'غيّر المدخلات ({n})', 'Change inputs ({n})');
 word('inputs.apply', 'طبّق', 'Apply');
 word('inputs.random', 'عشوائي', 'Random');
 word('inputs.reset', 'إعادة ضبط', 'Reset');
 word('inputs.resetone', 'رجّع الافتراضي', 'Back to default');
 word('input.invalid', 'قيمة غير صالحة', 'Invalid value');
-word('input.down', 'متوقف', 'Down');
+word('input.on', 'نعم', 'Yes');
+word('input.off', 'لا', 'No');
 word('failure.point', 'نقطة الفشل', 'Failure point');
 word('failure.suspected', 'نقطة فشل محتملة', 'Suspected failure point');
 
@@ -2109,8 +2115,8 @@ word('origin.reference', 'تطبيق مرجعي', 'Reference implementation');
 word('origin.missing', 'الملف غير موجود', 'File not found');
 word('origin.approx', 'تلوين تقريبي', 'Approximate colouring');
 
-// Overview and hero
-word('start.title', 'ابدأ من هنا', 'Start here');
+// Overview and introduction
+word('start.title', 'المقدمة', 'Introduction');
 word('frame.what', 'وش هو', 'What it is');
 word('frame.does', 'وش يسوّي', 'What it does');
 word('frame.solves', 'وش يحل', 'What it solves');
@@ -2118,7 +2124,6 @@ word('frame.why', 'ليش يهم', 'Why it matters');
 word('frame.fits', 'وين مكانه', 'Where it fits');
 word('analogy.limits', 'وين يوقف التشبيه', 'Where the analogy stops');
 word('start.play', 'شغّل: {title}', 'Play: {title}');
-word('start.tour', 'جولة مع شرح ({n})', 'Guided tour ({n})');
 word('start.pick', 'اختر أي مكوّن', 'Pick any component');
 word('doc.objectives', 'الأهداف', 'Objectives');
 word('doc.caveats', 'تنبيهات', 'Caveats');
@@ -5058,6 +5063,7 @@ return { diffModel, renderDiffModel, renderDiff };
 // engine/src/ui/status.js
 const __vx_39 = (function () {
 const { h, icon } = __vx_0;
+const { defaultStatus } = __vx_34;
 const { parseRef } = __vx_4;
 
 /** @typedef {import('./blocks.js').ComponentContext} ComponentContext */
@@ -5071,18 +5077,22 @@ function badge(group, value, ctx) {
   }, icon(value), h('bdi', { dir: ctx.dir }, ctx.t(group + '.' + value)));
 }
 
+function rendererChecked(status, ctx, refs) {
+  const list = Array.isArray(refs) ? refs : refs ? [refs] : [];
+  return status === 'verified' && list.length > 0 && list.every(ref => {
+    const id = parseRef(ref)?.src;
+    const records = ctx.doc.rendered?.sources;
+    const source = id && records && Object.hasOwn(records, id) && records[id];
+    return source?.origin === 'disk' && source.checked === true;
+  });
+}
+
 /** @param {string} status @param {ComponentContext} ctx @param {unknown} [refs]
  * @returns {HTMLElement|null}
  */
 function statusBadge(status, ctx, refs) {
   const el = badge('status', status, ctx);
-  const list = Array.isArray(refs) ? refs : refs ? [refs] : [];
-  if (status === 'verified' && list.length && list.every(ref => {
-    const id = parseRef(ref)?.src;
-    const records = ctx.doc.rendered?.sources;
-    const source = id && records && Object.hasOwn(records, id) && records[id];
-    return source?.origin === 'disk' && source.checked === true;
-  })) el.append(badge('status', 'checked', ctx));
+  if (rendererChecked(status, ctx, refs)) el.append(badge('status', 'checked', ctx));
   return el;
 }
 
@@ -5096,7 +5106,27 @@ function outcomeBadge(outcome, ctx) {
   return badge(scenarios.has(outcome) ? 'scenario' : 'outcome', outcome, ctx);
 }
 
-return { statusBadge, basisBadge, outcomeBadge };
+// The page names the current default. Keep exceptions and independently
+// checked references on the item, including in a different comparison pane.
+function itemBadge(status, ctx, refs, basis = ctx.basis) {
+  if (!status) return null;
+  const common = ctx.evidence ?? defaultStatus(basis, false);
+  if (status !== common) return statusBadge(status, ctx, refs);
+  if (status !== 'verified') return null;
+  return statusBadge(status, ctx, refs).querySelector('[data-vx-status="checked"]');
+}
+
+// A shared status alone cannot justify a shared renderer check.
+function paneBadge(items, ctx, refs = item => item.refs) {
+  const first = items[0];
+  if (!first) return null;
+  const checked = rendererChecked(first.status, ctx, refs(first));
+  if (items.some(item => item.status !== first.status ||
+      rendererChecked(item.status, ctx, refs(item)) !== checked)) return null;
+  return itemBadge(first.status, ctx, refs(first));
+}
+
+return { rendererChecked, statusBadge, basisBadge, outcomeBadge, itemBadge, paneBadge };
 })();
 
 // engine/src/shared/jsondiff.js
@@ -5605,10 +5635,10 @@ return { jsonModel, renderJsonModel, renderJson };
 // engine/src/ui/blocks.js
 const __vx_43 = (function () {
 const { h, icon, mml } = __vx_0;
-const { dataText, plainText, renderLabel, renderLink, renderRich, visibleText } = __vx_7;
+const { plainText, renderLabel, renderLink, renderRich, visibleText } = __vx_7;
 const { DEFAULT_FIGURE_HEIGHT } = __vx_2;
 const { parseRef } = __vx_4;
-const { statusBadge, basisBadge } = __vx_39;
+const { itemBadge, basisBadge } = __vx_39;
 const { renderCode } = __vx_9;
 const { renderJson } = __vx_42;
 
@@ -5695,7 +5725,7 @@ function comparison({ before, after, marks, labels, title }, ctx) {
 function evidence(block, ctx) {
   const { title, basis } = block;
   const header = h('header', { class: 'vx-toolbar', dir: ctx.dir },
-    heading(title, ctx), basisBadge(basis, ctx),
+    heading(title, ctx), basis !== ctx.basis && basisBadge(basis, ctx),
     basis === 'illustrative' && h('span', null, ctx.t('log.illustrative')));
   const body = h('div', { class: 'vx-scroll', dir: 'ltr' });
   if (block.t === 'log') {
@@ -5779,7 +5809,7 @@ function card(item, ctx) {
   // Stretch only the title link, leaving links in the body independently operable.
   return h('article', { class: 'vx-card' },
     h('h3', null, glyph, item.link ? renderLink(item.link, title, ctx) : title),
-    item.text && renderRich(item.text, ctx), statusBadge(item.status, ctx));
+    item.text && renderRich(item.text, ctx), itemBadge(item.status, ctx));
 }
 
 function hypothesis(item, ctx) {
@@ -5876,7 +5906,7 @@ return { renderBlock, renderBlocks };
 
 // engine/src/ui/topbar.js
 const __vx_44 = (function () {
-const { h, icon } = __vx_0;
+const { h, icon, svg } = __vx_0;
 const { renderLabel } = __vx_7;
 const { langsOf } = __vx_5;
 
@@ -5886,39 +5916,90 @@ function button(action, name, onclick, props = {}, ...children) {
     dataset: { vxAction: action }, onclick, ...props }, ...(children.length ? children : [name]));
 }
 
+function mark() {
+  const el = svg('svg', { class: 'vx-mark', 'aria-hidden': true });
+  el.setAttribute('viewBox', '0 0 28 28');
+  const path = svg('path');
+  path.setAttribute('d', 'M6 7v5a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3V7m-8 8v7');
+  path.setAttribute('fill', 'none');
+  path.setAttribute('stroke', 'currentColor');
+  path.setAttribute('stroke-width', '2.5');
+  el.append(path);
+  for (const [x, y] of [[1, 1], [17, 1], [9, 17]]) {
+    const tile = svg('rect');
+    for (const [attr, value] of Object.entries({ width: 10, height: 10, x, y, rx: 3 })) tile.setAttribute(attr, value);
+    tile.setAttribute('fill', x === 17 ? 'var(--highlight)' : 'currentColor');
+    el.append(tile);
+  }
+  return el;
+}
+
+function chapters(state, { ctx, actions, close, finished }, sheet = false) {
+  const nav = h('nav', { class: 'vx-chapters', 'aria-label': ctx.t('story.chapters') });
+  for (const [i, view] of state.doc.views.filter(v => !v.hidden).entries()) {
+    const done = finished.has(view.id);
+    const name = (i + 1) + ' · ' + ctx.tx(view.title).s + (done ? ' · ' + ctx.t('story.complete') : '');
+    nav.append(button('view', name, () => {
+      if (sheet) close();
+      actions.go(view.id);
+    }, {
+      'aria-current': view.id === state.viewId ? 'page' : 'false',
+      dataset: { vxAction: 'view', vxTarget: view.id, vxDone: done }
+    }, h('bdi', { class: 'vx-index', dir: 'ltr' }, done ? icon('check') : String(i + 1).padStart(2, '0')),
+    h('span', { class: 'vx-chapter-name' }, renderLabel(view.title, ctx))));
+  }
+  return h('section', { class: 'vx-contents' }, h('h2', null, ctx.t('story.contents')), nav);
+}
+
+function frameChapter(root) {
+  const current = root.querySelector('.vx-chapters [aria-current="page"]');
+  if (!current) return;
+  const nav = current.parentElement;
+  const dy = current.getBoundingClientRect().top - nav.getBoundingClientRect().top;
+  if (dy < 0 || dy + current.offsetHeight > nav.clientHeight) {
+    nav.scrollTop += dy - Math.max(0, (nav.clientHeight - current.offsetHeight) / 2);
+  }
+}
+
 /** @param {object} state @param {object} ui */
-function topbar(state, { ctx, actions, language, theme, more, startTour, openOverlay }) {
+function topbar(state, ui) {
+  const { ctx, actions, language, theme, more, phone, startTour, openOverlay } = ui;
   const { meta, views } = state.doc;
   const { t } = ctx;
-  const chapters = h('nav', { class: 'vx-chapters', 'aria-label': t('story.chapters') });
-  for (const [i, view] of views.filter(v => !v.hidden).entries()) {
-    const current = view.id === state.viewId;
-    const name = ctx.tx(view.title).s;
-    chapters.append(button('view', (i + 1) + ' · ' + name, () => actions.go(view.id), {
-      'aria-current': current ? 'page' : 'false', dataset: { vxAction: 'view', vxTarget: view.id }
-    }, h('bdi', { dir: 'ltr' }, String(i + 1).padStart(2, '0')), renderLabel(view.title, ctx)));
-  }
+  const visible = views.filter(v => !v.hidden);
+  const view = views.find(v => v.id === state.viewId);
+  const i = visible.indexOf(view) + 1;
+  const chapter = visible.length > 1 && button('chapters', t('story.chapters') + ' · ' + ctx.tx(view.title).s,
+    () => openOverlay('chapters'), { class: 'vx-button vx-chapter-toggle', 'aria-haspopup': 'dialog' },
+    icon('steps'), h('span', null, i ? t('story.chapter', { i, n: visible.length }) + ' · ' : '', ctx.tx(view.title).s), icon('down'));
   const lang = langsOf(state.doc).length > 1 && button('lang', t('top.lang'), language,
-    { lang: ctx.lang === 'ar' ? 'en' : 'ar' }, icon('lang'), t('top.lang'));
+    { class: 'vx-button vx-language', dir: 'ltr' },
+    h(ctx.lang === 'ar' ? 'b' : 'span', { lang: 'ar' }, 'ع'), '/',
+    h(ctx.lang === 'en' ? 'b' : 'span', { lang: 'en' }, 'EN'));
   const name = t('top.theme') + ' · ' + t('theme.' + state.theme);
+  const appearance = button('theme', name, theme, {}, icon(state.theme === 'dark' ? 'sun' : 'moon'), phone && name);
   const search = button('search', t('top.search'), () => openOverlay('search'),
-    { 'aria-haspopup': 'dialog' }, icon('search'), t('top.search'));
+    { class: 'vx-button vx-search-open', 'aria-haspopup': 'dialog' }, icon('search'),
+    h('span', null, t('top.search')), !phone && h('kbd', null, '/'));
   const tour = state.stops.length > 0 && button('tour', t('top.tour'), startTour,
     { 'aria-pressed': !!state.tour }, icon('tour'), t('top.tour'));
   const menu = h('div', { class: 'vx-menu', hidden: !more },
-    lang, button('theme', name, theme, {}, icon('theme'), name), search, tour);
+    phone && search, phone && appearance, phone && button('intro', t('start.title'), () => openOverlay('intro'),
+      { 'aria-haspopup': 'dialog' }, icon('info'), t('start.title')), tour, ...ui.startActions(state, ui));
   if (document.fullscreenEnabled) menu.append(button('fullscreen', t('top.fullscreen'), () => {
     const change = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
     change.catch(() => { menu.querySelector('[data-vx-action="fullscreen"]')?.remove(); });
-  }));
+  }, {}, icon('fullscreen'), t('top.fullscreen')));
   for (const key of ['help', 'export']) menu.append(button(key, t('top.' + key), () => openOverlay(key),
     { 'aria-haspopup': 'dialog' }, icon(key), t('top.' + key)));
   return h('header', { class: 'vx-top' },
-    h('h1', { class: 'vx-title', title: ctx.tx(meta.title).s }, icon('book'), renderLabel(meta.title, ctx)),
-    chapters, button('more', t('top.more'), actions.more, { 'aria-expanded': more }, icon('more')), menu);
+    h('div', { class: 'vx-brand' }, mark(), h('div', { class: 'vx-title', title: ctx.tx(meta.title).s },
+      h('span', null, renderLabel(meta.title, ctx)))),
+    chapter, !phone && search, lang, !phone && appearance,
+    button('more', t('top.more'), actions.more, { 'aria-expanded': more }, icon('more')), menu);
 }
 
-return { button, topbar };
+return { button, chapters, frameChapter, topbar };
 })();
 
 // engine/src/shared/flow.js
@@ -7246,7 +7327,7 @@ function playerFor(state, seek) {
       return beats.map((_, b) => {
         const items = panes.flatMap(p => beatItems(p, b));
         return { outcome: severity(items), label: items.map(item =>
-          pickText(item.label ?? item.title ?? item.event ?? '', state.lang).s).join(' · ') };
+          pickText(item.label ?? item.title ?? (cursor.kind === 'algorithm' ? item.text : null) ?? item.event ?? '', state.lang).s).join(' · ') };
       });
     },
     ms(b) {
@@ -7282,7 +7363,7 @@ const { overlay } = __vx_14;
 const { effectiveBasis, defaultStatus } = __vx_34;
 const { parseRef } = __vx_4;
 const { viewInfo } = __vx_46;
-const { statusBadge, outcomeBadge } = __vx_39;
+const { itemBadge, outcomeBadge } = __vx_39;
 const { button } = __vx_44;
 
 function endpoint(id, state, { ctx, actions }, inside) {
@@ -7292,7 +7373,7 @@ function endpoint(id, state, { ctx, actions }, inside) {
   const name = ctx.tx(entity.name).s + (outside ? ' · ' + ctx.t('caption.outside') : '');
   return button('endpoint', name, () => actions.select({ sel: id }), {
     dataset: { vxAction: 'endpoint', vxTarget: id }
-  }, renderLabel(entity.name, ctx), outside && icon('external-link'));
+  }, icon(entity.kind === 'store' ? 'database' : entity.kind), renderLabel(entity.name, ctx), outside && icon('external-link'));
 }
 
 function note(state, cursor, items, ctx) {
@@ -7334,7 +7415,7 @@ function recap(cursor, scenario, { ctx, actions }) {
 function scopesFor(cursor, items) {
   const { resolution, pos, inputs } = cursor;
   const result = new Map();
-  if (!resolution) return result;
+  if (!resolution || !items.length) return result;
   const watch = resolution.states[pos].watch;
   const scope = overlay(inputs, (resolution.states[pos - 1] ?? resolution.initial).watch);
   for (const item of items) {
@@ -7362,20 +7443,41 @@ function technicalTitle(text) {
   return /^(?:`[^`]+`|[1-5]\d\d\s+[A-Z].*|(?:GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS)\s+\S+|[\w$.:]+\([^)]*\)|[\w$]+(?:\.[\w$]+)+)$/.test(text.trim());
 }
 
+function stepTitles(cursor, source, ctx) {
+  const items = beatItems(cursor);
+  const scopes = scopesFor(cursor, items);
+  return items.map(item => {
+    const step = source.raw.get(item.id) ?? item;
+    const frame = cursor.kind === 'algorithm' && step.text;
+    const title = step.label ?? step.title ?? (frame || ctx.t('event.' + (step.event ?? 'info')));
+    const literal = ctx.tx(title).s;
+    const label = cursor.untrusted ? dataText(literal, ctx) : renderLabel(title, ctx, scopes.get(item.id) ?? cursor.inputs);
+    return h('span', { class: !cursor.untrusted && technicalTitle(literal) ? 'vx-technical' : '' }, label);
+  });
+}
+
 function snippet(item, ctx) {
   const value = item.data ?? item.out ?? item.in ?? item.value ?? item.set;
   if (value == null) return;
   const text = typeof value === 'string' ? value : JSON.stringify(value);
   if (!text || text === '{}') return;
   const sample = [...text.slice(0, 240)];
-  return h('code', { class: 'vx-sample', dir: 'ltr' },
-    dataText(sample.length > 112 ? sample.slice(0, 112).join('') + '…' : text, ctx));
+  const code = h('code', { class: 'vx-sample', dir: 'ltr' });
+  const preview = sample.length > 112 ? sample.slice(0, 112).join('') + '…' : text;
+  if (typeof value === 'string') code.append(dataText(preview, ctx));
+  else {
+    for (const token of preview.match(/"(?:\\.|[^"\\])*"(?=:)|"(?:\\.|[^"\\])*"|[,:]|[^",:]+|"/g) ?? []) {
+      const type = token === ':' || token === ',' ? 'punctuation' : token.startsWith('"') ? 'string' : 'number';
+      code.append(h('span', { class: 'vx-tok-' + type }, dataText(token, ctx)), type === 'punctuation' ? ' ' : '');
+    }
+  }
+  return code;
 }
 
 /** Use the saved scope for each parallel step. Only the original authored
  * strings can introduce markup, including in cards ahead of the playhead. */
 function caption(state, cursor, ui, source = narration(state, cursor), story = false) {
-  const { ctx, actions } = ui;
+  const { ctx } = ui;
   const { resolution, flow, pos, untrusted } = cursor;
   const count = (resolution ?? cursor).beats.length;
   const { scenario, basis, raw, inside } = source;
@@ -7387,23 +7489,28 @@ function caption(state, cursor, ui, source = narration(state, cursor), story = f
     return el;
   }
   const scopes = scopesFor(cursor, items);
-  for (const item of items) {
+  const titles = !story && stepTitles(cursor, source, ctx);
+  for (const [index, item] of items.entries()) {
     const step = raw.get(item.id) ?? item;
     const scope = scopes.get(item.id) ?? cursor.inputs;
-    const title = step.label ?? step.title ?? ctx.t('event.' + (step.event ?? 'info'));
     const disk = item.refs?.some(ref => state.doc.rendered?.sources?.[parseRef(ref)?.src]?.origin === 'disk');
     const status = item.status ?? defaultStatus(basis, disk);
     const line = h('section', { class: 'vx-caption-line', dataset: { vxStep: item.id ?? pos } },
       h('div', { class: 'vx-choices' },
-        item.outcome && (item.outcome !== 'ok' || !status) && outcomeBadge(item.outcome, ctx),
-        (story || item.status) && statusBadge(status, ctx, item.refs),
+        item.outcome && item.outcome !== 'ok' && outcomeBadge(item.outcome, ctx),
+        !ui.paneEvidence && itemBadge(status, ctx, item.refs, basis),
         item.attempt && sentence('caption.attempt', { n: item.attempt }, ctx)),
-      h(story ? 'h2' : 'strong', { class: !untrusted && technicalTitle(ctx.tx(title).s) ? 'vx-technical' : '' },
-        untrusted ? dataText(ctx.tx(title).s, ctx) : renderLabel(title, ctx, scope)));
+      !story && h('strong', null, titles[index]));
+    // A built-in frame's narration already supplies its card title. Keep
+    // Worker text literal in the caption as well as in the heading.
+    const titled = story && cursor.kind === 'algorithm' && !step.label && !step.title;
     if (step.text && untrusted) {
       const { s, dir, lang } = ctx.tx(step.text);
       line.append(h('p', { dir, lang }, dataText(s, ctx)));
-    } else if (step.text) line.append(renderRich(step.text, ctx, scope));
+    } else if (step.text && !titled) line.append(renderRich(step.text, ctx, scope));
+    if (scenario?.failure?.cause && scenario.failure.step === item.id) {
+      line.append(h('div', { class: 'vx-cause' }, icon('cross'), renderRich(scenario.failure.cause, ctx, scope)));
+    }
     if (story) {
       const sample = snippet(item, ctx);
       if (sample) line.append(sample);
@@ -7418,11 +7525,42 @@ function caption(state, cursor, ui, source = narration(state, cursor), story = f
   return el;
 }
 
-return { note, narration, caption };
+return { note, narration, stepTitles, caption };
+})();
+
+// engine/src/views/graph/card.js
+const __vx_50 = (function () {
+const { h, icon } = __vx_0;
+const { renderLabel } = __vx_7;
+
+function hue(kind) {
+  switch (kind) {
+    case 'actor': case 'auth': case 'ui': case 'client': return 'blue';
+    case 'decision': case 'queue': case 'external': return 'orange';
+    case 'store': case 'data': case 'cache': case 'file': case 'event': return 'purple';
+    case 'network': case 'note': return 'gray';
+    case 'concept': case 'state': return 'teal';
+    case 'success': case 'start': return 'green';
+    case 'end': case 'error': return 'red';
+    default: return 'teal';
+  }
+}
+
+// The full graph and aligned comparison panes share the same node face.
+function nodeFace(node, custom, kindName, ctx) {
+  const kind = node.icon ?? custom?.icon ?? node.kind;
+  const tile = h('span', { class: 'vg-icon' }, icon(kind === 'store' ? 'database' : kind));
+  const copy = h('span', { class: 'vg-copy' },
+    h('span', { class: 'vg-name' }, renderLabel(node.name, ctx)),
+    h('span', { class: 'vg-sub' }, renderLabel(node.sub ?? kindName, ctx)));
+  return { tile, copy, hue: custom?.hue ?? hue(node.kind) };
+}
+
+return { nodeFace };
 })();
 
 // engine/src/views/graph/route.js
-const __vx_50 = (function () {
+const __vx_51 = (function () {
 /** @param {object} box @returns {{x:number,y:number}} */
 function center(box) {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
@@ -7478,7 +7616,7 @@ function smooth(points) {
   let d = 'M' + xy(points[0]);
   for (let i = 1; i + 1 < points.length; i++) {
     const p = points[i], a = points[i - 1], b = points[i + 1];
-    const r = Math.min(10, distance(p, a) / 2, distance(p, b) / 2);
+    const r = Math.min(32, distance(p, a) / 2, distance(p, b) / 2);
     if (r) d += ' L' + xy(mix(p, a, r / distance(p, a))) + ' Q' + xy(p) + ' ' + xy(mix(p, b, r / distance(p, b)));
   }
   return d + ' L' + xy(points.at(-1));
@@ -7571,9 +7709,33 @@ function route(a, b, boxes, bends = [], offset = 0) {
   const hit = boxes.find(box => box !== a && box !== b && crossesBox(points, box));
   const alternate = hit && detour(a, b, boxes, hit, points);
   if (alternate) points = alternate;
+  // Simple fan-outs have room for a continuous cubic between ranks.
+  // Keep the obstacle-tested bends when the swept area is occupied.
+  let d;
+  const start = points[0], end = points.at(-1);
+  const left = Math.min(start.x, end.x), top = Math.min(start.y, end.y);
+  const width = Math.abs(start.x - end.x), height = Math.abs(start.y - end.y);
+  if (a !== b && !offset && width && height && !hit &&
+      !boxes.some(box => box !== a && box !== b && intersects({ x: left, y: top, width, height }, box, 3))) {
+    const vertical = a.y + a.height <= b.y || b.y + b.height <= a.y;
+    const u = vertical ? { x: start.x, y: top + height / 2 } : { x: left + width / 2, y: start.y };
+    const v = vertical ? { x: end.x, y: top + height / 2 } : { x: left + width / 2, y: end.y };
+    const facing = vertical
+      ? start.y === (a.y < b.y ? a.y + a.height : a.y) && end.y === (a.y < b.y ? b.y : b.y + b.height)
+      : start.x === (a.x < b.x ? a.x + a.width : a.x) && end.x === (a.x < b.x ? b.x : b.x + b.width);
+    if (facing) {
+      d = 'M' + xy(start) + ' C' + xy(u) + ' ' + xy(v) + ' ' + xy(end);
+      // Plate placement, tangents and crossing checks use the same curve.
+      points = Array.from({ length: 17 }, (_, i) => {
+        const t = i / 16;
+        const mid = mix(u, v, t);
+        return mix(mix(mix(start, u, t), mid, t), mix(mid, mix(v, end, t), t), t);
+      });
+    }
+  }
   const lengths = [0];
   for (let i = 1; i < points.length; i++) lengths.push(lengths[i - 1] + distance(points[i], points[i - 1]));
-  return { points, d: smooth(points), lengths, exhausted: Boolean(hit && !alternate) };
+  return { points, d: d ?? smooth(points), lengths, exhausted: Boolean(hit && !alternate) };
 }
 
 /** @param {object} path @param {number} t @returns {object} */
@@ -7672,7 +7834,7 @@ return { center, intersects, crossesBox, route, pointAt, edgeBox, titleBox, obst
 })();
 
 // engine/src/views/graph/model.js
-const __vx_51 = (function () {
+const __vx_52 = (function () {
 const { edgeKey, isId } = __vx_3;
 const { list, own, record } = __vx_29;
 
@@ -7835,9 +7997,9 @@ return { topology, resolveEndpoint, keyedEdges, zoomBand, filtersOf, visibleMode
 })();
 
 // engine/src/views/graph/layout.js
-const __vx_52 = (function () {
-const { edgeBox, intersects, routes, titleBox } = __vx_50;
-const { flowRanks } = __vx_51;
+const __vx_53 = (function () {
+const { edgeBox, intersects, obstaclesFor, routes, titleBox } = __vx_51;
+const { flowRanks } = __vx_52;
 
 const pad = 16;
 const gap = 40;
@@ -7892,44 +8054,113 @@ function bounds(items) {
   return { x, y, width: right - x, height: bottom - y };
 }
 
+// A card changes between whole, clipped and outside only when one of its
+// edges meets a stage edge. Try those nearby positions without losing the
+// participants or the connecting labels already in the frame.
+function avoidCuts(cards, frame, stage, camera, axis) {
+  const [size, cross, breadth] = axis === 'x' ? ['width', 'y', 'height'] : ['height', 'x', 'width'];
+  const { k } = camera, offset = camera[axis];
+  const start = stage[axis] ?? 0, length = stage[size];
+  const low = start - frame[axis] * k;
+  const high = start + length - (frame[axis] + frame[size]) * k;
+  if (low >= high) return offset;
+  const spans = [];
+  for (const card of cards) {
+    const side = card[cross] * k + camera[cross] - (stage[cross] ?? 0);
+    if (side >= stage[breadth] || side + card[breadth] * k <= 0) continue;
+    const a = card[axis] * k + offset - start;
+    spans.push([a, a + card[size] * k]);
+  }
+  const cuts = (a, b) => a < 0 && b > 0 || a < length && b > length;
+  const clipped = spans.filter(([a, b]) => cuts(a, b));
+  if (!clipped.length) return offset;
+  // Limit the correction to one clipped card. Prefer showing a card in
+  // full to moving it out of view, then take the smallest displacement.
+  const reach = Math.max(...clipped.map(([a, b]) => b - a));
+  let best = 0, fewest = clipped.length, most = 0;
+  for (const [a, b] of spans) {
+    for (const delta of [-a, length - b, -b, length - a]) {
+      if (Math.abs(delta) > reach || offset + delta < low || offset + delta > high) continue;
+      let cut = 0, whole = 0;
+      for (const [left, right] of spans) {
+        if (cuts(left + delta, right + delta)) cut++;
+        else if (left + delta >= 0 && right + delta <= length) whole++;
+      }
+      if (cut >= clipped.length || cut > fewest) continue;
+      if (cut === fewest && whole < most) continue;
+      if (cut === fewest && whole === most && Math.abs(delta) >= Math.abs(best)) continue;
+      best = delta;
+      fewest = cut;
+      most = whole;
+    }
+  }
+  return offset + best;
+}
+
 /** Frame the receiving cards first, then the other participants and nearby
  * connections. Never sacrifice the readable scale to include a distant peer.
  * @param {object} graph @param {Set} active @param {Set} neighbours
- * @param {object} area @param {number} minimum
+ * @param {object} area @param {number} minimum @param {object} [stage]
  */
-function storyFrame(graph, active, neighbours, area, minimum) {
+function storyFrame(graph, active, neighbours, area, minimum, stage = area) {
   function box(id) {
     const item = graph.boxes.get(id);
     if (item) return item.expanded ? titleBox(item) : item;
     const path = graph.paths.get(id);
     if (path) return edgeBox(path);
   }
-  const targets = [...active].map(box).filter(Boolean);
-  let frame = targets[0] ?? graph.bounds;
+  const targets = [...active].filter(id => box(id));
+  const framed = new Set(targets.slice(0, 1));
+  let frame = targets.length ? box(targets[0]) : graph.bounds;
   function include(item) {
     const larger = bounds([frame, item]);
-    if (fitBounds(larger, area).k >= minimum) frame = larger;
+    if (fitBounds(larger, area).k < minimum) return false;
+    frame = larger;
+    return true;
   }
-  for (const item of targets.slice(1)) include(item);
-  const wanted = bounds(targets);
+  // Reserve the plates connecting the framed participants before spending
+  // the remaining space on another neighbour.
+  function labelsFor(id) {
+    for (const { key, from, to } of graph.edges ?? []) {
+      if (id !== undefined && from !== id && to !== id) continue;
+      if (!framed.has(from) || !framed.has(to)) continue;
+      const label = graph.paths.get(key)?.label;
+      if (label) include(label);
+    }
+  }
+  for (const id of targets.slice(1)) if (include(box(id))) framed.add(id);
+  labelsFor();
+  const wanted = bounds(targets.map(box));
   const crowded = targets.length && fitBounds(wanted, area).k < minimum;
   if (!crowded) {
     const distance = item => Math.hypot(
       item.x + item.width / 2 - frame.x - frame.width / 2,
       item.y + item.height / 2 - frame.y - frame.height / 2);
-    const nearby = [...neighbours].filter(id => !active.has(id)).map(box).filter(Boolean);
-    for (const item of nearby.sort((a, b) => distance(a) - distance(b))) include(item);
+    const nearby = [...neighbours].filter(id => !active.has(id) && graph.boxes.has(id));
+    for (const id of nearby.sort((a, b) => distance(box(a)) - distance(box(b)))) {
+      if (!include(box(id))) continue;
+      framed.add(id);
+      labelsFor(id);
+    }
   }
-  const k = crowded ? minimum : Math.max(minimum, fitBounds(frame, area, 1.15).k);
-  // If the endpoints span several screens, bias the shot towards the
-  // sender while keeping the receiving card entirely inside the stage.
+  const k = crowded ? minimum : Math.max(minimum, fitBounds(frame, area, 1).k);
   function offset(axis, size) {
+    // The routed bounds include the edge labels. An overflowing height
+    // must not pull a drawing that fits horizontally off centre (or vice versa).
+    if (graph.bounds[size] * k <= stage[size]) {
+      return (stage[axis] ?? 0) + stage[size] / 2 - (graph.bounds[axis] + graph.bounds[size] / 2) * k;
+    }
+    // Bias a crowded shot towards the sender while keeping the receiver in view.
     const goal = crowded ? wanted : frame;
     const middle = area[axis] + area[size] / 2 - (goal[axis] + goal[size] / 2) * k;
     const start = area[axis] - frame[axis] * k;
     return Math.min(start, Math.max(start + area[size] - frame[size] * k, middle));
   }
-  return { x: offset('x', 'width'), y: offset('y', 'height'), k };
+  const camera = { x: offset('x', 'width'), y: offset('y', 'height'), k };
+  const cards = obstaclesFor(graph.boxes);
+  if (graph.bounds.width * k > stage.width) camera.x = avoidCuts(cards, frame, stage, camera, 'x');
+  if (graph.bounds.height * k > stage.height) camera.y = avoidCuts(cards, frame, stage, camera, 'y');
+  return camera;
 }
 
 function geometry(model, sizes) {
@@ -7940,7 +8171,7 @@ function geometry(model, sizes) {
     const { id } = item;
     if (boxes.has(id)) continue;
     const size = sizes.nodes.get(id);
-    const width = Math.min(240, Math.max(120, Math.ceil(size?.width || 0)));
+    const width = Math.min(270, Math.max(120, Math.ceil(size?.width || 0)));
     const height = Math.max(44, Math.ceil(size?.height || 0));
     const expanded = children.has(id);
     const header = sizes.titles?.get(id);
@@ -7957,7 +8188,8 @@ function geometry(model, sizes) {
 function layered(state, dagre) {
   const { model, boxes, children, hints, sizes, horizontal } = state;
   const graph = new dagre.graphlib.Graph({ compound: true, multigraph: true });
-  graph.setGraph({ rankdir: horizontal ? 'LR' : 'TB', nodesep: 40, ranksep: 64, edgesep: 16,
+  graph.setGraph({ rankdir: horizontal ? 'LR' : 'TB', nodesep: model.layout.nodeGap ?? 40,
+    ranksep: model.layout.rankGap ?? 64, edgesep: 16,
     marginx: 24, marginy: 24 });
   graph.setDefaultEdgeLabel(() => ({}));
   const ids = new Map();
@@ -8138,7 +8370,7 @@ function project(model, source, sizes, hints = new Map(), fallback = false) {
   for (const path of paths.values()) {
     items.push(...path.points, edgeBox(path));
   }
-  return { boxes, paths, bounds: bounds(items), fallback };
+  return { boxes, paths, edges: model.edges, bounds: bounds(items), fallback };
 }
 
 /** @param {object} model @param {{nodes:Map,titles?:Map,edgeLabels?:Map}} sizes
@@ -8163,12 +8395,12 @@ return { fitArea, fitBounds, stageArea, storyFrame, project, layout };
 })();
 
 // engine/src/views/graph/packets.js
-const __vx_53 = (function () {
+const __vx_54 = (function () {
 const { h, icon } = __vx_0;
 const { renderLabel } = __vx_7;
 const { parseRich } = __vx_5;
-const { connection, resolveEndpoint } = __vx_51;
-const { obstaclesFor, route } = __vx_50;
+const { connection, resolveEndpoint } = __vx_52;
+const { obstaclesFor, route } = __vx_51;
 
 function count(text) {
   let n = 0;
@@ -8225,11 +8457,11 @@ function marksAt(model, cursor, flow, sample) {
   if (!r) return { marks: new Map(), participants, current: [], outside: [] };
   const failure = flow?.scenarios.find(s => s.id === r.scenarioId)?.failure;
   let failed;
-  const beats = r.beats.map(indices => indices.map(index => {
+  const beats = r.beats.map((indices, indexInPath) => indices.map(index => {
     const step = r.steps[index], link = connection(model, step);
     const ids = [link.from, link.to, link.edge].filter(Boolean);
-    for (const id of ids) participants.add(id);
-    if (step.id === failure?.step) failed = link.to;
+    if (indexInPath <= pos) for (const id of ids) participants.add(id);
+    if (failure?.step && step.id === failure.step) failed = link.to;
     return { ...link, step, ids };
   }));
 
@@ -8259,16 +8491,17 @@ function marksAt(model, cursor, flow, sample) {
       const target = resolve(input.target);
       if (!target || !Object.hasOwn(r.inputs, input.id)) continue;
       const value = r.inputs[input.id];
-      if (input.type === 'toggle') {
-        if (value) mark(target).up = true;
-        else mark(target).down = true;
-      } else {
-        const option = input.options?.find(o => o.value === value);
-        mark(target).badges.push(option?.label ?? String(value));
-      }
+      // An off switch can mean "do not retry" or "no delay". It says
+      // nothing about the availability of the node it controls.
+      if (value === input.value || Array.isArray(value) && JSON.stringify(value) === JSON.stringify(input.value)) continue;
+      const option = input.options?.find(o => o.value === value);
+      (mark(target).inputs ??= []).push({ label: input.label, value, option: option?.label });
     }
     for (const link of beats[beat] ?? []) {
       const { step } = link;
+      const failurePoint = failure?.step && step.id === failure.step;
+      const packetStep = failurePoint || step.outcome === 'error'
+        ? { ...step, outcome: 'error', reason: failurePoint && failure.cause || step.label } : step;
       for (const id of step.focus ?? []) participants.add(resolve(id));
       if (link.outside && (link.from || link.to)) outside.push(step.id);
       if (link.from) {
@@ -8278,7 +8511,10 @@ function marksAt(model, cursor, flow, sample) {
       if (link.to) {
         const target = mark(link.to);
         target.active = true;
-        if (link.local) (target.work ??= []).push(step.id);
+        if (link.local) {
+          if (packetStep.outcome === 'error') (target.packets ??= []).push(packetStep);
+          else (target.work ??= []).push(step.id);
+        }
         if (step.outcome !== 'ok') target.outcomes.push(step);
       }
       if (link.edge) {
@@ -8286,8 +8522,8 @@ function marksAt(model, cursor, flow, sample) {
         mark(link.edge).outcomes.push(step);
       }
       if (link.from && link.to) {
-        current.push(link);
-        (mark(link.to).packets ??= []).push(step);
+        current.push({ ...link, step: packetStep });
+        (mark(link.edge ?? link.to).packets ??= []).push(packetStep);
       }
     }
     return { marks, participants, current, outside };
@@ -8318,17 +8554,18 @@ function short(text) {
 
 /** @param {object} step @param {object} ctx */
 function packetBadge(step, ctx) {
-  const picked = ctx.tx(step.label);
-  const label = typeof step.label === 'string' ? short(picked.s) : { [picked.lang]: short(picked.s) };
+  const picked = ctx.tx(step.reason ?? step.label);
+  const text = picked.s.replace(/`([^`]+)`/g, '$1');
+  const label = typeof (step.reason ?? step.label) === 'string' ? short(text) : { [picked.lang]: short(text) };
   return h('span', { class: 'vg-packet', dir: ctx.dir, title: picked.s,
-    dataset: { vxStep: step.id, vxDocked: step.id, outcome: step.outcome } }, icon(step.kind), renderLabel(label, ctx));
+    dataset: { vxStep: step.id, vxDocked: step.id, outcome: step.outcome } }, icon(step.outcome === 'error' ? 'cross' : step.kind), renderLabel(label, ctx));
 }
 
 /** Keep the destination slot in the measured row during travel.
  * @param {HTMLElement} layer @param {object} link @param {SVGPathElement} stroke
- * @param {object} ctx @param {object} cursor @param {HTMLElement} dock @param {object} scope
+ * @param {object} ctx @param {HTMLElement} dock @param {object} scope
  */
-function packet(layer, link, stroke, ctx, cursor, dock, scope) {
+function packet(layer, link, stroke, ctx, dock, scope) {
   const { step, reverse } = link;
   const pill = dock.cloneNode(true);
   dock.style.visibility = 'hidden';
@@ -8337,11 +8574,12 @@ function packet(layer, link, stroke, ctx, cursor, dock, scope) {
   layer.append(pill);
   const length = stroke.getTotalLength();
   function update(t) {
-    const p = stroke.getPointAtLength(length * (reverse ? 1 - t : t));
+    const progress = step.outcome === 'error' ? t * .5 : t;
+    const p = stroke.getPointAtLength(length * (reverse ? 1 - progress : progress));
     pill.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -50%)`;
   }
   update(0);
-  ctx.motion.tween({ scope, ms: moveMs(cursor.resolution, cursor.pos) / (ctx.speed || 1),
+  ctx.motion.tween({ scope, ms: 360,
     ease: t => t * t * (3 - 2 * t), update, done() {
       pill.remove();
       dock.style.visibility = '';
@@ -8352,9 +8590,9 @@ return { beatPlayer, marksAt, travelPath, packetBadge, packet };
 })();
 
 // engine/src/views/compare/model.js
-const __vx_54 = (function () {
+const __vx_55 = (function () {
 const { landing } = __vx_45;
-const { visibleModel } = __vx_51;
+const { visibleModel } = __vx_52;
 
 /** Project one playhead onto flow beats and zero-based frame/stage players.
  * @param {object[]} panes @param {number} g
@@ -8414,27 +8652,37 @@ return { compareModel, graphUnion };
 })();
 
 // engine/src/views/compare/panes.js
-const __vx_55 = (function () {
+const __vx_56 = (function () {
 const { h, svg, icon } = __vx_0;
 const { rovingTabindex } = __vx_1;
 const { dataText, renderLabel } = __vx_7;
 const { effectiveBasis } = __vx_34;
 const { own } = __vx_29;
-const { basisBadge, outcomeBadge } = __vx_39;
+const { basisBadge, itemBadge, outcomeBadge, paneBadge } = __vx_39;
 const { button } = __vx_44;
 const { renderJson } = __vx_42;
 const { caption } = __vx_49;
-const { layout } = __vx_52;
-const { intersects } = __vx_50;
-const { marksAt, beatPlayer } = __vx_53;
-const { compareModel, graphUnion } = __vx_54;
+const { nodeFace } = __vx_50;
+const { layout } = __vx_53;
+const { intersects } = __vx_51;
+const { marksAt, beatPlayer } = __vx_54;
+const { compareModel, graphUnion } = __vx_55;
 
-function geometry(model) {
-  const nodes = new Map(), edgeLabels = new Map();
-  for (const node of model.nodes) nodes.set(node.id, { width: 184, height: 80 });
-  for (const group of model.groups) nodes.set(group.id, { width: 184, height: 44 });
-  for (const edge of model.edges) edgeLabels.set(edge.key, { width: edge.label ? 144 : 88, height: 44 });
-  return layout(model, { nodes, edgeLabels });
+// Measure the actual labels, marks and evidence before routing. For an
+// aligned pair, each slot must fit the larger of its two controls.
+function geometry(root, model, projections) {
+  const nodes = new Map(), titles = new Map(), edgeLabels = new Map();
+  const bin = h('div', { class: 'vc-world vc-sizing', 'aria-hidden': true });
+  for (const { controls } of projections) bin.append(...controls.values());
+  root.append(bin);
+  for (const { controls } of projections) for (const [id, el] of controls) {
+    const sizes = el.dataset.vxEdge ? edgeLabels : el.dataset.vxGroup ? titles : nodes;
+    const prior = sizes.get(id);
+    sizes.set(id, { width: Math.max(prior?.width ?? 0, el.offsetWidth + 1),
+      height: Math.max(prior?.height ?? 0, el.offsetHeight + 1) });
+  }
+  bin.remove();
+  return layout({ ...model, layout: { ...model.layout, rankGap: 24 } }, { nodes, titles, edgeLabels });
 }
 
 function place(box, bounds) {
@@ -8461,18 +8709,15 @@ function arrow(path, edge, change) {
 
 // Compact graph projection. Empty slots have no control, label or selection
 // target. Both projections and the overlay use the same world coordinates.
-function compactGraph(host, family, graph, side, overlay, related, flow) {
-  const { ctx, actions, t, tx } = host;
-  const { bounds, boxes, paths } = graph;
+function graphControls(host, family, side, overlay, flow) {
+  const { ctx, actions, t, tx, doc } = host;
   const changeView = host.viewDef.type === 'changes';
-  const world = h('div', { class: 'vc-world', dir: 'ltr', style: {
-    width: bounds.width + 'px', height: bounds.height + 'px'
-  } });
-  const layer = svg('svg', { class: 'vc-links', 'aria-hidden': true });
-  layer.setAttribute('viewBox', [bounds.x, bounds.y, bounds.width, bounds.height].join(' '));
-  const controls = new Map(), links = new Map();
+  const controls = new Map();
+  const declarations = new Map((doc.legend ?? []).map(item => [item.key, item]));
+  const refs = item => item.from ? item.refs : own(doc.entities, item.id)?.refs;
+  const evidence = paneBadge([...side.nodes, ...side.edges], ctx, refs);
   function status(type, id) {
-    if (overlay && overlay !== 'both') return 'unchanged';
+    if (type === 'group' || overlay && overlay !== 'both') return 'unchanged';
     const change = family.status(type, id);
     return !overlay && !changeView && change !== 'unchanged' ? 'only' : change;
   }
@@ -8481,39 +8726,63 @@ function compactGraph(host, family, graph, side, overlay, related, flow) {
     const word = value === 'only' ? t('compare.only') : t('mark.' + value);
     return h('span', { class: 'vc-mark', title: word }, icon(value === 'only' ? 'plus' : value), word);
   }
-  function control(type, id, item, rect, change) {
+  function control(type, id, item) {
+    const change = status(type, id);
     const label = item.name ?? item.label;
     const name = label ? tx(label).s : item.from + ' → ' + item.to;
     const key = type === 'node' ? 'entity' : type;
     const data = type === 'node' ? { vxNode: id } : type === 'group' ? { vxGroup: id } : { vxEdge: id };
+    const custom = declarations.get(item.kind);
+    const face = type === 'node' && nodeFace(item, custom, custom?.label ?? t('graph.' + item.kind), ctx);
+    const marker = mark(change);
     const el = button('pane-select', name, () => actions.select({ type: key, id }), {
-      class: 'vc-' + type, dir: ctx.dir, style: place(rect, bounds),
-      dataset: { vxAction: 'pane-select', ...data, vxChange: change, vxStatus: item.status ?? '' }
-    }, label ? h('span', { class: 'vc-name' }, renderLabel(label, ctx)) : icon('arrow'), mark(change));
-    if (change !== 'unchanged') el.setAttribute('aria-label', name + ' · ' + el.lastElementChild.textContent);
+      class: face ? 'vc-node vg-node' : 'vc-' + type, dir: ctx.dir,
+      dataset: { vxAction: 'pane-select', ...data, vxChange: change, vxStatus: item.status ?? '', hue: face?.hue }
+    }, face?.tile, face?.copy ?? (label ? h('span', { class: 'vc-name' }, renderLabel(label, ctx)) : icon('arrow')),
+    !evidence && itemBadge(item.status, ctx, refs(item)), marker, flow && h('span', { class: 'vc-badges' }));
+    if (marker) el.setAttribute('aria-label', name + ' · ' + marker.textContent);
     controls.set(id, el);
+  }
+  for (const g of side.groups) control('group', g.id, g);
+  for (const node of side.nodes) control('node', node.id, node);
+  for (const edge of side.edges) control('edge', edge.key, edge);
+  return { side, controls, evidence, flow };
+}
+
+function compactGraph(host, projection, graph, overlay, related) {
+  const { ctx } = host;
+  const { bounds, boxes, paths } = graph;
+  const { side, controls, flow } = projection;
+  const world = h('div', { class: 'vc-world', dir: 'ltr', style: {
+    width: bounds.width + 'px', height: bounds.height + 'px'
+  } });
+  const layer = svg('svg', { class: 'vc-links', 'aria-hidden': true });
+  layer.setAttribute('viewBox', [bounds.x, bounds.y, bounds.width, bounds.height].join(' '));
+  const links = new Map();
+  function add(id, rect) {
+    const el = controls.get(id);
+    Object.assign(el.style, place(rect, bounds));
     world.append(el);
   }
   for (const g of side.groups) {
     const box = boxes.get(g.id);
     if (!box) continue;
     world.append(h('div', { class: 'vc-boundary', style: place(box, bounds) }));
-    control('group', g.id, g, { ...box, height: box.title }, 'unchanged');
+    add(g.id, { ...box, height: box.title });
   }
   world.append(layer);
   for (const edge of side.edges) {
     const path = paths.get(edge.key);
     if (!path) continue;
-    const change = status('edge', edge.key);
-    const line = arrow(path, edge, change);
+    const line = arrow(path, edge, controls.get(edge.key).dataset.vxChange);
     links.set(edge.key, line);
     layer.append(line);
-    if (path.label) control('edge', edge.key, edge, path.label, change);
+    if (path.label) add(edge.key, path.label);
   }
   for (const [id, box] of boxes) {
     if (box.expanded) continue;
     const node = side.index.nodes.get(id);
-    if (node) control('node', id, node, box, status('node', id));
+    if (node) add(id, box);
     else if (!overlay) world.append(h('div', { class: 'vc-ghost', 'aria-hidden': true, style: place(box, bounds) }));
   }
   const ordered = [...controls.values()].sort((a, b) =>
@@ -8534,10 +8803,11 @@ function compactGraph(host, family, graph, side, overlay, related, flow) {
       el.dataset.vxFocus = String(focus.includes(id));
       el.dataset.vxVisited = String(!!mark?.count);
       if (links.has(id)) links.get(id).dataset.vxActive = String(active);
-      el.querySelector('.vc-badges')?.remove();
-      if (mark?.badges.length || mark?.outcomes.length) {
-        el.append(h('span', { class: 'vc-badges' }, ...mark.badges.map(v => renderLabel(v, ctx)),
-          ...mark.outcomes.map(step => icon(step.outcome))));
+      const badges = el.querySelector('.vc-badges');
+      if (badges) {
+        badges.replaceChildren(...(mark?.badges ?? []).map(v => renderLabel(v, ctx)),
+          ...(mark?.outcomes ?? []).map(step => icon(step.outcome)));
+        badges.title = (mark?.badges ?? []).map(v => ctx.tx(v).s).join(' · ');
       }
     }
   }
@@ -8579,7 +8849,7 @@ function paneHeader(host, pane, ended) {
   const scenario = flow?.scenarios.find(s => s.id === cursor?.scenarioId);
   const basis = effectiveBasis(doc, { flow, scenario, view: def });
   const head = h('header', { class: 'vc-header' }, h('strong', null, renderLabel(pane.title(), ctx)),
-    basisBadge(basis, ctx));
+    basis !== ctx.basis && basisBadge(basis, ctx), pane.graph?.evidence ?? pane.instance?.paneEvidence);
   if (scenario) head.append(h('div', { class: 'vc-scenario', dataset: { vxOutcome: scenario.outcome, vxEnded: ended } },
     ended ? outcomeBadge(scenario.outcome, ctx) : icon(scenario.outcome), renderLabel(scenario.title, ctx)));
   for (const [key, value] of Object.entries(values ?? {})) {
@@ -8606,7 +8876,7 @@ function footer(host, pane, position) {
   const state = { doc, viewId: viewDef.id, paneKeys: [pane.key] };
   const current = { kind: 'flow', flow, flowId: def.flow, key: cursor.key, scenarioId: cursor.scenarioId,
     inputs: cursor.inputs, mode: cursor.mode, resolution: cursor.resolution, pos };
-  const ui = { ctx, actions: { ...actions, select: ({ sel }) => actions.select(sel),
+  const ui = { ctx, paneEvidence: pane.instance?.paneEvidence, actions: { ...actions, select: ({ sel }) => actions.select(sel),
     steps: () => actions.setOverlay('steps'), pickScenario: ({ key, scenario }) => actions.pickScenario(key, scenario) } };
   const line = caption(state, current, ui);
   if (pos < 0) line.prepend(h('bdi', { class: 'vx-counter', dir: 'ltr' }, '0 / ', count, ' '));
@@ -8620,7 +8890,6 @@ function createPanes(host, panes, options) {
   const { actions, viewDef: view, ctx, t, tx } = host;
   const graphs = panes.filter(p => p.def.type === 'graph');
   const family = graphs.length && graphUnion(graphs.map(p => p.def), view.modified);
-  const aligned = family && geometry(family.union);
   const stream = host.mode === 'full';
   const global = stream && host.cursor(view.id);
   const modes = [];
@@ -8628,7 +8897,7 @@ function createPanes(host, panes, options) {
   if (graphs.length === 2 && panes.length === 2) modes.push('overlay');
   if (options.files) modes.push('files');
   let mode = global?.paneMode ?? modes[0], overlay = 'both', tab = 0, root, content, controls, instances = [], focus = [];
-  const phone = () => root.ownerDocument.documentElement.clientWidth < 700;
+  const phone = () => root.ownerDocument.documentElement.clientWidth < 760;
   let cursorIndex = 0;
   for (const [i, pane] of panes.entries()) {
     pane.hue ??= ['blue', 'purple', 'teal', 'orange'][i];
@@ -8664,7 +8933,8 @@ function createPanes(host, panes, options) {
       p.tab?.setAttribute('aria-pressed', String(n === i));
     }
     if (panes[i].index !== undefined) actions.setFocusPane(panes[i].index);
-    panes[i].instance.update(new Set(['size']), panes[i].cursor);
+    const pane = panes[i];
+    pane.instance.update(new Set(['size']), pane.def.type === 'graph' ? pane.cursor : undefined);
   }
 
   function dispose() {
@@ -8692,12 +8962,20 @@ function createPanes(host, panes, options) {
           i ? panes[i - 1].title() : t('changes.both')));
       }
       controls.append(filters);
-      const side = overlay === 'both' ? family.union : family.sides[overlay === 'before' ? 0 : 1];
-      const instance = compactGraph(host, family, aligned, side, overlay, options.related);
+      const projections = [family.union, ...family.sides].map((side, i) =>
+        graphControls(host, family, side, ['both', 'before', 'after'][i]));
+      const projection = projections[overlay === 'both' ? 0 : overlay === 'before' ? 1 : 2];
+      if (projection.evidence) controls.append(projection.evidence);
+      const instance = compactGraph(host, projection, geometry(root, family.union, projections), overlay, options.related);
       instances.push(instance);
       instance.mount(content);
       instance.update(new Set());
     } else {
+      const projections = graphs.map((pane, i) => {
+        pane.graph = graphControls(host, family, family.sides[i], null, own(host.doc.flows, pane.def.flow));
+        return pane.graph;
+      });
+      const aligned = family && view.align !== false && geometry(root, family.union, projections);
       const tabs = h('div', { class: 'vc-tabs' });
       if (panes.length > 2) controls.append(tabs);
       for (const [i, p] of panes.entries()) {
@@ -8713,11 +8991,9 @@ function createPanes(host, panes, options) {
             { 'aria-pressed': i === tab }, renderLabel(p.title(), ctx));
           tabs.append(p.tab);
         }
-        const n = graphs.indexOf(p);
-        if (n >= 0) {
-          const side = family.sides[n];
-          p.instance = compactGraph(host, family, view.align === false ? geometry(side) : aligned,
-            side, null, options.related, own(host.doc.flows, p.def.flow));
+        if (p.graph) {
+          const graph = aligned || geometry(root, p.graph.side, [p.graph]);
+          p.instance = compactGraph(host, p.graph, graph, null, options.related);
         } else p.instance = options.child(p);
         instances.push(p.instance);
         p.instance.mount(body);
@@ -8734,8 +9010,12 @@ function createPanes(host, panes, options) {
       return;
     }
     const { positions } = projection();
+    const minimum = Math.max(0, ...panes.map(p => p.instance.minimumWidth?.() ?? 0));
+    content.classList.toggle('vc-stacked', minimum > 0 &&
+      (minimum + 2) * panes.length + 12 * (panes.length - 1) > content.clientWidth);
     for (const [i, p] of panes.entries()) {
-      if (changed.size || p.def.type === 'graph') p.instance.update(changed, p.cursor);
+      if (p.graph) p.instance.update(changed, p.cursor);
+      else if (changed.size) p.instance.update(changed);
       p.el.firstElementChild.replaceWith(paneHeader(host, p, positions[i].ended));
       footer(host, p, positions[i]);
     }
@@ -8804,7 +9084,7 @@ return { createPanes };
 })();
 
 // engine/src/views/changes/model.js
-const __vx_56 = (function () {
+const __vx_57 = (function () {
 const { list, own } = __vx_29;
 const { MAX_DIFF_LINES, MAX_DIFF_BYTES, MAX_SOURCE_LINE } = __vx_2;
 
@@ -8936,17 +9216,17 @@ return { fileId, filesFor, changesModel, diffPages };
 })();
 
 // engine/src/views/changes/view.js
-const __vx_57 = (function () {
+const __vx_58 = (function () {
 const { h, icon } = __vx_0;
 const { dataText, plainText, renderLabel, renderLink, renderRich, sentence, visibleText } = __vx_7;
 const { rovingTabindex } = __vx_1;
 const { GRAMMAR_BY_LANG, LANG_BY_EXT } = __vx_8;
 const { diffModel, renderDiffModel } = __vx_38;
 const { renderBlock } = __vx_43;
-const { statusBadge } = __vx_39;
+const { itemBadge } = __vx_39;
 const { button } = __vx_44;
-const { createPanes } = __vx_55;
-const { changesModel, diffPages } = __vx_56;
+const { createPanes } = __vx_56;
+const { changesModel, diffPages } = __vx_57;
 
 const filesPerPage = 60;
 
@@ -9164,7 +9444,7 @@ function panels(host, model, open) {
       if (view.why) el.append(h('h4', null, t('changes.why')), renderRich(view.why, ctx));
       for (const row of view.behavior ?? []) {
         const block = h('article', { class: 'vx-card' }, h('strong', null, renderLabel(row.topic, ctx)),
-          statusBadge(row.status, ctx));
+          itemBadge(row.status, ctx));
         for (const key of ['before', 'after']) block.append(h('h4', null,
           renderLabel(view.labels?.[key] ?? t('diff.' + key), ctx)), renderRich(row[key], ctx));
         el.append(block);
@@ -9180,7 +9460,7 @@ function panels(host, model, open) {
             {}, renderLabel(name, ctx)));
         }
         if (item.risk) el.append(h('span', { class: 'vx-chip' }, t('changes.' + item.risk)));
-        el.append(h('div', null, statusBadge(item.status, ctx), renderRich(item.text, ctx)));
+        el.append(h('div', null, itemBadge(item.status, ctx), renderRich(item.text, ctx)));
       }
       if (view.regressions?.length) el.append(h('h4', null, t('changes.regressions')),
         renderBlock({ t: 'list', items: view.regressions }, ctx));
@@ -9225,7 +9505,7 @@ return { view };
 })();
 
 // engine/src/views/graph/schema.js
-const __vx_58 = (function () {
+const __vx_59 = (function () {
 const { SHAPES, array, enumeration, object, own, list, record } = __vx_29;
 const { MAX_NODES, MAX_GROUPS, MAX_EDGES, MAX_GROUP_DEPTH, MIN_GRID_COORD, MAX_GRID_COORD, MIN_MANUAL_COORD, MAX_MANUAL_COORD } = __vx_2;
 const { expandedPaths, detached } = __vx_46;
@@ -9233,7 +9513,7 @@ const { isId, stepId } = __vx_3;
 const { defaultStatus } = __vx_34;
 const { parseRef } = __vx_4;
 const { pickText } = __vx_5;
-const { topology, resolveEndpoint, keyedEdges, visibleModel, connection, flowRanks } = __vx_51;
+const { topology, resolveEndpoint, keyedEdges, visibleModel, connection, flowRanks } = __vx_52;
 
 const variants = new Map([
   ['architecture', ['layered', 'TB', 'flow', 'process']],
@@ -9562,11 +9842,11 @@ return { endpoint, schema };
 })();
 
 // engine/src/views/changes/schema.js
-const __vx_59 = (function () {
+const __vx_60 = (function () {
 const { SHAPES, object, array, enumeration, list, record } = __vx_29;
 const { MAX_GIT_PATHS, MAX_PATH } = __vx_2;
-const { schema: graph } = __vx_58;
-const { filesFor, fileId } = __vx_56;
+const { schema: graph } = __vx_59;
+const { filesFor, fileId } = __vx_57;
 
 const base = SHAPES.ViewBase;
 const fields = graph.shape.fields;
@@ -9684,7 +9964,7 @@ return { schema };
 })();
 
 // engine/src/views/changes/strings.js
-const __vx_60 = (function () {
+const __vx_61 = (function () {
 const strings = {
   ar: {
     git: 'فرق من Git', author: 'فرق كتبه المؤلف', notes: 'ملاحظات المؤلف', why: 'سبب التغيير',
@@ -9718,7 +9998,7 @@ return { strings };
 })();
 
 // engine/src/views/chart/model.js
-const __vx_61 = (function () {
+const __vx_62 = (function () {
 const { defaultsOf, overlay } = __vx_14;
 const { evalExpr, parseExpr } = __vx_6;
 
@@ -9827,10 +10107,10 @@ return { pointId, tickLabel, chartScale, chartModel };
 })();
 
 // engine/src/views/chart/plot.js
-const __vx_62 = (function () {
+const __vx_63 = (function () {
 const { svg } = __vx_0;
 const { plainText } = __vx_7;
-const { tickLabel } = __vx_61;
+const { tickLabel } = __vx_62;
 
 const hues = ['blue', 'orange', 'green', 'purple', 'pink', 'cyan', 'red', 'teal', 'gray', 'yellow'];
 const dash = ['none', '8 4', '2 4', '8 4 2 4'];
@@ -9982,15 +10262,15 @@ return { legendKey, plot };
 })();
 
 // engine/src/views/chart/view.js
-const __vx_63 = (function () {
+const __vx_64 = (function () {
 const { h, on } = __vx_0;
 const { dataText, renderLabel, plainText } = __vx_7;
 const { effectiveBasis } = __vx_34;
 const { parseRef } = __vx_4;
-const { basisBadge, statusBadge } = __vx_39;
+const { basisBadge, itemBadge } = __vx_39;
 const { componentContext } = __vx_13;
-const { chartModel, tickLabel } = __vx_61;
-const { legendKey, plot } = __vx_62;
+const { chartModel, tickLabel } = __vx_62;
+const { legendKey, plot } = __vx_63;
 
 function axis(label, fallback, ctx) {
   return h('span', null, label?.label ? renderLabel(label.label, ctx) : fallback,
@@ -10001,10 +10281,12 @@ function provenance(host) {
   const { doc, viewDef: def } = host;
   const ctx = componentContext(host);
   const basis = effectiveBasis(doc, { view: def }) ?? 'illustrative';
-  const row = h('header', null, basisBadge(basis, ctx));
+  const row = h('header', null, basis !== ctx.basis && basisBadge(basis, ctx));
   const src = def.source;
   if (src) {
-    row.append(host.t('chart.source'), statusBadge(src.status, ctx, src.refs));
+    row.append(host.t('chart.source'));
+    const badge = itemBadge(src.status, ctx, src.refs);
+    if (badge) row.append(badge);
     for (const ref of [src.refs ?? []].flat()) {
       const id = parseRef(ref)?.src;
       const source = doc.sources?.[id];
@@ -10179,12 +10461,12 @@ return { view };
 })();
 
 // engine/src/views/chart/schema.js
-const __vx_64 = (function () {
+const __vx_65 = (function () {
 const { SHAPES, array, object, enumeration, list, record } = __vx_29;
 const { MAX_SERIES, MAX_POINTS, MAX_HEATMAP_SIDE } = __vx_2;
 const { effectiveBasis } = __vx_34;
 const { checkInputs, expression, uniqueIds } = __vx_35;
-const { pointId } = __vx_61;
+const { pointId } = __vx_62;
 
 const base = SHAPES.ViewBase;
 const x = { kind: 'union', items: ['Number', 'String'] };
@@ -10274,7 +10556,7 @@ return { schema };
 })();
 
 // engine/src/views/chart/strings.js
-const __vx_65 = (function () {
+const __vx_66 = (function () {
 const strings = {
   ar: { table: 'جدول القيم', series: 'السلسلة', value: 'القيمة', source: 'المصدر', point: 'استعراض النقاط' },
   en: { table: 'Data table', series: 'Series', value: 'Value', source: 'Source', point: 'Explore points' }
@@ -10284,7 +10566,7 @@ return { strings };
 })();
 
 // engine/src/views/notes/view.js
-const __vx_66 = (function () {
+const __vx_67 = (function () {
 const { h } = __vx_0;
 const { renderLabel } = __vx_7;
 const { renderBlocks } = __vx_43;
@@ -10332,7 +10614,7 @@ return { view };
 })();
 
 // engine/src/core/keys.js
-const __vx_67 = (function () {
+const __vx_68 = (function () {
 const shortcuts = new Map([
   ['Space', 'playPause'], ['ArrowRight', 'next'], ['ArrowLeft', 'prev'],
   ['KeyR', 'restart'], ['KeyF', 'fit'], ['Equal', 'zoomIn'], ['NumpadAdd', 'zoomIn'],
@@ -10401,9 +10683,9 @@ return { createKeys };
 })();
 
 // engine/src/core/panzoom.js
-const __vx_68 = (function () {
+const __vx_69 = (function () {
 const { on } = __vx_0;
-const { createKeys } = __vx_67;
+const { createKeys } = __vx_68;
 
 /** @typedef {{x: number, y: number}} Point */
 /** @typedef {Point & {k: number}} Transform */
@@ -10557,7 +10839,7 @@ return { zoomAbout, fit, zoomStep, createPanZoom };
 })();
 
 // engine/src/views/sequence/model.js
-const __vx_69 = (function () {
+const __vx_70 = (function () {
 const { expandedPaths } = __vx_46;
 const { list, own } = __vx_29;
 const { parseRich } = __vx_5;
@@ -10704,11 +10986,11 @@ return { participants, sequenceModel, sequencePosition, travelMs, beatPlayer };
 })();
 
 // engine/src/views/sequence/schema.js
-const __vx_70 = (function () {
+const __vx_71 = (function () {
 const { SHAPES, object, array, enumeration, list, record } = __vx_29;
 const { MAX_PARTICIPANTS } = __vx_2;
 const { expandedPaths, ORIGIN } = __vx_46;
-const { participants } = __vx_69;
+const { participants } = __vx_70;
 
 const base = SHAPES.ViewBase;
 const participant = object({ id: 'Id', name: 'Label', kind: 'Kind' }, 'id', { label: 'name', title: 'name' });
@@ -10780,16 +11062,16 @@ return { schema };
 })();
 
 // engine/src/views/sequence/view.js
-const __vx_71 = (function () {
+const __vx_72 = (function () {
 const { h, icon, on } = __vx_0;
-const { zoomAbout } = __vx_68;
+const { zoomAbout } = __vx_69;
 const { renderLabel, sentence } = __vx_7;
 const { rovingTabindex } = __vx_1;
-const { statusBadge } = __vx_39;
+const { itemBadge, statusBadge } = __vx_39;
 const { effectiveBasis, defaultStatus } = __vx_34;
 const { own } = __vx_29;
-const { schema } = __vx_70;
-const { beatPlayer, sequenceModel, sequencePosition, travelMs } = __vx_69;
+const { schema } = __vx_71;
+const { beatPlayer, sequenceModel, sequencePosition } = __vx_70;
 
 /** Adapt the view host to the existing component renderers.
  * @param {object} host @param {object} cursor
@@ -10800,7 +11082,7 @@ function context(host, cursor) {
   const flow = own(doc.flows, view.flow);
   const scenario = flow?.scenarios.find(item => item.id === cursor.scenarioId);
   const basis = effectiveBasis(doc, { view, flow, scenario });
-  return { doc, actions, t, tx, fmt, lang, dir: lang === 'ar' ? 'rtl' : 'ltr', basis };
+  return { doc, actions, t, tx, fmt, lang, dir: lang === 'ar' ? 'rtl' : 'ltr', basis, evidence: host.ctx?.evidence };
 }
 
 /** @param {object} item @param {object} ctx */
@@ -10812,8 +11094,8 @@ function statusOf(item, ctx) {
 
 /** @param {object} item @param {object} ctx @param {boolean} [always] */
 function evidence(item, ctx, always = false) {
-  const { status, base } = statusOf(item, ctx);
-  return always || status !== base ? statusBadge(status, ctx, item?.refs) : null;
+  const { status } = statusOf(item, ctx);
+  return always ? statusBadge(status, ctx, item?.refs) : itemBadge(status, ctx, item?.refs);
 }
 
 // Keep native scroll offsets for sticky headers, focus and virtual windows.
@@ -10826,7 +11108,7 @@ function touchScroll(el, actions, onZoom) {
     return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, span: Math.hypot(a.x - b.x, a.y - b.y) };
   }
   function down(e) {
-    if (e.pointerType !== 'touch' || touches.size === 2 || el.ownerDocument.documentElement.clientWidth >= 700) return;
+    if (e.pointerType !== 'touch' || touches.size === 2 || el.ownerDocument.documentElement.clientWidth >= 760) return;
     if (!touches.size) dragging = false;
     touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
   }
@@ -10836,6 +11118,9 @@ function touchScroll(el, actions, onZoom) {
     if (!dragging && touches.size === 1 && Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < 6) return;
     if (!dragging) actions.pause?.();
     dragging = true;
+    // Let the finger move freely between snap points. Snap only on release
+    // at the original scale, when the cards fit the viewport again.
+    el.classList.add('vx-panning');
     el.setPointerCapture(e.pointerId);
     touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const next = point();
@@ -10844,11 +11129,15 @@ function touchScroll(el, actions, onZoom) {
     const t = zoomAbout({ k: scale, x: -el.scrollLeft, y: -el.scrollTop },
       { x: prev.x - rect.left, y: prev.y - rect.top }, factor);
     scale = t.k;
-    el.style.setProperty('--vx-magnification', scale);
+    if (scale > 1) el.style.setProperty('--vx-magnification', scale);
+    else el.style.removeProperty('--vx-magnification');
     onZoom(scale);
     el.scrollTo(-t.x + prev.x - next.x, -t.y + prev.y - next.y);
   }
-  function up(e) { touches.delete(e.pointerId); }
+  function up(e) {
+    touches.delete(e.pointerId);
+    if (!touches.size && scale === 1) el.classList.remove('vx-panning');
+  }
   const off = [on(el, 'pointerdown', down), on(el, 'pointermove', move), on(el, 'pointerup', up),
     on(el, 'pointercancel', up), on(el, 'click', e => {
       if (dragging && e.detail) { e.preventDefault(); e.stopPropagation(); }
@@ -10856,7 +11145,13 @@ function touchScroll(el, actions, onZoom) {
     }, true)];
   return {
     get scale() { return scale; },
-    fit() { scale = 1; el.style.removeProperty('--vx-magnification'); el.scrollTo(0, 0); onZoom(scale); },
+    fit() {
+      scale = 1;
+      el.classList.remove('vx-panning');
+      el.style.removeProperty('--vx-magnification');
+      el.scrollTo(0, 0);
+      onZoom(scale);
+    },
     destroy() { for (const remove of off) remove(); touches.clear(); }
   };
 }
@@ -10886,6 +11181,29 @@ function createStage(host, cursor) {
     }
     rove();
   });
+  // Read the scroller itself. A comparison can stack after a child has
+  // mounted, and a scrollbar can also change the usable width.
+  let resize;
+  function edges() {
+    scroll.classList.toggle('vx-more-left', scroll.scrollLeft > 1);
+    scroll.classList.toggle('vx-more-right', scroll.scrollLeft + scroll.clientWidth < scroll.scrollWidth - 1);
+    scroll.classList.toggle('vx-more-below', scroll.scrollTop + scroll.clientHeight < scroll.scrollHeight - 1);
+    scroll.classList.toggle('vx-more-above', scroll.scrollTop > 1);
+  }
+  const offEdges = on(scroll, 'scroll', edges, { passive: true });
+  function watchWidth(update) {
+    let width = scroll.clientWidth;
+    resize = new ResizeObserver(() => {
+      if (!root.isConnected || !scroll.clientWidth) return;
+      if (width !== scroll.clientWidth) {
+        width = scroll.clientWidth;
+        update(new Set(['size']));
+      }
+      edges();
+    });
+    resize.observe(scroll);
+    edges();
+  }
   let stopRoving, selection, focus = [], clearAt, remembered, owner, chip;
   let controlsChanged = false;
   let neighbors = () => [];
@@ -10977,7 +11295,7 @@ function createStage(host, cursor) {
   function reveal(id) {
     const el = nodes.get(id);
     if (!el) return null;
-    el.scrollIntoView({ block: 'nearest', inline: 'center' });
+    el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     return el.getBoundingClientRect();
   }
   function selfCheck() {
@@ -11003,7 +11321,7 @@ function createStage(host, cursor) {
     return findings;
   }
   return {
-    root, scroll, scope, register, begin, finish, emphasis, rove, touch,
+    root, scroll, scope, register, begin, finish, emphasis, rove, touch, watchWidth, edges,
     instance: {
       reveal, selfCheck,
       focus(ids) { focus = ids ?? []; emphasis(); },
@@ -11011,6 +11329,8 @@ function createStage(host, cursor) {
       unmount() {
         host.motion.cancel(scope);
         stopRoving?.();
+        resize?.disconnect();
+        offEdges();
         touch.destroy();
         nodes.clear();
         root.remove();
@@ -11024,9 +11344,9 @@ function message(row, ctx, width, seek) {
   const left = (Math.min(start, end) + 0.5) * width;
   const span = Math.abs(end - start) * width;
   const plate = h('span', { class: 'vx-seq-plate', dir: ctx.dir, dataset: { vxPlate: step.id } },
-    icon(step.kind), renderLabel(step.label, ctx),
+    h('span', { class: 'vx-seq-title' }, icon(step.kind), renderLabel(step.label, ctx), local && icon(step.outcome)),
     step.attempt ? sentence('caption.attempt', { n: step.attempt }, ctx) : null,
-    evidence(step, ctx), local ? icon(step.outcome) : null);
+    !ctx.paneEvidence && evidence(step, ctx));
   if (step.decision) plate.append(renderLabel(step.decision.a, ctx));
   if (missing.length) plate.append(h('span', { class: 'vx-chip' }, ctx.t('caption.outside'),
     h('bdi', { dir: 'ltr' }, missing.join(' · '))));
@@ -11042,6 +11362,7 @@ function message(row, ctx, width, seek) {
     onclick: () => seek(row.beat)
   }, h('span', { class: 'vx-seq-number', dir: 'ltr' }, row.index + 1));
   const wrap = h('span', { class: 'vx-seq-path', style: {
+    '--center': left + span / 2 + 'px',
     marginInlineStart: Math.max(4, left - (span ? 0 : width / 2 - 8)) + 'px',
     inlineSize: (span || width - 16) + 'px'
   } }, plate);
@@ -11058,8 +11379,11 @@ function create(host) {
   const cursor = host.cursor(schema.cursors(def)[0].key);
   const stage = createStage(host, cursor);
   const { root, scroll, scope } = stage;
-  let model, resolution, player, last, current, header, offScroll, range;
+  let model, resolution, player, last, current, header, offScroll, range, paneEvidence, framePlates;
   let rowHeight = 160;
+  // Lanes with a shared header badge need no extra width for evidence.
+  const minimumWidth = () => host.mode === 'pane' && !paneEvidence ? 112 : 96;
+  const columns = () => Math.max(1, model.lanes.length + Number(model.outside));
 
   function update(changed = new Set(), center) {
     const ctx = context(host, cursor);
@@ -11072,25 +11396,40 @@ function create(host) {
       resolution = cursor.resolution;
       model = sequenceModel(def, own(host.doc.flows, def.flow), resolution, host.doc.entities);
     }
-    if (rebuild || changed.has('lang')) player = beatPlayer(cursor, host, resolution.steps, model.beats);
+    if (rebuild || changed.has('lang')) {
+      player = beatPlayer(cursor, host, resolution.steps, model.beats);
+      if (host.paneBadge) {
+        const items = [...model.lanes.map(lane => lane.entity), ...resolution.steps];
+        paneEvidence = host.paneBadge(items.map(item => ({ status: statusOf(item, ctx).status, refs: item?.refs })), ctx);
+      }
+    }
+    ctx.paneEvidence = paneEvidence;
     const animate = !rebuild && player.moved(last, changed);
     last = cursor.pos;
     stage.begin();
-    range = sequencePosition(model, last, !!(cursor.pendingPrediction ?? host.pendingPrediction), center);
-    const columns = Math.max(1, model.lanes.length + Number(model.outside));
-    const width = Math.max(200, Math.floor((scroll.clientWidth - 64) / columns));
-    const board = h('div', { class: 'vx-seq-board', style: { inlineSize: width * columns + 'px' } });
+    const preview = host.mode === 'pane' && last < 0;
+    range = sequencePosition(preview ? { ...model, reveal: 'all' } : model, last,
+      !!(cursor.pendingPrediction ?? host.pendingPrediction), center);
+    const minimum = minimumWidth();
+    const available = Math.max(minimum, scroll.clientWidth - 40);
+    const visible = Math.min(columns(), Math.floor(available / minimum));
+    const width = available / visible;
+    const board = h('div', { class: 'vx-seq-board', style: {
+      inlineSize: width * columns() + 40 + 'px',
+      '--available-width': available + 'px'
+    } });
     header = h('div', { class: 'vx-seq-header', role: 'group', 'aria-label': ctx.t('sequence.lanes') });
     const lines = h('div', { class: 'vx-seq-lines', 'aria-hidden': true });
     const badges = (resolution.states[last] ?? resolution.initial).badges;
     for (const lane of model.lanes) {
       const state = range.lanes[lane.index];
       const button = h('button', { type: 'button', dir: 'ltr',
-        class: 'vx-seq-lane', style: { inlineSize: width - 16 + 'px' },
+        class: 'vx-seq-lane', style: { inlineSize: width - 8 + 'px' },
         'aria-label': ctx.tx(lane.name).s + ' · ' + ctx.t('sequence.' + state),
         dataset: { vxNode: lane.id, vxKey: lane.id, vxBox: lane.id, vxState: state,
           vxActive: state === 'active', vxAction: 'select' }
-      }, icon(lane.kind), h('span', { dir: ctx.dir }, renderLabel(lane.name, ctx)), evidence(lane.entity, ctx));
+      }, icon(lane.kind), h('span', { dir: ctx.dir }, renderLabel(lane.name, ctx)),
+      !paneEvidence && evidence(lane.entity, ctx));
       if (own(badges, lane.id) != null) button.append(renderLabel(badges[lane.id], ctx));
       header.append(button);
       lines.append(h('span', { style: { insetInlineStart: (lane.index + 0.5) * width + 'px' } }));
@@ -11110,7 +11449,7 @@ function create(host) {
     }
     let depth = 0;
     current = null;
-    const dots = [];
+    const dots = [], plates = [];
     for (const row of range.rows) {
       const line = h('div', { class: 'vx-seq-row', dataset: { vxBeat: row.beat } });
       for (const box of starts.get(row.index) ?? []) {
@@ -11119,6 +11458,7 @@ function create(host) {
         depth++;
       }
       const button = message(row, ctx, width, player.seek);
+      if (visible < columns()) plates.push(button.querySelector('.vx-seq-plate'));
       line.append(button);
       if (depth) line.classList.add('vx-seq-framed');
       if (ends.has(row.index)) {
@@ -11152,18 +11492,39 @@ function create(host) {
       scroll.scrollTop = anchor * rowHeight;
     }
     stage.finish(id => model.rows.filter(r => r.from === id || r.to === id).flatMap(r => [r.from, r.to]));
-    if (center === undefined && (rebuild || changed.has('pos') || changed.has('size'))) {
+    if (center === undefined && (rebuild || changed.has('pos') || changed.has('size') || changed.has('lang'))) {
       scroll.scrollTop = current ? Math.max(0, current.offsetTop - 16) * stage.touch.scale : 0;
       if (current) {
         const lanes = range.current.flatMap(i => [model.rows[i].start, model.rows[i].end]);
-        const mid = (Math.min(...lanes) + Math.max(...lanes) + 1) / 2;
-        scroll.scrollLeft = (32 + mid * width) * stage.touch.scale - scroll.clientWidth / 2;
+        const first = Math.min(...lanes), last = Math.max(...lanes);
+        const start = last - first < visible ? Math.floor((first + last + 1 - visible) / 2) :
+          model.rows[range.current[0]].end - Math.floor(visible / 2);
+        scroll.scrollLeft = Math.max(0, Math.min(columns() - visible, start)) * width * stage.touch.scale;
       } else scroll.scrollLeft = 0;
     }
+    // Clamp to the visible lanes, including in a scrolled comparison pane.
+    // Leave the line and its arrowhead anchored to the original endpoints.
+    let firstLane;
+    framePlates = () => {
+      if (!plates.length) return;
+      const first = Math.max(0, Math.min(columns() - visible, Math.round(scroll.scrollLeft / stage.touch.scale / width)));
+      if (first === firstLane) return;
+      firstLane = first;
+      board.style.setProperty('--lane-start', first * width + 'px');
+      for (const [i, { start, end }] of range.rows.entries()) {
+        const outside = Math.max(start, end) < first || Math.min(start, end) >= first + visible;
+        plates[i].style.visibility = outside ? 'hidden' : '';
+      }
+    };
+    framePlates();
+    stage.edges();
+    const travel = dots.map(dot => [dot, dot.parentElement.clientWidth]);
     if (dots.length) host.motion.tween({
-      scope, ms: travelMs(range.current.map(i => resolution.steps[i])) / (host.speed ?? 1),
+      scope, ms: 360,
       ease: t => t * t * (3 - 2 * t),
-      update(t) { for (const dot of dots) dot.style.insetInlineStart = t * 100 + '%'; },
+      update(t) {
+        for (const [dot, width] of travel) dot.style.transform = 'translate(calc(' + width * t + 'px - 50%), -50%)';
+      },
       done() { for (const dot of dots) dot.remove(); }
     });
   }
@@ -11172,13 +11533,17 @@ function create(host) {
     mount(el) {
       el.append(root);
       update();
+      stage.watchWidth(update);
       offScroll = on(scroll, 'scroll', () => {
+        framePlates();
         if (model.rows.length <= 200) return;
         const center = Math.floor(scroll.scrollTop / rowHeight / stage.touch.scale);
         if ((range.first && center < range.first + 10) ||
             (range.end < range.count && center > range.end - 10)) update(new Set(), center);
       });
     },
+    minimumWidth: () => columns() * minimumWidth() + 40,
+    get paneEvidence() { return paneEvidence; },
     player: () => player,
     update,
     unmount() { offScroll?.(); stage.instance.unmount(); }
@@ -11191,7 +11556,7 @@ return { context, statusOf, evidence, createStage, view };
 })();
 
 // engine/src/views/timeline/model.js
-const __vx_72 = (function () {
+const __vx_73 = (function () {
 const { list, own, record } = __vx_29;
 
 /** Unnamed spans and chronology cards need stable handles, never authored dependency ids.
@@ -11253,7 +11618,7 @@ return { timelineItems, timelineModel, timelinePosition };
 })();
 
 // engine/src/views/timeline/layout.js
-const __vx_73 = (function () {
+const __vx_74 = (function () {
 /** Place true-duration bars and give short bars their own label space.
  * @param {object} model @param {number} viewport
  */
@@ -11262,9 +11627,9 @@ function timelineLayout(model, viewport) {
   const ordinal = events && !items.every(item => typeof item.start === 'number');
   const min = ordinal ? 0 : Math.min(...items.map(item => item.start));
   const max = ordinal ? Math.max(0, items.length - 1) : Math.max(...items.map(item => item.end));
-  const gutter = events ? 16 : 160;
-  const label = 212;
-  const width = Math.max(560, viewport - gutter - label - 32, events ? (items.length - 1) * 240 : 0);
+  const gutter = events ? 16 : Math.max(96, Math.min(148, Math.floor(viewport * .2)));
+  const label = Math.max(128, Math.min(212, Math.floor(viewport * .22)));
+  const width = Math.max(240, viewport - gutter - label - 16, events ? (items.length - 1) * (label + 16) : 0);
   const scale = Math.max(1, Math.abs(min), Math.abs(max));
   const x = t => min === max ? 0 : width * ((t / scale - min / scale) / (max / scale - min / scale));
   const positions = moments.map((time, index) => x(ordinal ? index : time));
@@ -11326,15 +11691,15 @@ return { timelineLayout, nearestMoment, dependencyRoutes };
 })();
 
 // engine/src/views/timeline/view.js
-const __vx_74 = (function () {
+const __vx_75 = (function () {
 const { h, svg, icon, clear } = __vx_0;
 const { renderLabel, renderRich } = __vx_7;
 const { renderCode } = __vx_9;
 const { outcomeBadge } = __vx_39;
-const { beatPlayer } = __vx_69;
-const { context, createStage, evidence, statusOf } = __vx_71;
-const { timelineModel, timelinePosition } = __vx_72;
-const { timelineLayout, nearestMoment, dependencyRoutes } = __vx_73;
+const { beatPlayer } = __vx_70;
+const { context, createStage, evidence, statusOf } = __vx_72;
+const { timelineModel, timelinePosition } = __vx_73;
+const { timelineLayout, nearestMoment, dependencyRoutes } = __vx_74;
 
 function dependencies(board, model, layout, buttons) {
   if (!model.dependencies.length) return;
@@ -11463,12 +11828,33 @@ function create(host) {
     head.style.transform = '';
     if (!rebuild && player.moved(last, changed)) {
       const delta = layout.positions[last] - x;
-      host.motion.tween({
-        scope, ms: 900 / (host.speed ?? 1), ease: t => t * t * (3 - 2 * t),
-        update(t) { head.style.transform = t === 1 ? '' : 'translateX(' + delta * (1 - t) + 'px)'; }
-      });
+      const update = t => {
+        head.style.transform = t === 1 ? '' : 'translateX(' + delta * (1 - t) + 'px)';
+      };
+      update(0);
+      host.motion.tween({ scope, ms: 360, ease: t => t * t * (3 - 2 * t), update });
     }
-    if (rebuild || changed.has('pos')) scroll.scrollLeft = (layout.gutter + x) * stage.touch.scale - scroll.clientWidth / 2;
+    if (rebuild || changed.has('pos')) {
+      const scale = stage.touch.scale;
+      const active = model.beats[pos].map(i => buttons[i]);
+      const start = Math.min(...active.map(el => el.offsetParent.offsetTop));
+      const bottom = Math.max(...active.map(el => el.offsetParent.offsetTop + el.offsetTop + el.offsetHeight));
+      const header = scroll.querySelector('.vx-time-top').offsetHeight;
+      const room = scroll.clientHeight / scale - header;
+      // Keep the unit and the lane names pinned. Only pan when the next
+      // span no longer fits, aligning to the start of its track.
+      if (!pos) scroll.scrollTo(0, 0);
+      else {
+        const left = scroll.scrollLeft / scale;
+        const right = Math.max(...model.beats[pos].map(i => layout.boxes[i].left + layout.boxes[i].width));
+        if (x < left || right > left + scroll.clientWidth / scale - layout.gutter) {
+          scroll.scrollLeft = x * scale;
+        }
+        const top = scroll.scrollTop / scale;
+        if (start < top || bottom > top + room) scroll.scrollTop = start * scale;
+      }
+    }
+    stage.edges();
     last = pos;
   }
 
@@ -11516,7 +11902,7 @@ function create(host) {
   }
   return {
     ...stage.instance,
-    mount(el) { el.append(root); update(); },
+    mount(el) { el.append(root); update(); stage.watchWidth(update); },
     update, panels, describe, selfCheck, player: () => player
   };
 }
@@ -11527,7 +11913,7 @@ return { view };
 })();
 
 // engine/src/views/data/schema.js
-const __vx_75 = (function () {
+const __vx_76 = (function () {
 const { SHAPES, array, object, list, record } = __vx_29;
 const { expandedPaths, expressions } = __vx_46;
 const { MAX_STAGES, MAX_LINEAGE } = __vx_2;
@@ -11689,11 +12075,11 @@ return { lineageEnd, payloadSlot, schema };
 })();
 
 // engine/src/views/data/model.js
-const __vx_76 = (function () {
+const __vx_77 = (function () {
 const { diffJson, walkJson } = __vx_40;
 const { getPath } = __vx_41;
 const { jsonModel } = __vx_42;
-const { lineageEnd, payloadSlot } = __vx_75;
+const { lineageEnd, payloadSlot } = __vx_76;
 
 // The JSON component already handles identity-matched arrays and type changes.
 // Keep deletion paths in the old coordinates and marks on both sides separately.
@@ -11763,16 +12149,16 @@ return { dataModel, dataPosition };
 })();
 
 // engine/src/views/data/view.js
-const __vx_77 = (function () {
+const __vx_78 = (function () {
 const { h, icon, clear, on } = __vx_0;
 const { dataText, renderLabel, renderRich } = __vx_7;
 const { getPath } = __vx_41;
 const { renderJson } = __vx_42;
 const { renderCode } = __vx_9;
-const { beatPlayer } = __vx_69;
-const { context, createStage, evidence, statusOf } = __vx_71;
-const { schema } = __vx_75;
-const { dataModel, dataPosition } = __vx_76;
+const { beatPlayer } = __vx_70;
+const { context, createStage, evidence, statusOf } = __vx_72;
+const { schema } = __vx_76;
+const { dataModel, dataPosition } = __vx_77;
 
 // A collapsed field still has a visible anchor for lineage. The JSON viewer
 // below the anchor owns the full value and all expansion controls.
@@ -11805,7 +12191,7 @@ function create(host) {
   const { root, scroll } = stage;
   const cards = new Map(), fields = new Map();
   let ctx, model, resolution, player, state, track, offClick, offScroll;
-  let first, end, stride;
+  let first, end, stride, visible;
   function highlight(link) {
     for (const map of fields.values()) for (const el of map.values()) el.removeAttribute('data-vx-linked');
     if (!link) return;
@@ -11867,16 +12253,18 @@ function create(host) {
     stage.begin();
     cards.clear();
     fields.clear();
-    const width = Math.min(336, Math.max(240, scroll.clientWidth - 48));
-    stride = width + 112;
     const count = model.stages.length;
+    const gap = 112, padding = 16;
+    const available = scroll.clientWidth - 2 * padding;
+    visible = count > 1 && available >= 2 * 240 + gap ? 2 : 1;
+    const width = Math.max(1, (available - (visible - 1) * gap) / visible);
+    stride = width + gap;
     first = count > 200 ? Math.max(0, center - 40) : 0;
     end = count > 200 ? Math.min(count, center + 41) : count;
     while (first > 0 && model.stages[first - 1].beat === model.stages[first].beat) first--;
     while (end < count && model.stages[end - 1].beat === model.stages[end].beat) end++;
-    const padding = Math.max(16, (scroll.clientWidth - width) / 2);
     track = h('div', { class: 'vx-stage-track', style: {
-      '--card': width + 'px', paddingInlineStart: padding + first * stride - (first ? 112 : 0) + 'px',
+      '--card': width + 'px', paddingInlineStart: padding + first * stride - (first ? gap : 0) + 'px',
       paddingInlineEnd: padding + (count - end) * stride + 'px'
     } });
     for (const item of model.stages.slice(first, end)) {
@@ -11922,8 +12310,10 @@ function create(host) {
     if (rebuild || changed.has('size') || index < first || index >= end) draw(index);
     mark();
     if (rebuild || changed.has('size') || changed.has('pos')) {
-      scroll.scrollLeft = (index + Math.max(0, state.active.length - 1) / 2) * stride * stage.touch.scale;
+      const start = Math.max(0, Math.min(index, model.stages.length - visible));
+      scroll.scrollLeft = start * stride * stage.touch.scale;
     }
+    stage.edges();
   }
 
   function panels() {
@@ -11968,6 +12358,7 @@ function create(host) {
     mount(el) {
       el.append(root);
       update();
+      stage.watchWidth(update);
       offClick = on(scroll, 'click', e => {
         if (e.target.closest('.vx-json')) stage.rove();
       });
@@ -11990,16 +12381,16 @@ return { view };
 })();
 
 // engine/src/views/compare/view.js
-const __vx_78 = (function () {
+const __vx_79 = (function () {
 const { h, icon } = __vx_0;
 const { renderLabel, renderRich } = __vx_7;
-const { statusBadge } = __vx_39;
-const { view: notes } = __vx_66;
-const { view: sequence } = __vx_71;
-const { view: timeline } = __vx_74;
-const { view: data } = __vx_77;
-const { view: changes } = __vx_57;
-const { createPanes } = __vx_55;
+const { itemBadge, paneBadge } = __vx_39;
+const { view: notes } = __vx_67;
+const { view: sequence } = __vx_72;
+const { view: timeline } = __vx_75;
+const { view: data } = __vx_78;
+const { view: changes } = __vx_58;
+const { createPanes } = __vx_56;
 
 function ribbon(ctx) {
   return h('span', { class: 'vc-best' }, icon('ribbon'), ctx.t('compare.best'));
@@ -12009,7 +12400,7 @@ function criteria(view, el, ctx) {
   if (view.criteria?.length) {
     const rows = h('tbody');
     for (const row of view.criteria) {
-      const name = h('th', null, renderLabel(row.name, ctx), statusBadge(row.status, ctx),
+      const name = h('th', null, renderLabel(row.name, ctx), itemBadge(row.status, ctx),
         row.note && h('div', { class: 'vc-note' }, renderRich(row.note, ctx)));
       const different = new Set(row.values.map(value => ctx.tx(value).s)).size > 1;
       rows.append(h('tr', { dataset: { vxDifferent: different } }, name,
@@ -12041,7 +12432,7 @@ function create(host) {
     child(pane) {
       const def = pane.def;
       return types.get(def.type).create({
-        ...host, mode: 'pane', viewDef: def, cursor: () => pane.cursor,
+        ...host, mode: 'pane', viewDef: def, cursor: () => pane.cursor, paneBadge,
         get speed() { return host.speed; },
         get selection() {
           const sel = host.selection;
@@ -12066,13 +12457,13 @@ return { view };
 })();
 
 // engine/src/views/compare/schema.js
-const __vx_79 = (function () {
+const __vx_80 = (function () {
 const { SHAPES, object, array, list, record } = __vx_29;
 const { MAX_CRITERIA, MAX_PANES, MIN_PANES } = __vx_2;
 const { detached, viewInfo } = __vx_46;
 const { coerceInput, defaultsOf, overlay } = __vx_14;
 const { evalExpr, parseExpr } = __vx_6;
-const { schema: graph } = __vx_58;
+const { schema: graph } = __vx_59;
 
 const base = SHAPES.ViewBase;
 const pane = object({ title: 'Label', view: 'Id', scenario: 'Id', values: SHAPES.Scenario.fields.given,
@@ -12197,7 +12588,7 @@ return { schema };
 })();
 
 // engine/src/views/compare/strings.js
-const __vx_80 = (function () {
+const __vx_81 = (function () {
 const strings = {
   ar: { criterion: 'المعيار' },
   en: { criterion: 'Criterion' }
@@ -12206,9 +12597,62 @@ const strings = {
 return { strings };
 })();
 
+// engine/src/core/theme.js
+const __vx_82 = (function () {
+const tokens = ['bg', 'surface', 'surface-2', 'border', 'text', 'text-2', 'text-3', 'focus'];
+for (const hue of ['blue', 'purple', 'orange', 'green', 'red', 'cyan', 'gray', 'yellow', 'teal', 'pink']) {
+  tokens.push(hue + '-solid', hue + '-soft', hue + '-ink');
+}
+
+let cached;
+let cachedTheme;
+let prefersDark;
+
+/** @param {'light' | 'dark' | 'auto'} theme */
+function applyTheme(theme) {
+  const root = document.documentElement;
+  if (!['light', 'dark', 'auto'].includes(theme)) return;
+  if (root.dataset.theme === theme) return;
+  root.dataset.theme = theme;
+  cached = undefined;
+}
+
+/** @returns {Readonly<Record<string,string>>} Canvas colours keyed by token name without the leading dashes. */
+function colors() {
+  const root = document.documentElement;
+  let theme = root.dataset.theme;
+  if (theme === 'auto') {
+    prefersDark ??= matchMedia('(prefers-color-scheme: dark)');
+    theme = prefersDark.matches ? 'dark' : 'light';
+  }
+  if (cached && cachedTheme === theme) return cached;
+  const style = getComputedStyle(root);
+  const values = Object.create(null);
+  for (const name of tokens) values[name] = style.getPropertyValue('--' + name).trim();
+  cachedTheme = theme;
+  cached = Object.freeze(values);
+  return cached;
+}
+
+// Custom SVG, tree and canvas labels use the same six sizes as the page.
+// Resolve tokens once per render so a language or breakpoint change applies.
+function typeScale(style) {
+  const sizes = ['small', 'label', 'body', 'step', 'section', 'title'].map(key =>
+    parseFloat(style.getPropertyValue('--size-' + key)));
+  return value => {
+    const requested = parseFloat(value);
+    if (!Number.isFinite(requested)) return sizes[2];
+    return sizes.reduce((a, b) => Math.abs(a - requested) <= Math.abs(b - requested) ? a : b);
+  };
+}
+
+return { applyTheme, colors, typeScale };
+})();
+
 // engine/src/core/tree.js
-const __vx_81 = (function () {
+const __vx_83 = (function () {
 const { checkTree, visibleText } = __vx_15;
+const { typeScale } = __vx_82;
 const { on } = __vx_0;
 
 /**
@@ -12241,7 +12685,7 @@ function createTreeRenderer(root, send) {
     }
   }
 
-  function build(node, keyed) {
+  function build(node, keyed, scaled) {
     if (typeof node === 'string') return document.createTextNode(visibleText(node));
     const el = node.ns === 'html' ? document.createElement(node.tag)
       : document.createElementNS('http://www.w3.org/2000/svg', node.tag);
@@ -12258,8 +12702,11 @@ function createTreeRenderer(root, send) {
             on(el, type, event => emit(el, handler, type, event));
           }
           break;
+        case 'font-size': el.style.fontSize = scaled(value) + 'px'; break;
         case 'style':
-          for (const [prop, css] of Object.entries(value)) el.style.setProperty(prop, css);
+          for (const [prop, css] of Object.entries(value)) {
+            el.style.setProperty(prop, prop === 'font-size' ? scaled(css) + 'px' : css);
+          }
           break;
         case 'class':
           for (const token of value.split(/\s+/)) el.classList.add('vxc-' + token);
@@ -12268,7 +12715,7 @@ function createTreeRenderer(root, send) {
         default: el.setAttribute(name, visibleText(String(value)));
       }
     }
-    for (const child of node.children) el.appendChild(build(child, keyed));
+    for (const child of node.children) el.appendChild(build(child, keyed, scaled));
     return el;
   }
 
@@ -12282,7 +12729,7 @@ function createTreeRenderer(root, send) {
     const result = checkTree(tree);
     if (!result.ok) return result;
     const keyed = new Map();
-    const next = build(tree, keyed);
+    const next = build(tree, keyed, typeScale(getComputedStyle(document.documentElement)));
     const active = document.activeElement;
     const restore = active !== root && root.contains(active);
     const path = [];
@@ -12308,9 +12755,9 @@ return { createTreeRenderer };
 })();
 
 // engine/src/views/custom/view.js
-const __vx_82 = (function () {
+const __vx_84 = (function () {
 const { h } = __vx_0;
-const { createTreeRenderer } = __vx_81;
+const { createTreeRenderer } = __vx_83;
 const { componentContext, environment, observeStage, errorCard } = __vx_13;
 
 function create(host) {
@@ -12403,7 +12850,7 @@ return { view };
 })();
 
 // engine/src/views/custom/schema.js
-const __vx_83 = (function () {
+const __vx_85 = (function () {
 const { SHAPES, object } = __vx_29;
 const { MIN_HEIGHT, MAX_HEIGHT } = __vx_2;
 const { codeFile, checkFile, checkInputs } = __vx_35;
@@ -12430,7 +12877,7 @@ return { schema };
 })();
 
 // engine/src/views/custom/strings.js
-const __vx_84 = (function () {
+const __vx_86 = (function () {
 const strings = {
   ar: { loading: 'جارٍ التشغيل…', hide: 'إخفاء المدخلات' },
   en: { loading: 'Starting…', hide: 'Hide inputs' }
@@ -12440,7 +12887,7 @@ return { strings };
 })();
 
 // engine/src/views/data/strings.js
-const __vx_85 = (function () {
+const __vx_87 = (function () {
 const strings = {
   ar: { stage: 'المرحلة', lineage: 'مسار الحقول', before: 'قبل', after: 'بعد', input: 'المدخل', output: 'المخرج' },
   en: { stage: 'Stage', lineage: 'Field lineage', before: 'Before', after: 'After', input: 'Input', output: 'Output' }
@@ -12450,7 +12897,7 @@ return { strings };
 })();
 
 // engine/src/core/measure.js
-const __vx_86 = (function () {
+const __vx_88 = (function () {
 const { h, on } = __vx_0;
 
 /**
@@ -12535,7 +12982,7 @@ return { bilingualLabel, createMeasure };
 })();
 
 // engine/src/views/graph/strings.js
-const __vx_87 = (function () {
+const __vx_89 = (function () {
 const ar = Object.create(null);
 const en = Object.create(null);
 const names = [
@@ -12569,34 +13016,22 @@ return { strings };
 })();
 
 // engine/src/views/graph/view.js
-const __vx_88 = (function () {
+const __vx_90 = (function () {
 const { h, svg, icon, on, clear } = __vx_0;
-const { createMeasure } = __vx_86;
-const { createPanZoom, zoomAbout } = __vx_68;
-const { renderLabel, sentence } = __vx_7;
-const { statusBadge } = __vx_39;
+const { createMeasure } = __vx_88;
+const { createPanZoom, zoomAbout } = __vx_69;
+const { dataText, renderLabel, sentence } = __vx_7;
+const { itemBadge } = __vx_39;
 const { defaultStatus, effectiveBasis } = __vx_34;
 const { own } = __vx_29;
 const { dirOf } = __vx_5;
-const { schema } = __vx_58;
-const { strings } = __vx_87;
-const { visibleModel, keyedEdges, filtersOf } = __vx_51;
-const { fitBounds, layout, project, stageArea, storyFrame } = __vx_52;
-const { center, edgeBox, pointAt, intersects, crossesBox, titleBox } = __vx_50;
-const { marksAt, beatPlayer, packet, packetBadge, travelPath } = __vx_53;
-
-function hue(kind) {
-  switch (kind) {
-    case 'actor': case 'ui': case 'client': return 'blue';
-    case 'decision': return 'orange';
-    case 'store': case 'data': case 'cache': case 'queue': case 'file': case 'event': return 'cyan';
-    case 'external': case 'network': case 'note': return 'gray';
-    case 'concept': case 'state': return 'teal';
-    case 'success': case 'start': return 'green';
-    case 'end': case 'error': return 'red';
-    default: return 'purple';
-  }
-}
+const { nodeFace } = __vx_50;
+const { schema } = __vx_59;
+const { strings } = __vx_89;
+const { visibleModel, keyedEdges, filtersOf } = __vx_52;
+const { fitBounds, layout, project, stageArea, storyFrame } = __vx_53;
+const { center, edgeBox, pointAt, intersects, crossesBox, titleBox } = __vx_51;
+const { marksAt, beatPlayer, packet, packetBadge, travelPath } = __vx_54;
 
 function button(action, props, ...children) {
   return h('button', { type: 'button', ...props, dataset: { vxAction: action, ...props.dataset } }, ...children);
@@ -12689,7 +13124,7 @@ function create(host) {
   const band = host.mode === 'full' ? 'full' : 'compact';
   const cleanups = [];
   let stage, world, layer, overlay, decoration, toolbar, navigation, tooltip, pan, measure;
-  let sizes, model, graph, cursor, context, lastPos, lastResolution;
+  let sizes, model, graph, cursor, context, lastPos, lastResolution, layoutWidth, rankGap;
   let order = [], focused, selection = host.selection, spotlight = [], reach = null, hovered, timer;
   let legendOpen = false, suppressStep = false, fitted = false, reported = false;
   let transform = { x: 0, y: 0, k: 1 }, adjustment = { x: 0, y: 0, k: 1 };
@@ -12722,11 +13157,11 @@ function create(host) {
     const scenario = flow?.scenarios.find(s => s.id === cursor?.scenarioId);
     const basis = effectiveBasis(doc, { view, flow, scenario });
     context = { doc, lang, dir: lang === 'ar' ? 'rtl' : 'ltr', tx, t, actions, motion,
-      speed: host.speed, basis, status: defaultStatus(basis, false) };
+      basis, evidence: host.ctx?.evidence, status: defaultStatus(basis, false) };
   }
 
   function badge(item, refs) {
-    return context.basis && item.status !== context.status ? statusBadge(item.status, context, refs) : null;
+    return itemBadge(item.status, context, refs);
   }
 
   function label(value, className) {
@@ -12736,16 +13171,15 @@ function create(host) {
   function nodeCard(n) {
     const custom = declarations.get(n.kind);
     const name = tx(n.name).s;
-    const kind = n.icon ?? custom?.icon ?? n.kind;
-    const kindIcon = icon(kind === 'store' ? 'database' : kind);
+    const { tile, copy, hue } = nodeFace(n, custom, kindName(n.kind), context);
+    const evidence = badge(n, own(doc.entities, n.id)?.refs);
+    if (evidence) copy.append(evidence);
     const hops = reach?.get(n.id);
-    const copy = h('span', { class: 'vg-copy' }, label(n.name, 'vg-name'),
-      n.sub && label(n.sub, 'vg-sub'), badge(n, own(doc.entities, n.id)?.refs),
-      hops && h('bdi', { class: 'vg-hops', dir: 'ltr' }, hops));
+    if (hops) copy.append(h('bdi', { class: 'vg-hops', dir: 'ltr' }, hops));
     const el = button('graph-select', { class: 'vg-node', dir: context.dir, tabindex: -1, title: name,
       'aria-label': name + ' · ' + kindName(n.kind), dataset: { vxNode: n.id, kind: n.kind, drill: !!n.drill,
-        hue: custom?.hue ?? hue(n.kind), emphasis: n.emphasis ?? '', vxStatus: n.status ?? '' }
-    }, h('span', { class: 'vg-icon' }, kindIcon), copy);
+        hue, emphasis: n.emphasis ?? '', vxStatus: n.status ?? '' }
+    }, tile, copy);
     el.append(markRow());
     if (n.rows?.length) {
       const rows = h('span', { class: 'vg-rows', dir: 'ltr' });
@@ -12790,14 +13224,18 @@ function create(host) {
     const bin = h('div', { class: 'vg-world vg-sizing', 'aria-hidden': true, dataset: { band } });
     const nodes = new Map(), titles = new Map(), labels = new Map(), entries = [];
     const samples = new Map();
-    marksAt(viewModel(), cursor, flow, frame => {
+    // Opening the chapter must not reserve space for future packets. On a
+    // phone, measure the current beat too so both endpoints can share a frame.
+    function sample(frame) {
       for (const [id, value] of frame) {
-        const signature = JSON.stringify([value.failure, value.count, value.work?.length, value.up, value.down,
-          value.badges, value.outcomes.map(s => [s.outcome, s.attempt]), value.packets?.map(s => s.label)]);
+        const signature = JSON.stringify([value.failure, value.count, value.work?.length, value.inputs,
+          value.badges, value.outcomes.map(s => [s.outcome, s.attempt]), value.packets?.map(s => s.reason ?? s.label)]);
         if (!samples.has(id)) samples.set(id, new Map());
         samples.get(id).set(signature, value);
       }
-    });
+    }
+    if (inMenu && (cursor?.pos < 0 || stage.clientWidth < 500)) sample(marksAt(model, cursor, flow).marks);
+    else marksAt(model, cursor, flow, sample);
     function add(table, key, el) {
       const serial = entries.length;
       table.set(serial, el);
@@ -12814,9 +13252,24 @@ function create(host) {
         add(table, id, sample);
       }
     }
+    // Two branches can share a phone-width rank at the label floor.
+    // Leave single nodes the full width, especially drill-down titles.
+    const branchWidth = Math.floor(((stage.clientWidth - 24) / minZoom - 16) / 2) - 1;
     for (const v of familyViews) {
       const visible = visibleModel(v, { collapsed });
-      for (const n of v.nodes) measureRows(nodes, n.id, nodeCard(n));
+      const children = new Map();
+      if (inMenu && stage.clientWidth < 500 && v.layout?.mode === 'layered' && !v.groups?.length) {
+        for (const edge of visible.edges) {
+          if (!children.has(edge.from)) children.set(edge.from, new Set());
+          children.get(edge.from).add(edge.to);
+        }
+      }
+      const siblings = new Set([...children.values()].flatMap(ids => ids.size > 1 ? [...ids] : []));
+      for (const n of v.nodes) {
+        const card = nodeCard(n);
+        if (siblings.has(n.id)) card.style.maxInlineSize = Math.min(270, Math.max(180, branchWidth)) + 'px';
+        measureRows(nodes, n.id, card);
+      }
       for (const g of visible.groups) {
         if (g.collapsed) measureRows(nodes, g.id, groupTab(g));
         else add(titles, g.id, groupTab(g));
@@ -12840,15 +13293,27 @@ function create(host) {
     sizes = { nodes: maxima(measured.nodes), titles: maxima(headers), edgeLabels: maxima(measured.edgeLabels) };
   }
 
+  function rankSpacing() {
+    if (!inMenu || combined.layout?.spacing !== 'normal' || combined.groups?.length) return;
+    if (stage.clientWidth < 500) return 16;
+    if (stage.clientHeight < 540 && (cursor?.pos ?? -1) < 0) return 24;
+    return combined.nodes.length <= 5 ? 80 : 64;
+  }
+
   function geometry(set) {
-    const narrow = stage.clientWidth <= 800;
-    const cacheKey = JSON.stringify(['graph', combined.id, narrow, [...set].sort(), [...expandedRows].sort(),
+    layoutWidth = stage.clientWidth;
+    const narrow = layoutWidth <= 800 || (inMenu && combined.nodes.length <= 5 && !combined.layout?.dir);
+    rankGap = rankSpacing();
+    const nodeGap = rankGap && layoutWidth < 500 ? 16 :
+      rankGap && layoutWidth >= 600 && combined.nodes.length <= 5 ? 88 : 40;
+    const cacheKey = JSON.stringify(['graph', combined.id, narrow, rankGap, nodeGap, [...set].sort(), [...expandedRows].sort(),
       ...[...sizes.nodes, ...sizes.titles, ...sizes.edgeLabels].map(([id, v]) => [id, v.width, v.height])]);
     if (!cache.has(cacheKey)) {
       const source = visibleModel(combined, { collapsed: set });
       if (narrow && [undefined, 'layered', 'lanes'].includes(source.layout.mode)) {
         source.layout = { ...source.layout, dir: 'TB' };
       }
+      source.layout = { ...source.layout, rankGap, nodeGap };
       const result = layout(source, sizes);
       cache.set(cacheKey, result);
     }
@@ -12925,7 +13390,7 @@ function create(host) {
     if (move) controls.get(focused)?.focus({ preventScroll: true });
   }
 
-  function render(restore = false) {
+  function render(restore = false, animate = false) {
     motion.cancel(travel);
     motion.cancel(movement);
     hideTip();
@@ -12948,7 +13413,7 @@ function create(host) {
     world.append(decoration);
     order = [...controls.keys()].sort((a, b) => rank(a).rank - rank(b).rank || rank(a).x - rank(b).x);
     rove(idFor(focused), restore);
-    return draw(false);
+    return draw(animate);
   }
 
   function neighbourhood(id) {
@@ -13002,13 +13467,16 @@ function create(host) {
     for (const id of value.work ?? []) {
       parts.push(h('span', { dataset: { vxStep: id }, title: local('compute') }, icon('compute')));
     }
-    if (value.up) parts.push(icon('ok'));
+    for (const input of value.inputs ?? []) {
+      const text = input.option ? renderLabel(input.option, context) :
+        typeof input.value === 'boolean' ? t(input.value ? 'input.on' : 'input.off') : dataText(String(input.value), context);
+      parts.push(h('span', { class: 'vg-badge' }, renderLabel(input.label, context), ' · ', text));
+    }
     for (const s of value.outcomes) {
-      if (s.outcome !== 'ok') parts.push(h('span', { dataset: { outcome: s.outcome } },
+      if (s.outcome !== 'ok' && !value.packets?.some(p => p.id === s.id)) parts.push(h('span', { dataset: { outcome: s.outcome } },
         icon(s.outcome), s.outcome === 'retry' && s.attempt && h('bdi', { dir: 'ltr' }, s.attempt)));
     }
     for (const text of value.badges) parts.push(label(text, 'vg-badge'));
-    if (value.down) parts.push(h('span', { class: 'vg-down' }, t('input.down')));
     for (const step of value.packets ?? []) parts.push(packetBadge(step, context));
     return parts;
   }
@@ -13024,7 +13492,6 @@ function create(host) {
       el.dataset.vxActive = active;
       el.dataset.visited = String(value?.count ?? 0);
       el.dataset.sender = String(!!value?.sender);
-      el.dataset.down = String(!!value?.down);
       wrappers.get(id).dataset.affected = String(!!value?.affected);
       marks.get(id)?.replaceChildren(...(value ? passMarks(value) : []));
       const line = lines.get(id);
@@ -13045,9 +13512,9 @@ function create(host) {
         decoration.append(question);
       }
       if (animate) {
-        const dock = [...marks.get(link.to).querySelectorAll('[data-vx-docked]')]
+        const dock = [...(marks.get(link.edge ?? link.to)?.querySelectorAll('[data-vx-docked]') ?? [])]
           .find(el => el.dataset.vxDocked === link.step.id);
-        packet(decoration, link, stroke, context, cursor, dock, travel);
+        if (dock) packet(decoration, link, stroke, context, dock, travel);
       }
     }
     const outside = stage.querySelector('[data-vx-outside]');
@@ -13099,20 +13566,30 @@ function create(host) {
     }
   }
 
+  // A distant plate may not fit even at the minimum readable zoom. Use
+  // the routed box so panning can reveal it again without remeasuring.
+  function frameLabels({ x, y, k }) {
+    const { width, height } = viewport();
+    for (const [id, { label }] of graph.paths) {
+      if (!label) continue;
+      const left = x + label.x * k, top = y + label.y * k;
+      const clipped = left < 0 || top < 0 || left + label.width * k > width || top + label.height * k > height;
+      wrappers.get(id).style.visibility = clipped ? 'hidden' : '';
+    }
+  }
+
   function applyTransform(next) {
     transform = next;
+    frameLabels(next);
     const { x, y, k } = next;
     world.style.transform = `translate(${x}px, ${y}px) scale(${k})`;
-    stage.style.backgroundPosition = `${x}px ${y}px`;
-    stage.style.backgroundSize = `${24 * k}px ${24 * k}px`;
     const out = navigation.querySelector('[data-vx-action="graph-zoomout"]');
     const into = navigation.querySelector('[data-vx-action="graph-zoomin"]');
     if (out) out.disabled = k <= minZoom;
-    if (into) into.disabled = k >= 2.5;
+    if (into) into.disabled = k >= 1;
   }
 
-  // The shared controller caps fit at 1. Rebase its pointer coordinates
-  // at a supported scale and carry any extra magnification in the view.
+  // An explicit overview may be smaller than the pan controller's floor.
   function placeViewport(next) {
     if (next.k !== pan.transform.k) {
       const { width, height } = viewport();
@@ -13133,7 +13610,7 @@ function create(host) {
     paused();
     fitted = false;
     const requested = raw.k * adjustment.k;
-    const k = Math.min(2.5, Math.max(Math.min(minZoom, transform.k), requested));
+    const k = Math.min(1, Math.max(Math.min(minZoom, transform.k), requested));
     const next = { x: raw.x + raw.k * adjustment.x, y: raw.y + raw.k * adjustment.y, k };
     if (requested !== k) {
       // Clamp the pointer-centred translation by the same fraction as zoom.
@@ -13175,13 +13652,16 @@ function create(host) {
       for (const id of r.steps[i].focus ?? []) if (idFor(id)) active.add(idFor(id));
     }
     for (const link of state.current) if (link.edge) active.add(link.edge);
-    if (!active.size) active.add(idFor(view.nodes[0]?.id));
+    if (!active.size) {
+      const entry = r?.steps[0];
+      active.add(idFor(entry?.from ?? entry?.at) ?? idFor(view.nodes[0]?.id));
+    }
     if (!world.contains(stage.ownerDocument.activeElement)) rove(active.values().next().value);
     for (const id of active) {
       for (const peer of neighbourhood(id)) neighbours.add(peer);
       for (const group of model.index.ancestors.get(id) ?? []) neighbours.add(group);
     }
-    return storyFrame(graph, active, neighbours, area, minZoom);
+    return storyFrame(graph, active, neighbours, area, minZoom, inMenu ? viewport() : area);
   }
 
   function fitGraph(state, animate = false) {
@@ -13194,7 +13674,7 @@ function create(host) {
     hideTip();
     const area = availableArea(graph.bounds);
     fittedArea = area;
-    const whole = fitBounds(graph.bounds, area);
+    const whole = fitBounds(graph.bounds, area, 1);
     const fits = overview || whole.k >= minZoom;
     const next = fits ? whole : frameStep(state, area);
     const start = transform;
@@ -13203,7 +13683,7 @@ function create(host) {
       fitted = fits;
       return;
     }
-    motion.tween({ scope: camera, ms: 340 / (host.speed || 1), ease: t => t * t * (3 - 2 * t),
+    motion.tween({ scope: camera, ms: 360, ease: t => t * t * (3 - 2 * t),
       update(t) {
         if (t === 1) return placeViewport(next);
         placeViewport({ x: start.x + (next.x - start.x) * t, y: start.y + (next.y - start.y) * t,
@@ -13225,7 +13705,8 @@ function create(host) {
     manual = true;
     paused();
     fitted = false;
-    const factor = direction < 0 ? Math.max(1 / 1.2, minZoom / transform.k) : 1.2;
+    const factor = direction < 0 ? Math.max(1 / 1.2, minZoom / transform.k) : Math.min(1.2, 1 / transform.k);
+    if (factor === 1) return;
     if (direction < 0 && factor >= 1) return;
     const { width, height } = viewport();
     placeViewport(zoomAbout(transform, { x: width / 2, y: height / 2 }, factor));
@@ -13348,8 +13829,8 @@ function create(host) {
     if (event.code === 'Home') next = order[0];
     if (event.code === 'End') next = order.at(-1);
     if (next) {
-      rove(next, true);
       bringIntoView(next);
+      rove(next, true);
     }
   }
 
@@ -13504,10 +13985,10 @@ function create(host) {
     return findings;
   }
 
-  function resizeLabels() {
+  function resizeLabels(animate = false) {
     readSizes();
     graph = geometry(collapsed);
-    const state = render(world.contains(stage.ownerDocument.activeElement));
+    const state = render(world.contains(stage.ownerDocument.activeElement), animate);
     if (manual) applyTransform(transform);
     else fitGraph(state);
   }
@@ -13529,8 +14010,6 @@ function create(host) {
     const outside = h('span', { class: 'vg-outside', dataset: { vxOutside: '' }, hidden: true });
     stage = h('div', { class: 'vg-stage', dir: 'ltr', role: 'group', 'aria-label': tx(view.title).s,
       dataset: { vxView: view.id } }, world, !inMenu && toolbar, !inMenu && navigation, tooltip, outside);
-    stage.style.setProperty('--vg-min', 12 / minZoom + 'px');
-    stage.style.setProperty('--vg-ar-min', 13 / minZoom + 'px');
     el.append(stage);
     let dragged = false;
     cleanups.push(
@@ -13568,14 +14047,19 @@ function create(host) {
     // The shell can finish laying out the caption and player after mount,
     // without a window resize. Preserve a reader's manual viewport.
     const observer = new ResizeObserver(() => {
-      if (manual || !stage.isConnected || !hasSize()) return;
-      if (!fittedArea) {
+      if (!stage.isConnected || !hasSize()) return;
+      if (manual) return frameLabels(transform);
+      if (!fittedArea || stage.clientWidth !== layoutWidth || rankGap !== rankSpacing()) {
         resizeLabels();
         return;
       }
       const area = availableArea(graph.bounds);
       if (area.width !== fittedArea.width || area.height !== fittedArea.height ||
-          area.x !== fittedArea.x || area.y !== fittedArea.y) resizeLabels();
+          area.x !== fittedArea.x || area.y !== fittedArea.y) {
+        // Scrolling the introduction changes the viewport height, not the
+        // measured graph. Preserve the travelling packet and the live controls.
+        fitGraph(marksAt(model, cursor, flow));
+      }
     });
     observer.observe(stage);
     if (!inMenu) {
@@ -13592,18 +14076,20 @@ function create(host) {
     const prior = context.status;
     refresh();
     if (changed.has('selection') && 'selection' in host) selection = host.selection;
-    const moved = cursor?.pos !== lastPos || cursor?.resolution !== lastResolution;
+    const moved = changed.has('reset') || cursor?.pos !== lastPos || cursor?.resolution !== lastResolution;
     if (moved) {
       suppressStep = false;
       manual = overview = false;
     }
     const advance = changed.has('pos') && cursor?.resolution === lastResolution && cursor?.pos === lastPos + 1;
-    if (prior !== context.status || cursor?.resolution !== lastResolution || changed.has('lang') || changed.has('size')) {
+    const remeasure = inMenu && moved && (cursor?.pos < 0 || lastPos < 0 || stage.clientWidth < 500);
+    if (remeasure || prior !== context.status || cursor?.resolution !== lastResolution || changed.has('lang') || changed.has('size')) {
       stage.setAttribute('aria-label', tx(view.title).s);
-      resizeLabels();
+      resizeLabels(advance);
     } else {
       const state = changed.has('theme') ? render(world.contains(stage.ownerDocument.activeElement)) : draw(advance);
       if (moved) fitGraph(state, true);
+      else if (changed.has('theme')) frameLabels(transform);
     }
     lastPos = cursor?.pos;
     lastResolution = cursor?.resolution;
@@ -13641,7 +14127,7 @@ return { view };
 })();
 
 // engine/src/views/notes/schema.js
-const __vx_89 = (function () {
+const __vx_91 = (function () {
 const { SHAPES, object, array } = __vx_29;
 const { MAX_BLOCKS, MIN_LEVEL } = __vx_2;
 
@@ -13664,7 +14150,7 @@ return { schema };
 })();
 
 // engine/src/views/notes/strings.js
-const __vx_90 = (function () {
+const __vx_92 = (function () {
 const strings = {
   ar: { notes: 'ملاحظات' },
   en: { notes: 'Notes' }
@@ -13674,7 +14160,7 @@ return { strings };
 })();
 
 // engine/src/views/sequence/strings.js
-const __vx_91 = (function () {
+const __vx_93 = (function () {
 const strings = {
   ar: {
     lanes: 'المشاركون', parallel: 'بالتوازي', active: 'حالي', visited: 'سابق', upcoming: 'قادم',
@@ -13691,52 +14177,12 @@ const strings = {
 return { strings };
 })();
 
-// engine/src/core/theme.js
-const __vx_92 = (function () {
-const tokens = ['bg', 'surface', 'surface-2', 'border', 'text', 'text-2', 'text-3', 'focus'];
-for (const hue of ['blue', 'purple', 'orange', 'green', 'red', 'cyan', 'gray', 'yellow', 'teal', 'pink']) {
-  tokens.push(hue + '-solid', hue + '-soft', hue + '-ink');
-}
-
-let cached;
-let cachedTheme;
-let prefersDark;
-
-/** @param {'light' | 'dark' | 'auto'} theme */
-function applyTheme(theme) {
-  const root = document.documentElement;
-  if (!['light', 'dark', 'auto'].includes(theme)) return;
-  if (root.dataset.theme === theme) return;
-  root.dataset.theme = theme;
-  cached = undefined;
-}
-
-/** @returns {Readonly<Record<string,string>>} Canvas colours keyed by token name without the leading dashes. */
-function colors() {
-  const root = document.documentElement;
-  let theme = root.dataset.theme;
-  if (theme === 'auto') {
-    prefersDark ??= matchMedia('(prefers-color-scheme: dark)');
-    theme = prefersDark.matches ? 'dark' : 'light';
-  }
-  if (cached && cachedTheme === theme) return cached;
-  const style = getComputedStyle(root);
-  const values = Object.create(null);
-  for (const name of tokens) values[name] = style.getPropertyValue('--' + name).trim();
-  cachedTheme = theme;
-  cached = Object.freeze(values);
-  return cached;
-}
-
-return { applyTheme, colors };
-})();
-
 // engine/src/core/replay.js
-const __vx_93 = (function () {
+const __vx_94 = (function () {
 const { MAX_CANVAS_PIXELS, DEFAULT_FONT, DEFAULT_STROKE } = __vx_2;
 const { checkDisplayList, visibleText } = __vx_15;
 const { dirOf } = __vx_5;
-const { colors } = __vx_92;
+const { colors, typeScale } = __vx_82;
 
 const aliases = new Map([
   ['text', 'text'], ['muted', 'text-2'], ['line', 'border'], ['surface', 'surface'], ['accent', 'focus']
@@ -13778,7 +14224,8 @@ function replay(canvas, list, { width = canvas.clientWidth, height = canvas.clie
   const css = getComputedStyle(document.documentElement);
   const ui = css.getPropertyValue('--font-ui');
   const mono = css.getPropertyValue('--font-code');
-  const font = (size, options) => (options?.bold ? '600 ' : '400 ') + size + 'px ' + (options?.mono ? mono : ui);
+  const scaled = typeScale(css);
+  const font = (size, options) => (options?.bold ? '600 ' : '400 ') + scaled(size) + 'px ' + (options?.mono ? mono : ui);
   const paint = name => name === null || name.startsWith('#') ? name : palette[aliases.get(name) ?? name + '-solid'];
   const ratio = Math.min(devicePixelRatio, Math.sqrt(MAX_CANVAS_PIXELS / (width * height)));
   const w = Math.floor(width * ratio);
@@ -13890,7 +14337,7 @@ return { worldTransform, replay };
 })();
 
 // engine/src/views/simulation/model.js
-const __vx_94 = (function () {
+const __vx_95 = (function () {
 const { MAX_FRAME_DELTA_MS, MAX_TICK_STEPS } = __vx_2;
 
 /** Seconds waiting for the Worker, never more than one batch behind.
@@ -13937,16 +14384,16 @@ return { advance, samples, stripPath };
 })();
 
 // engine/src/views/simulation/view.js
-const __vx_95 = (function () {
+const __vx_96 = (function () {
 const { h, on, svg } = __vx_0;
-const { createKeys } = __vx_67;
+const { createKeys } = __vx_68;
 const { speeds } = __vx_47;
 const { dataText, renderLabel } = __vx_7;
-const { replay, worldTransform } = __vx_93;
+const { replay, worldTransform } = __vx_94;
 const { defaultsOf } = __vx_14;
 const { basisBadge } = __vx_39;
 const { componentContext, environment, errorCard, observeStage } = __vx_13;
-const { advance, samples, stripPath } = __vx_94;
+const { advance, samples, stripPath } = __vx_95;
 
 function readouts(el, host) {
   const { viewDef: def } = host;
@@ -14051,7 +14498,8 @@ function create(host) {
   };
 
   function labels() {
-    top.replaceChildren(basisBadge('illustrative', ctx));
+    top.replaceChildren();
+    if (ctx.basis !== 'illustrative') top.append(basisBadge('illustrative', ctx));
     const action = (name, fn) => h('button', {
       type: 'button', dataset: { vxAction: name }, onclick: fn
     }, t('sim.' + name));
@@ -14211,7 +14659,7 @@ return { view };
 })();
 
 // engine/src/views/simulation/schema.js
-const __vx_96 = (function () {
+const __vx_97 = (function () {
 const { SHAPES, object, array, list, record } = __vx_29;
 const caps = __vx_2;
 const { codeFile, checkFile, checkInputs, uniqueIds } = __vx_35;
@@ -14260,7 +14708,7 @@ return { schema };
 })();
 
 // engine/src/views/simulation/strings.js
-const __vx_97 = (function () {
+const __vx_98 = (function () {
 const strings = {
   ar: { time: 'زمن المحاكاة', readouts: 'نتائج المحاكاة', none: 'لم تُذكر افتراضات' },
   en: { time: 'Simulated time', readouts: 'Simulation results', none: 'No assumptions supplied' }
@@ -14270,11 +14718,11 @@ return { strings };
 })();
 
 // engine/src/views/timeline/schema.js
-const __vx_98 = (function () {
+const __vx_99 = (function () {
 const { SHAPES, object, array, enumeration, list, record } = __vx_29;
 const { MAX_LANES, MAX_SPANS, MAX_EVENTS } = __vx_2;
 const { effectiveBasis } = __vx_34;
-const { timelineItems } = __vx_72;
+const { timelineItems } = __vx_73;
 
 const base = SHAPES.ViewBase;
 const step = SHAPES.Step.fields;
@@ -14396,7 +14844,7 @@ return { schema };
 })();
 
 // engine/src/views/timeline/strings.js
-const __vx_99 = (function () {
+const __vx_100 = (function () {
 const strings = {
   ar: {
     axis: 'اختر الوقت', spans: 'عند مؤشر الوقت', events: 'الأحداث', after: 'بعد',
@@ -14412,40 +14860,40 @@ return { strings };
 })();
 
 // engine/src/generated/registry.js
-const __vx_100 = (function () {
+const __vx_101 = (function () {
 const { view: binding0 } = __vx_33;
 const { schema: binding1 } = __vx_36;
 const { strings: binding2 } = __vx_37;
-const { view: binding3 } = __vx_57;
-const { schema: binding4 } = __vx_59;
-const { strings: binding5 } = __vx_60;
-const { view: binding6 } = __vx_63;
-const { schema: binding7 } = __vx_64;
-const { strings: binding8 } = __vx_65;
-const { view: binding9 } = __vx_78;
-const { schema: binding10 } = __vx_79;
-const { strings: binding11 } = __vx_80;
-const { view: binding12 } = __vx_82;
-const { schema: binding13 } = __vx_83;
-const { strings: binding14 } = __vx_84;
-const { view: binding15 } = __vx_77;
-const { schema: binding16 } = __vx_75;
-const { strings: binding17 } = __vx_85;
-const { view: binding18 } = __vx_88;
-const { schema: binding19 } = __vx_58;
-const { strings: binding20 } = __vx_87;
-const { view: binding21 } = __vx_66;
-const { schema: binding22 } = __vx_89;
-const { strings: binding23 } = __vx_90;
-const { view: binding24 } = __vx_71;
-const { schema: binding25 } = __vx_70;
-const { strings: binding26 } = __vx_91;
-const { view: binding27 } = __vx_95;
-const { schema: binding28 } = __vx_96;
-const { strings: binding29 } = __vx_97;
-const { view: binding30 } = __vx_74;
-const { schema: binding31 } = __vx_98;
-const { strings: binding32 } = __vx_99;
+const { view: binding3 } = __vx_58;
+const { schema: binding4 } = __vx_60;
+const { strings: binding5 } = __vx_61;
+const { view: binding6 } = __vx_64;
+const { schema: binding7 } = __vx_65;
+const { strings: binding8 } = __vx_66;
+const { view: binding9 } = __vx_79;
+const { schema: binding10 } = __vx_80;
+const { strings: binding11 } = __vx_81;
+const { view: binding12 } = __vx_84;
+const { schema: binding13 } = __vx_85;
+const { strings: binding14 } = __vx_86;
+const { view: binding15 } = __vx_78;
+const { schema: binding16 } = __vx_76;
+const { strings: binding17 } = __vx_87;
+const { view: binding18 } = __vx_90;
+const { schema: binding19 } = __vx_59;
+const { strings: binding20 } = __vx_89;
+const { view: binding21 } = __vx_67;
+const { schema: binding22 } = __vx_91;
+const { strings: binding23 } = __vx_92;
+const { view: binding24 } = __vx_72;
+const { schema: binding25 } = __vx_71;
+const { strings: binding26 } = __vx_93;
+const { view: binding27 } = __vx_96;
+const { schema: binding28 } = __vx_97;
+const { strings: binding29 } = __vx_98;
+const { view: binding30 } = __vx_75;
+const { schema: binding31 } = __vx_99;
+const { strings: binding32 } = __vx_100;
 const { tracer: binding33 } = __vx_23;
 const { tracer: binding34 } = __vx_18;
 const { tracer: binding35 } = __vx_19;
@@ -14503,7 +14951,7 @@ return { VIEWS, SCHEMAS, TRACERS };
 })();
 
 // engine/src/shared/codes.js
-const __vx_101 = (function () {
+const __vx_102 = (function () {
 // The phase belongs to the rule. The input schema is chosen independently.
 const definitions = {
   E001: ["schema", "The supported vx version is 1",
@@ -14706,9 +15154,9 @@ return { CODES };
 })();
 
 // engine/src/shared/validate.js
-const __vx_102 = (function () {
+const __vx_103 = (function () {
 const C = __vx_2;
-const { CODES } = __vx_101;
+const { CODES } = __vx_102;
 const { BLOCKS, SHAPES, describe, list, own, record, registered, typesOf } = __vx_29;
 const { detached, expandedPaths, expressions, ORIGIN, templateFields } = __vx_46;
 const { parseExpr, evalExpr, namesOf } = __vx_6;
@@ -15931,7 +16379,7 @@ return { validate };
 })();
 
 // engine/src/core/sandbox.js
-const __vx_103 = (function () {
+const __vx_104 = (function () {
 const caps = __vx_2;
 const { isId } = __vx_3;
 const { messages: msg, eventTypes, plain, checkFrames, checkDisplayList, checkTree, visibleText } = __vx_15;
@@ -16540,7 +16988,7 @@ return { createSandboxPolicy, createSandbox };
 })();
 
 // engine/src/core/store.js
-const __vx_104 = (function () {
+const __vx_105 = (function () {
 /**
  * Actions supply shallow patches. Each flush observes one snapshot, even if
  * a listener dispatches another action during notification.
@@ -16595,7 +17043,7 @@ return { createStore };
 })();
 
 // engine/src/core/motion.js
-const __vx_105 = (function () {
+const __vx_106 = (function () {
 /**
  * @param {{now?: () => number, raf?: (fn: FrameRequestCallback) => number,
  *   caf?: (id: number) => void}} [clock]
@@ -16681,7 +17129,7 @@ return { createMotion };
 })();
 
 // engine/src/core/prefs.js
-const __vx_106 = (function () {
+const __vx_107 = (function () {
 const { langsOf } = __vx_5;
 const { getPath } = __vx_41;
 const { record } = __vx_29;
@@ -16755,7 +17203,7 @@ return { themes, preferences, resolvePrefs, createPrefs };
 })();
 
 // engine/src/shared/tour.js
-const __vx_107 = (function () {
+const __vx_108 = (function () {
 const { MAX_GENERATED_STOPS, MAX_LEVEL, MIN_LEVEL } = __vx_2;
 const { startCursor, resolve, landing } = __vx_45;
 const { detached, viewInfo } = __vx_46;
@@ -16855,14 +17303,14 @@ return { generatedTour };
 })();
 
 // engine/src/core/hash.js
-const __vx_108 = (function () {
+const __vx_109 = (function () {
 const { parseSel, formatSel } = __vx_3;
 const { coerceInput, defaultsOf, overlay } = __vx_14;
 const { parseExpr, evalExpr } = __vx_6;
 const { viewInfo } = __vx_46;
 const { own, record } = __vx_29;
-const { generatedTour } = __vx_107;
-const { preferences } = __vx_106;
+const { generatedTour } = __vx_108;
+const { preferences } = __vx_107;
 const { activate, cursorAt, firstView, inputCursors, playerFor } = __vx_48;
 
 const maxInputs = 2000;
@@ -17027,7 +17475,7 @@ return { selectionFor, checkedValues, decodeHash, encodeHash, createHistory };
 })();
 
 // engine/src/shared/index.js
-const __vx_109 = (function () {
+const __vx_110 = (function () {
 const { detached, expandedPaths, viewInfo } = __vx_46;
 const { list, own, record } = __vx_29;
 const { MAX_VIEWS, MAX_FLOWS } = __vx_2;
@@ -17134,16 +17582,16 @@ return { usageIndex, dependencies, dependents };
 })();
 
 // engine/src/core/actions.js
-const __vx_110 = (function () {
+const __vx_111 = (function () {
 const { beatOfStep, expandScenario, pickScenario: pick, select: choose, startCursor } = __vx_45;
 const { defaultsOf, overlay } = __vx_14;
-const { generatedTour } = __vx_107;
-const { dependencies, dependents, usageIndex } = __vx_109;
+const { generatedTour } = __vx_108;
+const { dependencies, dependents, usageIndex } = __vx_110;
 const { langsOf } = __vx_5;
 const { activate, beatItems, boundFlow, cursorAt, firstView, inputCursors, playerFor, recompute, reflow } = __vx_48;
-const { checkedValues, selectionFor } = __vx_108;
+const { checkedValues, selectionFor } = __vx_109;
 const { speeds } = __vx_47;
-const { resolvePrefs, themes } = __vx_106;
+const { resolvePrefs, themes } = __vx_107;
 
 function put(state, cursor) {
   return { ...state, cursors: new Map(state.cursors).set(cursor.key, cursor) };
@@ -17536,6 +17984,8 @@ function setInputsOpen(state, open) {
 }
 
 function setOverlay(state, value) {
+  // Dismissing the sheet must leave the inline disclosure closed.
+  if (value === 'inputs') state = setInputsOpen(state, false);
   return { ...(value ? interrupt(state) : state), overlay: value };
 }
 
@@ -17704,17 +18154,17 @@ return { closeSplit, go, level, setLang, setTheme, pickScenario, followInputs, i
 })();
 
 // engine/src/version.js
-const __vx_111 = (function () {
+const __vx_112 = (function () {
 const VERSION = '0.1.0';
 
 return { VERSION };
 })();
 
 // engine/src/core/api.js
-const __vx_112 = (function () {
-const { VERSION } = __vx_111;
+const __vx_113 = (function () {
+const { VERSION } = __vx_112;
 const { cursorAt, playerFor } = __vx_48;
-const { focusOwner } = __vx_110;
+const { focusOwner } = __vx_111;
 
 function plain(value) {
   return JSON.parse(JSON.stringify(value));
@@ -17825,7 +18275,7 @@ return { snapshot, publicApi };
 })();
 
 // engine/src/core/i18n.js
-const __vx_113 = (function () {
+const __vx_114 = (function () {
 const { pickText } = __vx_5;
 
 /**
@@ -17863,42 +18313,6 @@ function createI18n({ strings, getLang }) {
 return { createI18n };
 })();
 
-// engine/src/ui/figure-title.js
-const __vx_114 = (function () {
-const { h } = __vx_0;
-const { renderLabel } = __vx_7;
-const { cursorAt } = __vx_48;
-const { effectiveBasis, defaultStatus } = __vx_34;
-const { basisBadge } = __vx_39;
-
-/** @param {object} state @param {object} ui */
-function figureTitle(state, { ctx, phone }) {
-  const { doc, viewId } = state;
-  const view = doc.views.find(v => v.id === viewId);
-  const cursor = cursorAt(state);
-  const scenario = cursor?.flow?.scenarios.find(s => s.id === cursor.scenarioId);
-  const basis = effectiveBasis(doc, { view, flow: cursor?.flow, scenario });
-  const index = doc.views.filter(v => !v.hidden).indexOf(view);
-  const line = h('div', { class: 'vx-figure-title' },
-    !phone && index >= 0 && h('span', { class: 'vx-eyebrow' },
-      ctx.t('story.figure', { n: String(index + 1).padStart(2, '0') })),
-    h('h2', { title: ctx.tx(view.title).s }, renderLabel(view.title, ctx)));
-  let badge;
-  if (basis) {
-    const exceptions = (cursor?.resolution?.steps ?? []).filter(s => s.status &&
-      s.status !== defaultStatus(basis, true)).length;
-    const message = basis === 'code-derived' ? ctx.t('viewbar.all.code') :
-      ctx.t('viewbar.all', { basis: ctx.t('basis.' + basis) });
-    badge = basisBadge(basis, ctx);
-    badge.title = message + (exceptions ? ' · ' + ctx.t('viewbar.except', { n: exceptions }) : '');
-    if (!phone) line.append(badge);
-  }
-  return { line, menuBadge: phone && badge };
-}
-
-return { figureTitle };
-})();
-
 // engine/src/ui/landing.js
 const __vx_115 = (function () {
 const { h, icon } = __vx_0;
@@ -17906,7 +18320,6 @@ const { renderLabel, renderRich, sentence } = __vx_7;
 const { boundFlow, playerFor, activate } = __vx_48;
 const { startCursor } = __vx_45;
 const { button } = __vx_44;
-const { renderBlock } = __vx_43;
 
 /** @param {object} state */
 function playTarget(state) {
@@ -17924,45 +18337,54 @@ function playTarget(state) {
 }
 
 /** @param {object} state @param {object} ui */
-function landing(state, { ctx, actions, stage, startTour, showChapter }) {
+function landing(state, { ctx }) {
   const { meta } = state.doc;
-  const card = h('section', { class: 'vx-start', dataset: { vxLanding: '' } },
-    h('strong', { class: 'vx-eyebrow' }, ctx.t('start.title')),
-    h('h2', null, renderLabel(meta.title, ctx)), meta.subtitle && renderRich(meta.subtitle, ctx));
-  const frame = h('div', { class: 'vx-hero-frame' });
-  card.append(frame);
-  if (meta.frame) {
-    for (const key of ['what', 'does', 'solves', 'why', 'fits']) {
-      if (meta.frame[key]) frame.append(h('section', null, h('strong', null, ctx.t('frame.' + key)),
-        renderRich(meta.frame[key], ctx)));
-    }
-  } else if (meta.summary) card.append(renderRich(meta.summary, ctx));
-  if (meta.analogy) card.append(renderBlock({ t: 'callout', tone: 'analogy', ...meta.analogy }, ctx));
-  const links = h('div', { class: 'vx-choices' });
-  const target = playTarget(state);
-  if (target) {
-    const params = { title: ctx.tx(target.title).s };
-    links.append(button('start-play', ctx.t('start.play', params), () => {
-      actions.startPlayback(target);
-    }, { class: 'vx-button vx-primary' }, icon('play'), sentence('start.play', params, ctx)));
+  const card = h('section', { class: 'vx-intro', dataset: { vxLanding: '' } },
+    h('div', { class: 'vx-heading' }, meta.title && h('h1', null, renderLabel(meta.title, ctx))),
+    meta.subtitle && renderRich(meta.subtitle, ctx),
+    meta.summary && renderRich(meta.summary, ctx));
+  const facts = h('dl', { class: 'vx-facts' });
+  for (const [key, glyph] of [['what', 'model'], ['does', 'arrow'], ['why', 'found'], ['solves', 'tip'], ['fits', 'network']]) {
+    if (meta.frame?.[key]) facts.append(h('div', null,
+      h('dt', null, icon(glyph), ctx.t('frame.' + key)), h('dd', null, renderRich(meta.frame[key], ctx))));
+    if (facts.childElementCount === 3) break;
   }
-  const n = state.stops.length;
-  links.append(
-    n > 0 && button('start-tour', ctx.t('start.tour', { n }), () => startTour(true),
-      { class: 'vx-link' }, sentence('start.tour', { n }, ctx)),
-    button('start-pick', ctx.t('start.pick'), () => {
-      showChapter();
-      const items = stage.el.querySelectorAll('button:enabled, a[href], input:enabled, [tabindex="0"]');
-      const item = [...items].find(el => el.tabIndex >= 0 && !el.closest('[inert]') &&
-        el.getClientRects().length && getComputedStyle(el).visibility === 'visible');
-      (item ?? stage.el.firstElementChild).focus({ preventScroll: true });
-    }, { class: 'vx-link' }),
-    button('overview', ctx.t('tab.doc'), () => actions.openDetails('doc'), { class: 'vx-link' }));
-  card.append(links);
+  if (facts.childElementCount) card.append(facts);
+  const analogy = meta.analogy;
+  if (analogy) card.append(h('details', null,
+    h('summary', null, icon('down'), ctx.t('story.analogy')),
+    analogy.title && renderLabel(analogy.title, ctx), renderRich(analogy.text, ctx),
+    analogy.limits && h('div', null, h('strong', null, ctx.t('analogy.limits')), renderRich(analogy.limits, ctx))));
   return card;
 }
 
-return { playTarget, landing };
+// Keep the launch shortcuts available from any chapter.
+function startActions(state, { ctx, stage, actions, close, showChapter }) {
+  const items = [];
+  const target = playTarget(state);
+  if (target) {
+    const params = { title: ctx.tx(target.title).s };
+    items.push(button('start-play', ctx.t('start.play', params), () => {
+      close();
+      actions.startPlayback(target);
+    }, {}, icon('play'), sentence('start.play', params, ctx)));
+  }
+  items.push(button('start-pick', ctx.t('start.pick'), () => {
+    close();
+    showChapter();
+    const nodes = stage.el.querySelectorAll('button:enabled, a[href], input:enabled, [tabindex="0"]');
+    const first = [...nodes].find(el => el.tabIndex >= 0 && !el.closest('[inert]') &&
+      el.getClientRects().length && getComputedStyle(el).visibility === 'visible');
+    (first ?? stage.el.firstElementChild).focus({ preventScroll: true });
+  }, {}, icon('entity'), ctx.t('start.pick')),
+  button('overview', ctx.t('tab.doc'), () => {
+    close();
+    actions.openDetails('doc');
+  }, {}, icon('book'), ctx.t('tab.doc')));
+  return items;
+}
+
+return { playTarget, landing, startActions };
 })();
 
 // engine/src/ui/tab-step.js
@@ -18183,6 +18605,13 @@ function quiz(question, choice, respond, ctx, scope, decision = false) {
   return el;
 }
 
+// Keep the controls outside the scrolling text, examples and quiz options.
+function withActions(card, controls) {
+  const body = h('div', { class: 'vx-action-body' }, ...card.childNodes);
+  card.append(body, controls);
+  return card;
+}
+
 /** Resolve the correct decision branch before interpolating either language.
  * @param {object} state @param {object} cursor @param {object} ui */
 function predictionCard(state, cursor, { ctx, actions }) {
@@ -18201,7 +18630,7 @@ function predictionCard(state, cursor, { ctx, actions }) {
     question = { q, options: labels, answer };
   }
   const card = quiz(question, option, actions.answerPrediction, ctx, after, !raw.predict);
-  if (state.pending) card.append(button('reveal', ctx.t('tour.reveal'), () => actions.answerPrediction(null)));
+  if (state.pending) return withActions(card, button('reveal', ctx.t('tour.reveal'), () => actions.answerPrediction(null)));
   return card;
 }
 
@@ -18232,11 +18661,10 @@ function tourCard(state, ui) {
     el.append(quiz(stop.predict, answers[n], option => actions.tourAnswer({ n, option }), ctx));
   }
   if (!state.doc.tour && state.doc.meta.summary && n === state.stops.length) el.append(recap(state.doc, ui));
-  el.append(h('div', { class: 'vx-choices' },
+  return withActions(el, h('div', { class: 'vx-choices' },
     button('tour-prev', ctx.t('tour.prev'), () => actions.tourGo(n - 1), { disabled: n === 1 }),
     button('tour-next', ctx.t(state.pending ? 'tour.reveal' : 'tour.next'), actions.tourNext),
     button('tour-exit', ctx.t('tour.exit'), actions.tourExit)));
-  return el;
 }
 
 /** @param {object} ui */
@@ -18253,146 +18681,230 @@ return { predictionCard, tourCard, resumeTour };
 // engine/src/ui/story.js
 const __vx_118 = (function () {
 const { h, icon, on } = __vx_0;
-const { renderLabel, renderRich } = __vx_7;
+const { renderLabel } = __vx_7;
 const { beatItems, cursorAt, inputCursors } = __vx_48;
 const { button } = __vx_44;
-const { caption, narration, note } = __vx_49;
+const { caption, narration, note, stepTitles } = __vx_49;
 const { predictionCard, tourCard } = __vx_117;
 
-function stepCard(state, ui, sources, pos, count) {
+function stepCard(ui, sources, pos, count) {
   const { ctx, actions } = ui;
-  const index = pos + 1;
-  const seek = () => actions.seek(pos);
   const kind = sources.length === 1 && sources[0].cursor.kind;
   const unit = kind === 'timeline' ? 'moment' : kind === 'data' ? 'stage' : 'step';
-  const counter = ctx.t('counter.' + unit, { i: index, n: count });
-  const dot = button('read', counter, seek, {
-    class: 'vx-dot', dir: 'ltr', dataset: { vxAction: 'read', vxBeat: pos }
-  }, String(index).padStart(2, '0'));
-  const card = h('article', { class: 'vx-step-card', dataset: { vxCard: pos },
-    onclick(event) {
-      if (event.target.closest('button, a, input, select, summary') || document.getSelection()?.toString()) return;
-      seek();
-    }
-  }, dot);
+  const counter = ctx.t('counter.' + unit, { i: pos + 1, n: count });
+  const names = h('span', { class: 'vx-step-name' });
+  const titles = new Set();
+  const dot = h('span', { class: 'vx-dot', dir: 'ltr' });
   let failure = false;
   for (const { cursor, source } of sources) {
     const items = beatItems(cursor, pos);
     if (!items.length) continue;
     if (items.some(item => item.outcome === 'error' ||
         (item.id && item.id === source.scenario?.failure?.step))) failure = true;
-    if (sources.length > 1) card.append(h('strong', null,
-      renderLabel(source.scenario?.title ?? cursor.view.title, ctx)));
-    card.append(caption(state, { ...cursor, pos }, ui, source, true));
+    for (const title of stepTitles({ ...cursor, pos }, source, ctx)) {
+      const text = title.querySelector('bdi[lang]:not([aria-hidden])')?.textContent ?? title.textContent;
+      if (titles.has(text)) continue;
+      if (titles.size) names.append(' + ');
+      titles.add(text);
+      names.append(title);
+    }
   }
-  if (failure) {
-    card.dataset.vxFailure = 'true';
-    dot.append(icon('failure-pin'));
-    dot.setAttribute('aria-label', counter + ' · ' + ctx.t('failure.point'));
+  const name = [counter, ...titles].join(' · ');
+  const seek = () => actions.seek(pos);
+  const head = button('read', name, seek, {
+    class: 'vx-step-head', dataset: { vxAction: 'read', vxBeat: pos }
+  }, dot, names);
+  const card = h('article', { class: 'vx-step-card', dataset: { vxCard: pos },
+    onclick(event) {
+      if (event.target.closest('button, a, input, select, summary') || document.getSelection()?.toString()) return;
+      seek();
+    }
+  }, h('h2', null, head));
+
+  function set(active) {
+    const failed = failure && pos <= active;
+    const done = pos < active;
+    card.classList.toggle('vx-past', done);
+    card.classList.toggle('vx-adjacent', Math.abs(pos - active) === 1 || active === -1 && pos === 1);
+    card.dataset.vxFailure = String(failed);
+    head.setAttribute('aria-expanded', String(active === pos));
+    head.setAttribute('aria-label', name + (failed ? ' · ' + ctx.t('failure.point') : done ? ' · ' + ctx.t('story.complete') : ''));
+    dot.replaceChildren(failed ? icon('cross') : done ? icon('check') : String(pos + 1));
+    if (active !== pos) {
+      card.removeAttribute('aria-current');
+      card.querySelector('.vx-step-body')?.remove();
+      return;
+    }
+    card.setAttribute('aria-current', 'step');
+    const body = h('div', { class: 'vx-step-body' });
+    for (const { cursor, source } of sources) {
+      if (!beatItems(cursor, pos).length) continue;
+      if (sources.length > 1) body.append(h('strong', null, renderLabel(source.scenario?.title ?? cursor.view.title, ctx)));
+      body.append(caption(ui.get(), { ...cursor, pos }, ui, source, true));
+    }
+    card.append(body);
   }
-  return card;
+  return { card, set };
 }
 
-// The document is the scroll container. A seek can change the playhead even
-// if the stage itself is scrolled or zoomed independently.
-function createStory(root, work, figure, list, ui) {
-  const { ctx, actions, get, header } = ui;
-  let cards = [], active = -1, ownScroll, savedScroll, guided, question;
+// The document is the track. Opening a card changes only the list's internal
+// scroll offset. A flow's initial position (-1) has its own stop.
+const stride = 144;
+function createStory(root, run, list, ui) {
+  const { ctx, actions, get, header, intro, evidence } = ui;
+  let rows = [], active, player, question, guided, invitation;
+  let ownScroll, savedScroll, tabbing, resizeFrame;
+  let width, height, introHeight = 0;
   const hint = h('div', { class: 'vx-caption-note' });
-  function offset() {
-    return header.offsetHeight + (ui.phone && work.classList.contains('vx-reading') ? figure.offsetHeight : 0);
+  const viewportChanged = () => width !== innerWidth || height !== innerHeight;
+  const target = () => introHeight + (player ? (player.pos - player.minPos) * stride : 0);
+  function placeEvidence() {
+    // Keep a single label in sight after the heading scrolls under the bar.
+    const heading = intro.querySelector('.vx-heading');
+    const pinned = ui.phone || scrollY > heading.offsetHeight + 16;
+    const slot = pinned ? header.querySelector('.vx-title') : heading;
+    if (slot === evidence.parentElement) return;
+    if (evidence.parentElement === heading && pinned && !ui.phone) {
+      heading.style.minHeight = heading.offsetHeight + 'px';
+    } else heading.style.minHeight = '';
+    slot.append(evidence);
   }
-  function show(el = work) {
-    const inset = el === work ? header.offsetHeight : offset();
-    const top = scrollY + el.getBoundingClientRect().top - inset;
-    scrollToOffset(top);
+  function visibleIntro() {
+    placeEvidence();
+    const visible = Math.max(0, introHeight - Math.max(0, scrollY));
+    root.style.setProperty('--intro-visible', visible + 'px');
+  }
+  function measure() {
+    width = innerWidth;
+    height = innerHeight;
+    root.style.setProperty('--screen', height + 'px');
+    root.style.setProperty('--stage-height', Math.round(height * .4) + 'px');
+    placeEvidence();
+    introHeight = intro.offsetHeight;
+    run.style.height = player ? height - header.offsetHeight + (player.count - 1 - player.minPos) * stride + 'px' : '';
+    visibleIntro();
+  }
+  function fit(reset = false) {
+    const row = guided || (get().pending && question) || rows[active]?.card || invitation;
+    if (!row || !list.clientHeight) return;
+    if (ui.phone && height > 520) {
+      // Keep short beats spacious. Borrow height from the figure for a
+      // longer card, leaving the rail scrollable beyond that limit.
+      const figure = run.querySelector('.vx-figure');
+      const body = row.querySelector(':scope > .vx-action-body');
+      const available = figure.offsetHeight + list.clientHeight - 8;
+      const room = available - row.offsetHeight - (body ? body.scrollHeight - body.clientHeight : 0);
+      // On short screens reserve the footer and at least one line of text.
+      const minimum = body ? Math.min(height * .34, available - (row.offsetHeight - body.clientHeight) - 36) : height * .34;
+      const desired = Math.round(Math.max(0, minimum, Math.min(height * .4, room)));
+      if (figure.offsetHeight !== desired) root.style.setProperty('--stage-height', desired + 'px');
+    }
+    const top = row.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop;
+    const spare = list.clientHeight - row.offsetHeight;
+    list.style.overflowY = ui.phone || spare < 0 || guided || question ? 'auto' : 'hidden';
+    if (reset || !ui.phone) list.scrollTop = Math.max(0, top - Math.max(4, spare / 2));
+  }
+  function reachedEnd() {
+    if (!player && !get().tour && scrollY + innerHeight >= document.documentElement.scrollHeight - 2) ui.complete();
   }
   function scrollToOffset(top) {
     window.scrollTo({ top, behavior: 'instant' });
-    // Read the actual clamped and pixel-rounded result. A subsequent scroll
-    // to any other offset belongs to the reader, even within the same frame.
     ownScroll = scrollY;
+    visibleIntro();
+    fit(true);
+  }
+  function show() {
+    scrollToOffset(target());
+    reachedEnd();
+  }
+
+  function resize() {
+    if (resizeFrame != null) return;
+    resizeFrame = requestAnimationFrame(() => {
+      const y = scrollY;
+      const inIntro = player && player.pos === player.minPos && y < introHeight;
+      measure();
+      if (player) scrollToOffset(inIntro ? Math.min(y, introHeight) : target());
+      resizeFrame = null;
+    });
   }
   function read() {
+    // Some engines clamp scrollY on the old track before firing resize.
+    if (viewportChanged() || intro.offsetHeight !== introHeight) resize();
+    if (resizeFrame != null) return;
+    visibleIntro();
     const expected = ownScroll;
     ownScroll = undefined;
     if (scrollY === expected || tabbing || savedScroll != null) return;
     const state = get();
     if (state.overlay) return;
-    if (!cards.length || state.tour || state.pending) {
-      if (state.playing) actions.interrupt();
-      return;
+    reachedEnd();
+    if (player && !state.tour && !state.pending) {
+      const index = player.minPos + Math.round((scrollY - introHeight) / stride);
+      const pos = Math.max(player.minPos, Math.min(player.count - 1, index));
+      if (pos !== player.pos) return actions.read(pos);
     }
-    const start = offset();
-    const zone = start + Math.max(0, innerHeight - start) * .35;
-    let lo = 0, hi = cards.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (cards[mid].getBoundingClientRect().top <= zone) lo = mid + 1;
-      else hi = mid;
-    }
-    if (lo && lo - 1 !== active) actions.read(lo - 1);
-    else if (state.playing) actions.interrupt();
+    if (state.playing) actions.interrupt();
   }
-  // Native focus scrolling must not move the playhead or replace the
-  // controls a keyboard reader is moving through.
-  let tabbing = false;
   on(document, 'keydown', event => {
     if (event.code !== 'Tab') return;
     tabbing = true;
     requestAnimationFrame(() => { tabbing = false; });
   }, true);
   on(window, 'scroll', read, { passive: true });
-  function size() {
-    root.style.setProperty('--header-height', header.offsetHeight + 'px');
-  }
-  const sizes = new ResizeObserver(size);
-  sizes.observe(header);
+  on(window, 'resize', () => { if (viewportChanged()) resize(); });
+  new ResizeObserver(() => { if (intro.offsetHeight !== introHeight) resize(); }).observe(intro);
+  let fitFrame;
+  const listObserver = new ResizeObserver(() => {
+    cancelAnimationFrame(fitFrame);
+    fitFrame = requestAnimationFrame(() => fit(true));
+  });
+  listObserver.observe(list);
 
-  function render(state, player) {
-    cards = [];
-    active = -1;
-    guided = question = null;
+  function render(state) {
+    rows = [];
+    active = undefined;
+    guided = question = invitation = null;
     list.replaceChildren();
-    if (player && !state.tour) {
-      const sources = inputCursors(state).map(cursor => ({ cursor, source: narration(state, cursor) }));
-      const count = state.pending ? player.pos + 1 : player.count;
-      for (let pos = 0; pos < count; pos++) cards.push(stepCard(state, ui, sources, pos, player.count));
-      list.append(...cards);
+    if (!player || state.tour) return;
+    const sources = inputCursors(state).map(cursor => ({ cursor, source: narration(state, cursor) }));
+    const count = state.pending ? player.pos + 1 : player.count;
+    if (player.minPos < 0 && sources[0]?.source.scenario) {
+      invitation = caption(state, { ...sources[0].cursor, pos: -1 }, ui, sources[0].source);
+      invitation.classList.add('vx-invite');
+      list.append(invitation);
     }
-    if (state.doc.meta.summary && !state.tour && !state.pending) {
-      list.append(h('section', { class: 'vx-ending' }, h('strong', { class: 'vx-eyebrow' },
-        icon('model'), ctx.t('tone.model')), renderRich(state.doc.meta.summary, ctx)));
+    for (let pos = 0; pos < count; pos++) {
+      const row = stepCard(ui, sources, pos, player.count);
+      row.set(player.pos);
+      rows.push(row);
+      list.append(row.card);
     }
   }
 
-  function update(state, old, name, player, rebuild) {
+  function update(state, old, name, nextPlayer, rebuild) {
     const cursor = cursorAt(state);
+    const wasIntro = scrollY < introHeight;
+    player = nextPlayer;
     const pos = player?.pos ?? -1;
-    if (rebuild) {
-      size();
-      render(state, player);
-    }
+    if (rebuild) render(state);
+    const moved = active !== pos;
     if (state.tour) {
       if (!guided || state.tour !== old?.tour || old.pending !== state.pending) {
         guided = tourCard(state, ui);
         list.replaceChildren(guided);
+        list.scrollTop = 0;
       }
-    } else {
-      if (pos !== active) {
-        const start = Math.max(0, Math.min(active, pos));
-        const end = Math.min(cards.length - 1, Math.max(active, pos));
-        for (let i = start; i <= end; i++) {
-          const card = cards[i];
-          card.classList.toggle('vx-past', i < pos);
-          if (i === pos) card.setAttribute('aria-current', 'step');
-          else card.removeAttribute('aria-current');
+    } else if (player) {
+      if (moved && !rebuild) {
+        for (let i = Math.max(0, Math.min(active, pos) - 1); i <= Math.min(rows.length - 1, Math.max(active, pos) + 1); i++) {
+          rows[i].set(pos);
         }
-        active = pos;
       }
+      if (invitation) invitation.hidden = pos >= 0 || !!state.pending;
       const message = cursor && !state.paneKeys.length && note(state, cursor, beatItems(cursor), ctx);
       hint.textContent = message || '';
-      if (message) (cards[pos] ?? list).prepend(hint);
+      if (message) (rows[pos]?.card ?? invitation ?? list).prepend(hint);
       else hint.remove();
       if (rebuild || old.feedback !== state.feedback) {
         question?.remove();
@@ -18400,10 +18912,24 @@ function createStory(root, work, figure, list, ui) {
         if (state.pending || state.feedback) {
           question = predictionCard(state, cursor, ui);
           if (state.pending) list.append(question);
-          else cards[pos]?.prepend(question);
+          else rows[pos]?.card.querySelector('.vx-step-body')?.prepend(question);
         }
       }
+      if (pos === player.count - 1 && name !== 'visit') ui.complete();
     }
+    if (moved || rebuild) ui.motion.cancel(list);
+    const body = moved && !rebuild && rows[pos]?.card.querySelector('.vx-step-body');
+    if (body) {
+      const update = t => {
+        body.style.opacity = t === 1 ? '' : String(.5 + .5 * t);
+        body.style.transform = t === 1 ? '' : 'translateY(' + (1 - t) * 6 + 'px)';
+      };
+      update(0);
+      ui.motion.tween({ scope: list, ms: 360, update });
+    }
+    active = pos;
+    if (rebuild || viewportChanged()) measure();
+    else placeEvidence();
     if (name === 'restore' && savedScroll != null) {
       scrollToOffset(savedScroll);
       savedScroll = undefined;
@@ -18415,11 +18941,11 @@ function createStory(root, work, figure, list, ui) {
         'tourNext', 'tourExit', 'startPlayback', 'seekStep'].includes(name);
     const follow = ['seek', 'prev', 'next', 'play', 'advance', 'restart', 'answerPrediction'].includes(name);
     if (bootLink || navigation || follow || (name === 'traceReady' && cursorAt(old)?.requested != null) ||
-        (name === 'pickScenario' && cursor?.scenarioId !== cursorAt(old)?.scenarioId)) {
-      show(guided ?? (state.pending ? question : cards[pos]) ?? work);
-    } else if (rebuild) {
-      // A shorter scenario can clamp the document offset during layout.
-      ownScroll = scrollY;
+        (name === 'pickScenario' && cursor?.scenarioId !== cursorAt(old)?.scenarioId) ||
+        (rebuild && player && old && !wasIntro && name !== 'visit')) show();
+    else {
+      if (rebuild) ownScroll = scrollY;
+      if (moved || rebuild || old?.paused !== state.paused) fit(true);
     }
   }
   return { update, show, saveScroll() { savedScroll ??= scrollY; } };
@@ -18431,10 +18957,10 @@ return { createStory };
 // engine/src/ui/stage.js
 const __vx_119 = (function () {
 const { h } = __vx_0;
-const { colors } = __vx_92;
+const { colors } = __vx_82;
 const { renderRich } = __vx_7;
 const { cursorAt, cursorHandle, playerFor } = __vx_48;
-const { focusOwner } = __vx_110;
+const { focusOwner } = __vx_111;
 const { viewError } = __vx_12;
 
 function checkDom(el, view, panSurface) {
@@ -18517,6 +19043,12 @@ function createStage(el, store, runtime) {
     if (view && views[view.type]?.schema.figure) figures.add(mount(target, view, 'figure'));
   }
 
+  function stackPanes() {
+    if (!store.get().split) return;
+    const minimum = Math.max(0, ...mounted.map(item => item.invoke('minimumWidth') ?? 0));
+    el.classList.toggle('vx-stacked', minimum * mounted.length > el.clientWidth);
+  }
+
   function update(state, old, name) {
     const view = doc.views.find(v => v.id === state.viewId);
     const changed = new Set();
@@ -18539,6 +19071,7 @@ function createStage(el, store, runtime) {
     } else {
       for (const field of ['lang', 'theme', 'selection']) if (state[field] !== old[field]) changed.add(field);
       if (cursor?.pos !== before?.pos) changed.add('pos');
+      if (name === 'restart' || name === 'seek' && cursor?.pos === -1) changed.add('reset');
       if (cursor?.resolution !== before?.resolution || state.paneKeys.some(key =>
         state.cursors.get(key)?.resolution !== old.cursors.get(key)?.resolution)) changed.add('cursor');
       if (cursor?.inputs !== before?.inputs || cursor?.generation !== before?.generation) changed.add('inputs');
@@ -18554,6 +19087,7 @@ function createStage(el, store, runtime) {
         else if (changed.size) handle.invoke('update', changed);
       }
     }
+    stackPanes();
     const owner = focusOwner(state);
     const reach = owner === 'selection' ? state.reach : null;
     const spotlight = owner === 'tour' ? state.stops[state.tour.stop - 1].focus :
@@ -18574,7 +19108,10 @@ function createStage(el, store, runtime) {
 
   return {
     el, update, mountFigure, panes: () => mounted,
-    resize() { for (const item of mounted) item.invoke('update', new Set(['size'])); },
+    resize() {
+      for (const item of mounted) item.invoke('update', new Set(['size']));
+      stackPanes();
+    },
     supports: method => mounted[0]?.supports(method),
     invoke: method => mounted[0]?.invoke(method),
     describe: selection => mounted[0]?.invoke('describe', selection),
@@ -18589,14 +19126,14 @@ return { createStage };
 // engine/src/ui/legend.js
 const __vx_120 = (function () {
 const { h, icon } = __vx_0;
-const { focusOwner } = __vx_110;
+const { focusOwner } = __vx_111;
 const { cursorAt, inputCursors } = __vx_48;
 const { defaultStatus, effectiveBasis } = __vx_34;
 const { button } = __vx_44;
 
 /** @param {object} state @param {object} ui */
-function legend(state, { ctx, actions, legendOpen, stage }) {
-  const tools = h('div', { class: 'vx-menu', hidden: !legendOpen });
+function legend(state, { ctx, actions, stage }) {
+  const tools = h('div', { class: 'vx-view-options', role: 'group', 'aria-label': ctx.t('story.tools') });
   for (const pane of stage.panes()) {
     if (pane.toolMenu.childElementCount) tools.append(pane.toolMenu);
   }
@@ -18628,7 +19165,7 @@ function legend(state, { ctx, actions, legendOpen, stage }) {
     for (const [i, step] of (c.resolution?.steps ?? []).entries()) {
       if (state.pending && c.resolution.beatOf[i] > c.pos) break;
       if (step.outcome && step.outcome !== 'ok') entries.set(step.outcome, ctx.t('outcome.' + step.outcome));
-      if (step.status && step.status !== defaultStatus(basis, true)) entries.set(step.status, ctx.t('status.' + step.status));
+      if (step.status && step.status !== defaultStatus(basis, false)) entries.set(step.status, ctx.t('status.' + step.status));
     }
   }
   for (const el of stage.el.querySelectorAll('[data-vx-status]')) {
@@ -18802,9 +19339,9 @@ return { renderInput, renderInputs };
 // engine/src/ui/story-setup.js
 const __vx_122 = (function () {
 const { h, icon } = __vx_0;
-const { dataText, renderLabel, renderRich, sentence, plainText } = __vx_7;
+const { dataText, renderLabel, sentence, plainText } = __vx_7;
 const { inputCursors } = __vx_48;
-const { checkedValues } = __vx_108;
+const { checkedValues } = __vx_109;
 const { defaultsOf } = __vx_14;
 const { beatOfStep, expandScenario } = __vx_45;
 const { renderInputs } = __vx_121;
@@ -18824,40 +19361,60 @@ function scenarios(state, cursor, ui) {
   const { ctx, actions } = ui;
   const { flow, mode, scenarioId, key } = cursor;
   const current = flow.scenarios.find(s => s.id === scenarioId);
-  const choices = h('div', { class: 'vx-segments', role: 'group', 'aria-label': ctx.tx(flow.title ?? current.title).s });
-  const setup = h('div', { class: 'vx-path' },
-    flow.title && h('strong', null, renderLabel(flow.title, ctx)), choices);
-  if (current.desc) setup.append(renderRich(current.desc, ctx, cursor.inputs));
-  const fixed = mode === 'fixed';
+  const setup = h('div', { class: 'vx-path' });
   const single = flow.scenarios.length === 1;
-  function chip(s) {
-    return button('scenario', ctx.tx(s.title).s, () => actions.pickScenario({ key, scenario: s.id }), {
-      title: plainText(ctx.tx(s.desc ?? s.title).s), 'aria-pressed': scenarioId === s.id,
-      dataset: { vxAction: 'scenario', vxScenario: s.id }
-    }, icon(s.outcome), renderLabel(s.title, ctx));
+  const fixed = mode === 'fixed';
+  const reason = why(cursor, ui);
+  const row = () => [h('span', null, ctx.t('story.scenario')), icon(current.outcome),
+    h('b', null, renderLabel(current.title, ctx))];
+  function jump() {
+    ui.closePicker(true);
+    actions.seek(beatOfStep(cursor.resolution, expandScenario(flow, scenarioId), current.failure.step));
   }
   if (fixed || single) {
-    choices.append(icon(current.outcome), renderLabel(current.title, ctx));
-    if (single && !cursor.list.length) return setup;
-  } else choices.append(...flow.scenarios.map(chip));
-
-  const reason = why(cursor, ui);
-  if (reason) setup.append(h('div', { class: 'vx-why', dataset: { vxWhy: mode } }, reason));
-  const controls = h('div', { class: 'vx-choices' });
-  if (current.failure?.step) controls.append(button('failure', ctx.t('strip.failure'), () =>
-    actions.seek(beatOfStep(cursor.resolution, expandScenario(flow, scenarioId), current.failure.step))));
-  if (!single && !state.paneKeys.length) {
-    const others = flow.scenarios.filter(s => s.id !== scenarioId);
-    const list = h('div', { class: 'vx-menu', hidden: true }, ...others.map(s =>
-      button('compare-with', ctx.tx(s.title).s, () => actions.compareWith({ viewId: state.viewId, scenario: s.id }),
-        { dataset: { vxAction: 'compare-with', vxScenario: s.id } }, icon(s.outcome), renderLabel(s.title, ctx))));
-    const toggle = button('compare', ctx.t('strip.compare'), () => {
-      list.hidden = !list.hidden;
-      toggle.setAttribute('aria-expanded', String(!list.hidden));
-    }, { 'aria-expanded': false });
-    controls.append(toggle, list);
+    if (current.failure?.step) setup.append(button('failure', ctx.t('strip.failure'), jump, {}, icon('failure-pin')));
+    if (mode === 'manual' && reason) setup.append(reason);
+    if (state.paneKeys.length) setup.append(h('div', { class: 'vx-button vx-picker',
+      dataset: { vxOutcome: current.outcome } }, ...row()));
+    else if (fixed) setup.append(icon(current.outcome), renderLabel(current.title, ctx));
+  } else {
+    const menu = h('div', { class: 'vx-menu vx-scenarios', hidden: true, role: 'group',
+      'aria-label': ctx.tx(flow.title ?? current.title).s });
+    const name = [ctx.t('story.scenario'), ctx.tx(current.title).s, ctx.t('scenario.' + current.outcome)].join(' · ');
+    const pick = button('scenarios', name, () => {
+      if (!menu.hidden) return ui.closePicker(true);
+      actions.interrupt();
+      ui.openPicker(pick, menu);
+    }, { class: 'vx-button vx-picker', 'aria-expanded': false, dataset: { vxAction: 'scenarios', vxOutcome: current.outcome } },
+    ...row(), icon('down'));
+    for (const s of flow.scenarios) {
+      menu.append(button('scenario', ctx.tx(s.title).s + ' · ' + ctx.t('scenario.' + s.outcome), () => {
+        ui.closePicker(true);
+        actions.pickScenario({ key, scenario: s.id });
+      }, { title: plainText(ctx.tx(s.desc ?? s.title).s), 'aria-pressed': scenarioId === s.id,
+        dataset: { vxAction: 'scenario', vxScenario: s.id, vxOutcome: s.outcome } },
+      icon(s.outcome), h('span', null, h('b', null, renderLabel(s.title, ctx)),
+        h('small', null, ctx.t('scenario.' + s.outcome), s.desc && ' · ', s.desc && renderLabel(s.desc, ctx, cursor.inputs))),
+      scenarioId === s.id && icon('check')));
+    }
+    if (reason) menu.append(h('div', { class: 'vx-why', dataset: { vxWhy: mode } }, reason));
+    if (current.failure?.step) menu.append(button('failure', ctx.t('strip.failure'), jump, {}, icon('failure-pin'), ctx.t('strip.failure')));
+    if (!state.paneKeys.length) {
+      const others = flow.scenarios.filter(s => s.id !== scenarioId);
+      const list = h('div', { class: 'vx-compare-choices', hidden: true }, ...others.map(s =>
+        button('compare-with', ctx.tx(s.title).s, () => {
+          ui.closePicker(true);
+          actions.compareWith({ viewId: state.viewId, scenario: s.id });
+        }, { dataset: { vxAction: 'compare-with', vxScenario: s.id } }, icon(s.outcome), renderLabel(s.title, ctx))));
+      const toggle = button('compare', ctx.t('strip.compare'), () => {
+        list.hidden = !list.hidden;
+        toggle.setAttribute('aria-expanded', String(!list.hidden));
+        if (!list.hidden) menu.scrollTop = menu.scrollHeight;
+      }, { 'aria-expanded': false }, icon('compare'), ctx.t('strip.compare'));
+      menu.append(toggle, list);
+    }
+    setup.append(pick, menu);
   }
-  if (controls.childElementCount) setup.append(controls);
   return setup;
 }
 
@@ -18911,28 +19468,36 @@ function storySetup(state, ui) {
   const card = h('div', { class: 'vx-whatif' });
   setup.append(card);
   card.append(button('inputs', ctx.t('inputs.open', { n: list.size }), actions.disclose,
-    { 'aria-expanded': ui.inputsOpen }));
+    { 'aria-expanded': ui.inputsOpen }, ctx.t('inputs.label')));
   if (ui.inputsOpen) {
     const cursor = panes[0];
     const panel = h('div', { class: 'vx-input-panel' });
+    const sheet = state.overlay === 'inputs';
+    const body = sheet ? h('div', { class: 'vx-action-body' }) : panel;
+    if (sheet) panel.append(body);
     for (const [n, preset] of (cursor.view?.presets ?? []).entries()) {
-      panel.append(button('preset', ctx.tx(preset.label).s, () => actions.applyPreset({ n }),
+      body.append(button('preset', ctx.tx(preset.label).s, () => actions.applyPreset({ n }),
         { title: ctx.tx(preset.text ?? preset.label).s }, renderLabel(preset.label, ctx)));
     }
     const fields = renderInputs([...list.values()], () => values(ui.get()), ctx, ui.edit);
-    panel.append(fields);
+    body.append(fields);
+    const reset = fields.querySelector('[data-vx-action="inputs-reset"]');
     if (cursor.kind === 'algorithm') {
       for (const key of ['graph', 'tree']) {
-        if (cursor.inputs[key]) panel.append(dataText(JSON.stringify(cursor.inputs[key]), ctx));
+        if (cursor.inputs[key]) body.append(dataText(JSON.stringify(cursor.inputs[key]), ctx));
       }
-      fields.querySelector('[data-vx-action="inputs-reset"]').replaceWith(
+      reset.remove();
+      panel.append(h('div', { class: 'vx-input-actions' },
         button('inputs-reset', ctx.t('inputs.reset'), () =>
-          actions.setAlgorithmValues({ key: cursor.key, raw: defaultsOf(cursor.list) })));
-      panel.append(button('random', ctx.t('inputs.random'), () => randomize(cursor, actions)));
-      panel.append(button('apply', ctx.t('inputs.apply'), () => actions.applyInputs(cursor.key),
-        { disabled: Object.values(cursor.drafts).some(d => d.error) }));
+          actions.setAlgorithmValues({ key: cursor.key, raw: defaultsOf(cursor.list) })),
+        button('random', ctx.t('inputs.random'), () => randomize(cursor, actions)),
+        button('apply', ctx.t('inputs.apply'), () => actions.applyInputs(cursor.key),
+          { disabled: Object.values(cursor.drafts).some(d => d.error) })));
+    } else if (sheet) {
+      reset.classList.add('vx-button');
+      panel.append(reset);
     }
-    card.append(panel);
+    setup.append(panel);
   }
   return setup;
 }
@@ -18946,10 +19511,12 @@ const { h, icon, on } = __vx_0;
 const { cursorAt, inputCursors, beatItems } = __vx_48;
 const { speeds } = __vx_47;
 const { beatOfStep, expandScenario } = __vx_45;
-const { defaultStatus, effectiveBasis } = __vx_34;
+const { effectiveBasis } = __vx_34;
 const { dataText, renderLabel } = __vx_7;
-const { statusBadge } = __vx_39;
+const { itemBadge } = __vx_39;
 const { button } = __vx_44;
+
+const segmentLimit = 24;
 
 function marks(player, cursor, pending, ctx) {
   const ticks = h('div', { class: 'vx-ticks', 'aria-hidden': true });
@@ -18957,18 +19524,10 @@ function marks(player, cursor, pending, ctx) {
   const failure = scenario?.failure?.step;
   const pin = failure && beatOfStep(cursor.resolution, expandScenario(cursor.flow, scenario.id), failure);
   const fork = player.fork ?? player.diverge;
-  let last, run, size;
-  for (const [n, mark] of player.marks.entries()) {
-    const outcome = pending && n > player.pos ? 'neutral' :
-      fork !== null ? n < fork ? 'neutral' : scenario?.outcome ?? mark.outcome : mark.outcome;
-    if (player.count > 60 && outcome === last) {
-      run.style.flexGrow = String(++size);
-    } else {
-      run = h('span', { class: player.count > 60 ? 'vx-run' : 'vx-tick', dataset: { vxOutcome: outcome } },
-        outcome === 'retry' && player.count <= 60 && icon('retry'));
-      size = 1;
-      last = outcome;
-      ticks.append(run);
+  if (player.count <= segmentLimit) {
+    for (const [n, mark] of player.marks.entries()) {
+      const outcome = pending && n > player.pos ? 'neutral' : mark.outcome;
+      ticks.append(h('span', { class: 'vx-segment', dataset: { vxOutcome: outcome } }));
     }
   }
   function marker(index, name, title) {
@@ -18983,13 +19542,17 @@ function marks(player, cursor, pending, ctx) {
 }
 
 function scrubber(ui) {
-  let frame, hold;
+  let frame, hold, pointer;
   const slider = h('input', { type: 'range', dir: 'ltr', dataset: { vxAction: 'seek' } });
   const bubble = h('output', { class: 'vx-bubble', hidden: true });
   const track = h('div', { class: 'vx-track' }, slider, bubble);
-  function preview() {
+  function segmentAt(event) {
+    const r = slider.getBoundingClientRect();
+    const count = Number(slider.max) + 1;
+    return Math.max(0, Math.min(count - 1, Math.floor((event.clientX - r.left) * count / r.width)));
+  }
+  function preview(pos = slider.valueAsNumber) {
     const player = ui.stage.player();
-    const pos = slider.valueAsNumber;
     const label = player.marks[pos]?.label ?? '';
     const sample = [...label].slice(0, 18).join('');
     bubble.replaceChildren((pos + 1) + ' · ', cursorAt(ui.get())?.untrusted ? dataText(sample, ui.ctx) : sample);
@@ -19001,7 +19564,26 @@ function scrubber(ui) {
       if (slider.isConnected) ui.actions.seek(slider.valueAsNumber);
     });
   });
-  on(slider, 'pointerdown', () => {
+  function drag(event) {
+    slider.value = String(segmentAt(event));
+    slider.dispatchEvent(new Event('input'));
+  }
+  on(slider, 'pointermove', event => {
+    if (pointer === event.pointerId) drag(event);
+    if (!ui.phone && track.classList.contains('vx-segmented')) {
+      preview(segmentAt(event));
+      bubble.hidden = false;
+    }
+  });
+  on(slider, 'pointerleave', () => { if (!ui.phone) bubble.hidden = true; });
+  on(slider, 'pointerdown', event => {
+    if (track.classList.contains('vx-segmented') && event.button === 0) {
+      event.preventDefault();
+      slider.focus({ preventScroll: true });
+      slider.setPointerCapture(event.pointerId);
+      pointer = event.pointerId;
+      drag(event);
+    }
     if (!ui.phone) return;
     hold = setTimeout(() => {
       track.classList.add('vx-holding');
@@ -19010,6 +19592,7 @@ function scrubber(ui) {
     }, 300);
   });
   function release() {
+    pointer = null;
     clearTimeout(hold);
     track.classList.remove('vx-holding');
     bubble.hidden = true;
@@ -19026,11 +19609,15 @@ function scrubber(ui) {
       if (!frame) slider.value = String(player.pos);
       slider.setAttribute('aria-label', ui.ctx.t('play.steps'));
       slider.setAttribute('aria-valuetext', player.pos + 1 + ' / ' + player.count);
-      track.style.setProperty('--progress', (player.pos + 1) * 100 / player.count + '%');
+      track.classList.toggle('vx-segmented', player.count <= segmentLimit);
       if (rebuild || state.pending) {
         track.querySelector('.vx-ticks')?.remove();
         track.prepend(marks(player, cursorAt(state), state.pending, ui.ctx));
       }
+      track.querySelectorAll('.vx-segment').forEach((tick, i) => {
+        tick.classList.toggle('vx-past', i < player.pos);
+        tick.classList.toggle('vx-current', i === player.pos);
+      });
     }
   };
 }
@@ -19050,36 +19637,36 @@ function createTransport(bar, ui) {
   const next = control('next', actions.next);
   const counter = button('steps', t('play.steps'), actions.steps, { class: 'vx-button vx-counter', dir: 'ltr' });
   const open = control('options', actions.options);
-  const restart = control('restart', actions.restart);
+  const restart = control('restart', () => {
+    actions.options();
+    open.focus({ preventScroll: true });
+    actions.restart();
+  });
   const speed = h('select', { dir: 'ltr', dataset: { vxAction: 'speed' },
     onchange: event => actions.setSpeed(Number(event.target.value)) },
   ...speeds.map(x => h('option', { value: x }, x + '×')));
   const predict = button('predict', t('play.predict'), () => actions.setPredict(!ui.get().predict));
   group.append(prev, play, next);
-  row.append(open, group, track.track, counter, speed, options);
+  const meter = h('div', { class: 'vx-meter' }, track.track, counter);
+  row.append(group, meter, speed, open, options);
   bar.append(row);
 
   return function update(state, player, rebuild) {
     bar.hidden = !player;
     if (!player) return;
     if (rebuild) {
-      if (ui.phone) {
-        options.replaceChildren(restart, predict);
-      } else {
-        row.prepend(restart);
-        group.after(predict);
-      }
+      options.replaceChildren(restart, predict);
       for (const el of [prev, next, open, restart, counter, speed, predict]) {
         const label = t('play.' + el.dataset.vxAction);
         el.setAttribute('aria-label', label);
         el.title = label;
       }
-      predict.textContent = t('play.predict');
+      restart.replaceChildren(icon('restart'), t('play.restart'));
+      predict.replaceChildren(icon('question'), t('play.predict'));
       predict.hidden = state.paneKeys.length > 0 || !cursorAt(state)?.resolution?.steps.some(s =>
         s.predict || s.decision?.options?.length);
     }
-    options.hidden = !ui.phone || !ui.options;
-    open.hidden = !ui.phone;
+    options.hidden = !ui.options;
     open.setAttribute('aria-expanded', String(ui.options));
     const single = player.count - 1 <= player.minPos;
     prev.disabled = player.pos === player.minPos;
@@ -19105,7 +19692,7 @@ function rowContent(cursor, b, state, ctx) {
   const basis = effectiveBasis(state.doc, { view, flow: cursor.flow, scenario });
   return beatItems(cursor, b).map(item => h('span', { class: 'vx-step-label' },
     icon(item.outcome ?? 'ok'), dataText(ctx.tx(item.label ?? item.title ?? item.text ?? item.event ?? '').s, ctx),
-    item.status && item.status !== defaultStatus(basis, true) && statusBadge(item.status, ctx, item.refs)));
+    itemBadge(item.status, ctx, item.refs, basis)));
 }
 
 /** @param {object} state @param {object} player @param {object} ui */
@@ -19299,9 +19886,9 @@ const __vx_126 = (function () {
 const { h, icon } = __vx_0;
 const { renderRich, renderLabel, dataText } = __vx_7;
 const { boundFlow, cursorAt } = __vx_48;
-const { seekStep } = __vx_110;
+const { seekStep } = __vx_111;
 const { pickText } = __vx_5;
-const { dependencies, dependents } = __vx_109;
+const { dependencies, dependents } = __vx_110;
 const { defaultStatus, effectiveBasis } = __vx_34;
 const { parseRef } = __vx_4;
 const { renderBlocks } = __vx_43;
@@ -19727,7 +20314,7 @@ return { searchResults, search };
 // engine/src/ui/help.js
 const __vx_129 = (function () {
 const { h, icon } = __vx_0;
-const { createKeys } = __vx_67;
+const { createKeys } = __vx_68;
 const { strings } = __vx_11;
 const { basisBadge, statusBadge } = __vx_39;
 
@@ -19813,7 +20400,7 @@ return { help };
 
 // engine/src/core/export.js
 const __vx_130 = (function () {
-const { encodeHash } = __vx_108;
+const { encodeHash } = __vx_109;
 
 /** @param {Blob} blob @param {string} name */
 function download(blob, name) {
@@ -19882,20 +20469,21 @@ return { exportMenu };
 // engine/src/ui/shell.js
 const __vx_132 = (function () {
 const { h, icon, on } = __vx_0;
-const { createI18n } = __vx_113;
+const { createI18n } = __vx_114;
 const { renderRich, dataText, plainText } = __vx_7;
-const { applyTheme } = __vx_92;
-const { createKeys } = __vx_67;
-const { createHistory } = __vx_108;
-const { themes } = __vx_106;
+const { applyTheme } = __vx_82;
+const { createKeys } = __vx_68;
+const { createHistory } = __vx_109;
+const { themes } = __vx_107;
 const { cursorAt, inputCursors, beatItems, playerFor } = __vx_48;
-const { createActions } = __vx_110;
+const { createActions } = __vx_111;
 const { createPlayback } = __vx_47;
 const { liveRegion, saveFocus } = __vx_1;
 const { strings } = __vx_11;
-const { button, topbar } = __vx_44;
-const { figureTitle } = __vx_114;
-const { landing } = __vx_115;
+const { button, topbar, chapters, frameChapter } = __vx_44;
+const { effectiveBasis, defaultStatus, evidenceCounts } = __vx_34;
+const { statusBadge } = __vx_39;
+const { landing, startActions } = __vx_115;
 const { createStory } = __vx_118;
 const { createStage } = __vx_119;
 const { legend } = __vx_120;
@@ -19985,37 +20573,65 @@ function mountShell(root, store, runtime) {
   const { get } = store;
   const { doc } = get();
   const { prefs, errors, motion } = runtime;
-  const phone = matchMedia('(width < 700px)');
+  const phone = matchMedia('(width < 760px)');
+  const wide = matchMedia('(width >= 1200px)');
+  const multiple = doc.views.filter(v => !v.hidden).length > 1;
+  const sidebar = h('aside', { class: 'vx-sidebar' });
+  const finished = new Set();
   const header = h('div', { class: 'vx-header' });
-  const hero = h('div');
-  const panel = h('div');
+  const intro = h('div', { class: 'vx-introduction' });
+  const panel = h('div', { class: 'vx-settings' });
   const cards = h('div', { class: 'vx-rail' });
   const article = h('div', { class: 'vx-story' }, panel, cards);
   const stageEl = h('div', { class: 'vx-stage' });
-  const toggle = button('legend', '', () => actions.legend());
-  const tools = h('div', { class: 'vx-tools' }, toggle);
-  const title = h('div');
-  let menuBadge;
+  const evidence = h('div', { class: 'vx-evidence' });
   const step = button('step-details', '', () => {
-    if (ui.legendOpen) close();
+    close();
     actions.openDetails('step');
   }, { 'aria-haspopup': 'dialog' });
   const bar = h('div', { class: 'vx-controls', dir: 'ltr', dataset: { vxPlayback: '' } });
-  const figure = h('section', { class: 'vx-figure' },
-    h('div', { class: 'vx-figure-head' }, title, tools), stageEl, bar);
+  const figure = h('section', { class: 'vx-figure' }, stageEl, bar);
   const work = h('section', { class: 'vx-work' }, article, figure);
+  const run = h('div', { class: 'vx-run' }, work);
   const details = h('aside', { class: 'vx-details', role: 'dialog', hidden: true });
   const live = h('div', { class: 'vx-live' });
   const announce = liveRegion(live);
   const modal = h('dialog', { class: 'vx-dialog' });
   root.className = 'vx-shell';
-  root.replaceChildren(header, h('main', null, hero, work), details, live, modal);
+  root.classList.toggle('vx-multiple', multiple);
+  root.replaceChildren(header, ...(multiple ? [sidebar] : []), h('main', null, intro, run), details, live, modal);
+  function navigation(state) {
+    if (!multiple || !wide.matches) return sidebar.replaceChildren();
+    const scroll = sidebar.querySelector('nav')?.scrollTop ?? 0;
+    sidebar.replaceChildren(chapters(state, ui));
+    sidebar.querySelector('nav').scrollTop = scroll;
+    frameChapter(sidebar);
+  }
+  function complete() {
+    const state = get();
+    if (finished.has(state.viewId) || state.tour) return;
+    finished.add(state.viewId);
+    navigation(state);
+  }
   const clock = createPlayback(key => actions.advance(key));
   const history = createHistory(store, hash => actions.applyHash(hash));
   const actions = createActions(store, commit);
   let booting = true;
   const whatif = createWhatIf(get, actions);
+  const statuses = Object.keys(evidenceCounts(doc));
   const ctx = {
+    get evidence() {
+      const basis = this.basis;
+      if (statuses.length === 1 && basis === effectiveBasis(doc)) return statuses[0];
+      return defaultStatus(basis, false);
+    },
+    get basis() {
+      const state = get();
+      const view = doc.views.find(v => v.id === state.viewId);
+      const cursor = cursorAt(state);
+      const scenario = cursor?.flow?.scenarios.find(s => s.id === cursor.scenarioId);
+      return effectiveBasis(doc, { view, flow: cursor?.flow, scenario });
+    },
     doc, externalLinks: doc.rendered.externalLinks !== false, checks: prefs.checks,
     get lang() { return get().lang; }, get dir() { return get().lang === 'ar' ? 'rtl' : 'ltr'; },
     ...createI18n({ strings: dictionary(runtime.views), getLang: () => get().lang }),
@@ -20056,12 +20672,14 @@ function mountShell(root, store, runtime) {
     return stepsList({ ...state, cursors }, player, ui);
   }
   const ui = {
-    actions, get, ctx, stage, header, panel, whatif, edit: whatif.edit, close,
-    startTour, openOverlay, closeDetails, showChapter: () => story.show(),
+    actions, get, ctx, stage, header, motion, panel, whatif, edit: whatif.edit, close,
+    openPicker, closePicker, startTour, startActions, openOverlay, closeDetails, finished, complete, intro, evidence, showChapter: () => story.show(),
     get phone() { return phone.matches; },
-    more: false, options: false, legendOpen: false,
+    more: false, options: false,
     get inputsOpen() {
-      return get().disclosures[get().viewId] ?? ['algorithm', 'simulation', 'chart'].includes(cursorAt(get())?.kind);
+      const state = get();
+      return state.overlay === 'inputs' || (state.disclosures[state.viewId] ??
+        ['algorithm', 'simulation', 'chart'].includes(cursorAt(state)?.kind));
     },
     theme: () => actions.setTheme(themes[(themes.indexOf(get().theme) + 1) % themes.length]),
     language: () => actions.setLang(get().lang === 'ar' ? 'en' : 'ar')
@@ -20072,18 +20690,83 @@ function mountShell(root, store, runtime) {
   Object.assign(actions, {
     more() { ui.more = !ui.more; actions.interrupt(); refresh(); },
     options() { closeDetails(); ui.options = !ui.options; refresh(); },
-    legend() { ui.legendOpen = !ui.legendOpen; actions.interrupt(); refresh(); },
-    disclose() { actions.setInputsOpen(!ui.inputsOpen); },
-    openInputs() { closeDetails(); actions.setInputsOpen(true); story.show(panel); },
+    disclose(event) {
+      if (event.currentTarget.getAttribute('aria-expanded') === 'true') actions.setInputsOpen(false);
+      else showInputs();
+    },
+    openInputs() { story.show(); showInputs(); },
     steps() { openOverlay('steps'); },
     playPause() { return get().playing ? actions.pause() : actions.play(); }
   });
   const transport = createTransport(bar, { actions, ctx, panel, get, stage: { player: playerForTransport },
     get phone() { return phone.matches; }, get options() { return ui.options; } });
   const inspect = createDetails(details, ui);
-  const story = createStory(root, work, figure, cards, ui);
+  const story = createStory(root, run, cards, ui);
   const keys = shortcuts(ui);
   let restoreFocus;
+
+  function showInputs() {
+    if (ui.phone) return openOverlay('inputs');
+    closeDetails();
+    actions.setInputsOpen(true);
+  }
+
+  // A reset button, validation message or smaller viewport can make an
+  // initially inline form too tall. Never open a modal just by loading a view.
+  function fitInputs(requested, wasInline) {
+    const fields = panel.querySelector('.vx-input-panel');
+    if (!fields || fields.hidden || get().overlay) return;
+    const rect = fields.getBoundingClientRect();
+    // In a non-sticky view a reader can scroll past the form. Only check
+    // its viewport position when opening it, not on an unrelated redraw.
+    const inView = requested ? rect.top >= header.offsetHeight && rect.bottom <= innerHeight :
+      rect.height <= innerHeight - header.offsetHeight;
+    if (!ui.phone && panel.scrollHeight <= panel.clientHeight && panel.scrollWidth <= panel.clientWidth &&
+        inView) return;
+    if (requested || wasInline) return openOverlay('inputs');
+    inputSize.disconnect();
+    fields.hidden = true;
+    panel.querySelector('[data-vx-action="inputs"]').setAttribute('aria-expanded', 'false');
+  }
+  const inputSize = new ResizeObserver(() => fitInputs(false, true));
+
+  let picker;
+  function openPicker(anchor, menu) {
+    closePicker();
+    picker = { anchor, menu };
+    const rect = anchor.getBoundingClientRect();
+    const width = Math.min(innerWidth - 24, Math.max(rect.width, 320));
+    menu.style.width = width + 'px';
+    menu.style.left = Math.max(12, Math.min(innerWidth - width - 12,
+      ctx.dir === 'rtl' ? rect.right - width : rect.left)) + 'px';
+    menu.hidden = false;
+    const above = rect.top - 20;
+    const below = innerHeight - rect.bottom - 20;
+    const flip = below < menu.scrollHeight && above > below;
+    menu.style.maxHeight = Math.max(144, flip ? above : below) + 'px';
+    menu.style.top = Math.max(12, Math.min(innerHeight - menu.offsetHeight - 12,
+      flip ? rect.top - menu.offsetHeight - 8 : rect.bottom + 8)) + 'px';
+    anchor.setAttribute('aria-expanded', 'true');
+    const selected = menu.querySelector('[aria-pressed="true"]');
+    selected?.focus({ preventScroll: true });
+    if (selected) menu.scrollTop = selected.offsetTop - menu.clientHeight / 2;
+  }
+  function closePicker(restore = false) {
+    if (!picker) return false;
+    const { anchor, menu } = picker;
+    picker = null;
+    menu.hidden = true;
+    anchor.setAttribute('aria-expanded', 'false');
+    if (restore) anchor.focus({ preventScroll: true });
+    return true;
+  }
+  function outsidePicker(event) {
+    if (picker && !picker.menu.contains(event.target) && !picker.anchor.contains(event.target)) closePicker();
+  }
+  on(document, 'click', outsidePicker, true);
+  on(document, 'focusin', outsidePicker);
+  on(window, 'scroll', () => closePicker(), { passive: true });
+  on(window, 'resize', () => closePicker());
 
   function closeDetails() {
     return actions.closeDetails();
@@ -20113,6 +20796,16 @@ function mountShell(root, store, runtime) {
       restoreFocus = saveFocus(stageEl.firstElementChild);
       actions.interrupt();
     }
+    const inputs = get().overlay === 'inputs';
+    modal.classList.toggle('vx-sheet', inputs || ['chapters', 'intro'].includes(get().overlay));
+    modal.classList.toggle('vx-setup', inputs);
+    if (inputs) {
+      const recap = document.activeElement?.matches('[data-vx-action="change-inputs"]');
+      restoreFocus = () => {
+        const source = recap && cards.querySelector('[data-vx-action="change-inputs"]');
+        (source || panel.querySelector('[data-vx-action="inputs"]'))?.focus({ preventScroll: true });
+      };
+    }
     modal.setAttribute('aria-label', label);
     modal.replaceChildren(button('close', ctx.t('help.close'), close, {}, icon('close')), content);
     if (!modal.open) modal.showModal();
@@ -20133,22 +20826,14 @@ function mountShell(root, store, runtime) {
       header.querySelector('[data-vx-action="more"]').focus();
       return true;
     }
-    else if (ui.legendOpen) {
-      ui.legendOpen = false;
+    else if (closePicker(true)) return true;
+    else if (ui.options) {
+      ui.options = false;
       refresh();
-      toggle.focus({ preventScroll: true });
+      bar.querySelector('[data-vx-action="options"]').focus({ preventScroll: true });
       return true;
     }
-    else if (panel.querySelector('.vx-menu:not([hidden])')) {
-      for (const menu of panel.querySelectorAll('.vx-menu')) {
-        menu.hidden = true;
-        menu.previousElementSibling?.setAttribute('aria-expanded', 'false');
-      }
-    } else if (ui.options) ui.options = false;
-    else if (get().details.open) return closeDetails();
-    else return false;
-    refresh();
-    return true;
+    return get().details.open ? closeDetails() : false;
   }
 
   function draw(state, old, name) {
@@ -20168,38 +20853,56 @@ function mountShell(root, store, runtime) {
       return c.resolution !== before?.resolution || c.items !== before?.items || c.inputs !== before?.inputs;
     });
     const content = path || Boolean(state.tour) !== Boolean(old.tour) || old.pending !== state.pending;
+    const inputSheet = state.overlay === 'inputs';
     const rebuild = content || theme || name === 'ui' || name === 'input' || name === 'resetInputs' ||
+      inputSheet !== (old?.overlay === 'inputs') ||
       state.disclosures !== old.disclosures;
+    const wasInline = rebuild && !viewChanged && !!panel.querySelector('.vx-input-panel:not([hidden])');
     if (viewChanged) {
       ui.options = false;
-      ui.legendOpen = false;
       ui.more = false;
     }
     if (language || theme) ui.more = false;
+    if (language) {
+      const open = intro.querySelector('details')?.open;
+      intro.replaceChildren(landing(state, ui));
+      if (open) intro.querySelector('details').open = true;
+    }
     if (viewChanged || language || theme || name === 'ui' || Boolean(state.tour) !== Boolean(old.tour)) {
       header.replaceChildren(topbar(state, ui));
-      const nav = header.querySelector('nav');
-      const current = nav.querySelector('[aria-current=page]');
-      if (current) nav.scrollLeft += current.getBoundingClientRect().left - nav.getBoundingClientRect().left
-        + (current.offsetWidth - nav.clientWidth) / 2;
+      navigation(state);
     }
-    if (language || name === 'traceReady') hero.replaceChildren(landing(state, ui));
     if (rebuild) {
-      const heading = figureTitle(state, ui);
-      title.replaceChildren(heading.line);
-      menuBadge = heading.menuBadge;
-      toggle.title = ctx.t('story.tools');
-      toggle.setAttribute('aria-label', toggle.title);
-      toggle.replaceChildren(icon(ui.phone ? 'more' : 'legend'));
+      const badge = statusBadge(ctx.evidence, ctx);
+      if (badge && ctx.basis) badge.title = ctx.t('basis.' + ctx.basis);
+      evidence.replaceChildren(...(badge ? [badge] : []));
+      closePicker();
+      const panelScroll = panel.scrollTop;
+      inputSize.disconnect();
       panel.replaceChildren(storySetup(state, ui));
       if (cursor?.kind !== 'algorithm') whatif.bindReset(panel);
+      const fields = panel.querySelector('.vx-input-panel');
+      if (fields && inputSheet) {
+        // Keep the same dialog, scroll position and focus trap across edits.
+        const previous = modal.querySelector('.vx-input-panel');
+        if (old?.overlay === 'inputs' && previous) {
+          const top = previous.querySelector('.vx-action-body').scrollTop;
+          previous.replaceWith(fields);
+          fields.querySelector('.vx-action-body').scrollTop = top;
+        } else popup(h('section', null, h('h2', null, ctx.t('inputs.label')), fields), ctx.t('inputs.label'));
+      } else if (fields) {
+        inputSize.observe(panel);
+        inputSize.observe(fields);
+      }
+      panel.scrollTop = name === 'setInputsOpen' || viewChanged ? 0 : panelScroll;
       step.title = ctx.t('story.step');
       step.setAttribute('aria-label', step.title);
-      step.replaceChildren(icon('info'));
-      if (ui.phone) step.append(step.title);
+      step.replaceChildren(icon('info'), step.title);
     }
     root.dataset.vxGuided = String(Boolean(state.tour));
-    work.classList.toggle('vx-reading', Boolean(playerFor(state)));
+    const reading = Boolean(playerFor(state));
+    work.classList.toggle('vx-reading', reading);
+    work.classList.toggle('vx-graph', doc.views.find(v => v.id === state.viewId).type === 'graph');
     work.classList.toggle('vx-prose', !playerFor(state) && doc.views.find(v => v.id === state.viewId).type === 'notes');
     stage.update(state, old, name === 'showEntity' ? 'select' : name);
     if (Boolean(state.pending) !== Boolean(old?.pending) && !viewChanged) {
@@ -20209,16 +20912,15 @@ function mountShell(root, store, runtime) {
       for (const pane of stage.panes()) pane.invoke('reveal', state.selection.id);
     }
     const player = playerForTransport();
-    step.hidden = !player;
-    const menu = legend(state, ui);
-    if (ui.phone && player) menu.prepend(step);
-    else if (!ui.phone && step.parentElement !== tools) tools.insertBefore(step, toggle);
-    if (menuBadge) menu.prepend(menuBadge);
-    toggle.hidden = !menu.childElementCount;
-    toggle.setAttribute('aria-expanded', String(ui.legendOpen));
-    tools.querySelector('.vx-menu')?.remove();
-    tools.append(menu);
     transport(state, player, rebuild);
+    const options = bar.querySelector('.vx-options');
+    const tools = legend(state, ui);
+    root.querySelector('.vx-view-options')?.remove();
+    if (player) {
+      options.dir = ctx.dir;
+      if (step.parentElement !== options) options.append(step);
+    }
+    if (tools.childElementCount) (player ? options : header.querySelector('.vx-menu')).append(tools);
     if (state.pending) {
       for (const pin of bar.querySelectorAll('.vx-marker')) pin.hidden = true;
     }
@@ -20235,6 +20937,13 @@ function mountShell(root, store, runtime) {
     inspect(state, old, player);
     if (state.overlay !== old?.overlay) {
       switch (state.overlay) {
+        case 'inputs': break;
+        case 'chapters':
+          popup(chapters(state, ui, true), ctx.t('story.chapters'));
+          frameChapter(modal);
+          modal.querySelector('[aria-current="page"]')?.focus({ preventScroll: true });
+          break;
+        case 'intro': popup(landing(state, ui), ctx.t('start.title')); break;
         case 'steps': if (player) popup(stepsForOverlay(state, player), ctx.t('play.steps')); break;
         case 'search': popup(search(ui), ctx.t('top.search')); break;
         case 'help': popup(help(ui), ctx.t('help.title')); break;
@@ -20245,6 +20954,7 @@ function mountShell(root, store, runtime) {
     }
     keys.setSingle(state.keys);
     clock.sync(player, state);
+    if (rebuild && !inputSheet) fitInputs(name === 'setInputsOpen', wasInline);
   }
 
   function commit(state, old, name) {
@@ -20284,6 +20994,14 @@ function mountShell(root, store, runtime) {
       }
       return;
     }
+    const menu = event.target.closest?.('.vx-menu');
+    if (menu && ['ArrowDown', 'ArrowUp'].includes(event.code) && !event.target.matches('select,input')) {
+      const items = [...menu.querySelectorAll('button:enabled')].filter(el => el.getClientRects().length);
+      const next = items.indexOf(document.activeElement) + (event.code === 'ArrowDown' ? 1 : -1);
+      items[(next + items.length) % items.length]?.focus();
+      event.preventDefault();
+      return;
+    }
     if (event.code === 'Escape' && get().details.open) {
       event.preventDefault();
       closeDetails();
@@ -20300,24 +21018,44 @@ function mountShell(root, store, runtime) {
   on(document, 'visibilitychange', () => { if (document.hidden) actions.interrupt(); });
   on(modal, 'cancel', event => { event.preventDefault(); close(); });
   on(modal, 'close', () => {
-    if (!modal.open) { modal.replaceChildren(); restoreFocus?.(); }
+    if (!modal.open) {
+      modal.classList.remove('vx-setup');
+      modal.replaceChildren();
+      restoreFocus?.();
+    }
   });
   on(document, 'click', event => {
     if (modal.open) return;
     if (get().details.open && !details.contains(event.target)) closeDetails();
-    if (ui.more && !header.contains(event.target)) actions.more();
-    if (ui.options && !bar.contains(event.target)) actions.options();
-    if (ui.legendOpen && !tools.contains(event.target)) {
-      ui.legendOpen = false;
-      toggle.setAttribute('aria-expanded', 'false');
-      tools.querySelector('.vx-menu').hidden = true;
+    if (ui.more && !header.contains(event.target)) {
+      ui.more = false;
+      header.querySelector('.vx-menu').hidden = true;
+      header.querySelector('[data-vx-action="more"]').setAttribute('aria-expanded', 'false');
+    }
+    if (ui.options && !event.target.closest('.vx-options, [data-vx-action="options"]')) {
+      ui.options = false;
+      bar.querySelector('.vx-options').hidden = true;
+      bar.querySelector('[data-vx-action="options"]').setAttribute('aria-expanded', 'false');
     }
   }, true);
-  on(tools, 'click', event => {
-    if (ui.legendOpen && event.target.closest('[data-vx-action="graph-fit"]')) close();
+  on(root, 'click', event => {
+    if (event.target.closest('[data-vx-action="graph-fit"]')) close();
   });
   on(phone, 'change', refresh);
-  on(globalThis, 'resize', () => stage.resize());
+  on(wide, 'change', () => {
+    if (get().overlay === 'chapters') close();
+    navigation(get());
+  });
+  on(globalThis, 'resize', () => {
+    frameChapter(sidebar);
+    stage.resize();
+  });
+  on(modal, 'click', event => {
+    if (event.target !== modal) return;
+    const r = modal.getBoundingClientRect();
+    if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) close();
+  });
+  window.history.scrollRestoration = 'manual';
   booting = false;
   commit(get(), null, 'boot');
   return { actions, stage, ctx, describe: () => describeItem(get(), stage) };
@@ -20328,17 +21066,17 @@ return { mountShell };
 
 // engine/src/main.js
 const __vx_133 = (function () {
-const { VIEWS, SCHEMAS, TRACERS } = __vx_100;
+const { VIEWS, SCHEMAS, TRACERS } = __vx_101;
 const { normalize } = __vx_46;
-const { validate } = __vx_102;
-const { createSandboxPolicy, createSandbox } = __vx_103;
-const { createStore } = __vx_104;
-const { createMeasure } = __vx_86;
-const { createMotion } = __vx_105;
-const { createPrefs } = __vx_106;
-const { decodeHash } = __vx_108;
-const { initialState } = __vx_110;
-const { publicApi } = __vx_112;
+const { validate } = __vx_103;
+const { createSandboxPolicy, createSandbox } = __vx_104;
+const { createStore } = __vx_105;
+const { createMeasure } = __vx_88;
+const { createMotion } = __vx_106;
+const { createPrefs } = __vx_107;
+const { decodeHash } = __vx_109;
+const { initialState } = __vx_111;
+const { publicApi } = __vx_113;
 const { mountShell } = __vx_132;
 const { documentError } = __vx_12;
 

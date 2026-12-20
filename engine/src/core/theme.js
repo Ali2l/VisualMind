@@ -32,3 +32,15 @@ export function colors() {
   cached = Object.freeze(values);
   return cached;
 }
+
+// Custom SVG, tree and canvas labels use the same six sizes as the page.
+// Resolve tokens once per render so a language or breakpoint change applies.
+export function typeScale(style) {
+  const sizes = ['small', 'label', 'body', 'step', 'section', 'title'].map(key =>
+    parseFloat(style.getPropertyValue('--size-' + key)));
+  return value => {
+    const requested = parseFloat(value);
+    if (!Number.isFinite(requested)) return sizes[2];
+    return sizes.reduce((a, b) => Math.abs(a - requested) <= Math.abs(b - requested) ? a : b);
+  };
+}

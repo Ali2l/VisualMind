@@ -3,7 +3,6 @@ import { renderLabel, renderRich, sentence } from '../core/rich.js';
 import { boundFlow, playerFor, activate } from '../core/cursors.js';
 import { startCursor } from '../shared/flow.js';
 import { button } from './topbar.js';
-import { renderBlock } from './blocks.js';
 
 /** @param {object} state */
 export function playTarget(state) {
@@ -21,40 +20,49 @@ export function playTarget(state) {
 }
 
 /** @param {object} state @param {object} ui */
-export function landing(state, { ctx, actions, stage, startTour, showChapter }) {
+export function landing(state, { ctx }) {
   const { meta } = state.doc;
-  const card = h('section', { class: 'vx-start', dataset: { vxLanding: '' } },
-    h('strong', { class: 'vx-eyebrow' }, ctx.t('start.title')),
-    h('h2', null, renderLabel(meta.title, ctx)), meta.subtitle && renderRich(meta.subtitle, ctx));
-  const frame = h('div', { class: 'vx-hero-frame' });
-  card.append(frame);
-  if (meta.frame) {
-    for (const key of ['what', 'does', 'solves', 'why', 'fits']) {
-      if (meta.frame[key]) frame.append(h('section', null, h('strong', null, ctx.t('frame.' + key)),
-        renderRich(meta.frame[key], ctx)));
-    }
-  } else if (meta.summary) card.append(renderRich(meta.summary, ctx));
-  if (meta.analogy) card.append(renderBlock({ t: 'callout', tone: 'analogy', ...meta.analogy }, ctx));
-  const links = h('div', { class: 'vx-choices' });
+  const card = h('section', { class: 'vx-intro', dataset: { vxLanding: '' } },
+    h('div', { class: 'vx-heading' }, meta.title && h('h1', null, renderLabel(meta.title, ctx))),
+    meta.subtitle && renderRich(meta.subtitle, ctx),
+    meta.summary && renderRich(meta.summary, ctx));
+  const facts = h('dl', { class: 'vx-facts' });
+  for (const [key, glyph] of [['what', 'model'], ['does', 'arrow'], ['why', 'found'], ['solves', 'tip'], ['fits', 'network']]) {
+    if (meta.frame?.[key]) facts.append(h('div', null,
+      h('dt', null, icon(glyph), ctx.t('frame.' + key)), h('dd', null, renderRich(meta.frame[key], ctx))));
+    if (facts.childElementCount === 3) break;
+  }
+  if (facts.childElementCount) card.append(facts);
+  const analogy = meta.analogy;
+  if (analogy) card.append(h('details', null,
+    h('summary', null, icon('down'), ctx.t('story.analogy')),
+    analogy.title && renderLabel(analogy.title, ctx), renderRich(analogy.text, ctx),
+    analogy.limits && h('div', null, h('strong', null, ctx.t('analogy.limits')), renderRich(analogy.limits, ctx))));
+  return card;
+}
+
+// Keep the launch shortcuts available from any chapter.
+export function startActions(state, { ctx, stage, actions, close, showChapter }) {
+  const items = [];
   const target = playTarget(state);
   if (target) {
     const params = { title: ctx.tx(target.title).s };
-    links.append(button('start-play', ctx.t('start.play', params), () => {
+    items.push(button('start-play', ctx.t('start.play', params), () => {
+      close();
       actions.startPlayback(target);
-    }, { class: 'vx-button vx-primary' }, icon('play'), sentence('start.play', params, ctx)));
+    }, {}, icon('play'), sentence('start.play', params, ctx)));
   }
-  const n = state.stops.length;
-  links.append(
-    n > 0 && button('start-tour', ctx.t('start.tour', { n }), () => startTour(true),
-      { class: 'vx-link' }, sentence('start.tour', { n }, ctx)),
-    button('start-pick', ctx.t('start.pick'), () => {
-      showChapter();
-      const items = stage.el.querySelectorAll('button:enabled, a[href], input:enabled, [tabindex="0"]');
-      const item = [...items].find(el => el.tabIndex >= 0 && !el.closest('[inert]') &&
-        el.getClientRects().length && getComputedStyle(el).visibility === 'visible');
-      (item ?? stage.el.firstElementChild).focus({ preventScroll: true });
-    }, { class: 'vx-link' }),
-    button('overview', ctx.t('tab.doc'), () => actions.openDetails('doc'), { class: 'vx-link' }));
-  card.append(links);
-  return card;
+  items.push(button('start-pick', ctx.t('start.pick'), () => {
+    close();
+    showChapter();
+    const nodes = stage.el.querySelectorAll('button:enabled, a[href], input:enabled, [tabindex="0"]');
+    const first = [...nodes].find(el => el.tabIndex >= 0 && !el.closest('[inert]') &&
+      el.getClientRects().length && getComputedStyle(el).visibility === 'visible');
+    (first ?? stage.el.firstElementChild).focus({ preventScroll: true });
+  }, {}, icon('entity'), ctx.t('start.pick')),
+  button('overview', ctx.t('tab.doc'), () => {
+    close();
+    actions.openDetails('doc');
+  }, {}, icon('book'), ctx.t('tab.doc')));
+  return items;
 }

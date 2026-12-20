@@ -2,10 +2,12 @@ import { h, icon, on } from '../core/dom.js';
 import { cursorAt, inputCursors, beatItems } from '../core/cursors.js';
 import { speeds } from '../core/playback.js';
 import { beatOfStep, expandScenario } from '../shared/flow.js';
-import { defaultStatus, effectiveBasis } from '../shared/evidence.js';
+import { effectiveBasis } from '../shared/evidence.js';
 import { dataText, renderLabel } from '../core/rich.js';
-import { statusBadge } from './status.js';
+import { itemBadge } from './status.js';
 import { button } from './topbar.js';
+
+const segmentLimit = 24;
 
 function marks(player, cursor, pending, ctx) {
   const ticks = h('div', { class: 'vx-ticks', 'aria-hidden': true });
@@ -13,18 +15,10 @@ function marks(player, cursor, pending, ctx) {
   const failure = scenario?.failure?.step;
   const pin = failure && beatOfStep(cursor.resolution, expandScenario(cursor.flow, scenario.id), failure);
   const fork = player.fork ?? player.diverge;
-  let last, run, size;
-  for (const [n, mark] of player.marks.entries()) {
-    const outcome = pending && n > player.pos ? 'neutral' :
-      fork !== null ? n < fork ? 'neutral' : scenario?.outcome ?? mark.outcome : mark.outcome;
-    if (player.count > 60 && outcome === last) {
-      run.style.flexGrow = String(++size);
-    } else {
-      run = h('span', { class: player.count > 60 ? 'vx-run' : 'vx-tick', dataset: { vxOutcome: outcome } },
-        outcome === 'retry' && player.count <= 60 && icon('retry'));
-      size = 1;
-      last = outcome;
-      ticks.append(run);
+  if (player.count <= segmentLimit) {
+    for (const [n, mark] of player.marks.entries()) {
+      const outcome = pending && n > player.pos ? 'neutral' : mark.outcome;
+      ticks.append(h('span', { class: 'vx-segment', dataset: { vxOutcome: outcome } }));
     }
   }
   function marker(index, name, title) {
@@ -39,13 +33,17 @@ function marks(player, cursor, pending, ctx) {
 }
 
 function scrubber(ui) {
-  let frame, hold;
+  let frame, hold, pointer;
   const slider = h('input', { type: 'range', dir: 'ltr', dataset: { vxAction: 'seek' } });
   const bubble = h('output', { class: 'vx-bubble', hidden: true });
   const track = h('div', { class: 'vx-track' }, slider, bubble);
-  function preview() {
+  function segmentAt(event) {
+    const r = slider.getBoundingClientRect();
+    const count = Number(slider.max) + 1;
+    return Math.max(0, Math.min(count - 1, Math.floor((event.clientX - r.left) * count / r.width)));
+  }
+  function preview(pos = slider.valueAsNumber) {
     const player = ui.stage.player();
-    const pos = slider.valueAsNumber;
     const label = player.marks[pos]?.label ?? '';
     const sample = [...label].slice(0, 18).join('');
     bubble.replaceChildren((pos + 1) + ' · ', cursorAt(ui.get())?.untrusted ? dataText(sample, ui.ctx) : sample);
@@ -57,7 +55,26 @@ function scrubber(ui) {
       if (slider.isConnected) ui.actions.seek(slider.valueAsNumber);
     });
   });
-  on(slider, 'pointerdown', () => {
+  function drag(event) {
+    slider.value = String(segmentAt(event));
+    slider.dispatchEvent(new Event('input'));
+  }
+  on(slider, 'pointermove', event => {
+    if (pointer === event.pointerId) drag(event);
+    if (!ui.phone && track.classList.contains('vx-segmented')) {
+      preview(segmentAt(event));
+      bubble.hidden = false;
+    }
+  });
+  on(slider, 'pointerleave', () => { if (!ui.phone) bubble.hidden = true; });
+  on(slider, 'pointerdown', event => {
+    if (track.classList.contains('vx-segmented') && event.button === 0) {
+      event.preventDefault();
+      slider.focus({ preventScroll: true });
+      slider.setPointerCapture(event.pointerId);
+      pointer = event.pointerId;
+      drag(event);
+    }
     if (!ui.phone) return;
     hold = setTimeout(() => {
       track.classList.add('vx-holding');
@@ -66,6 +83,7 @@ function scrubber(ui) {
     }, 300);
   });
   function release() {
+    pointer = null;
     clearTimeout(hold);
     track.classList.remove('vx-holding');
     bubble.hidden = true;
@@ -82,11 +100,15 @@ function scrubber(ui) {
       if (!frame) slider.value = String(player.pos);
       slider.setAttribute('aria-label', ui.ctx.t('play.steps'));
       slider.setAttribute('aria-valuetext', player.pos + 1 + ' / ' + player.count);
-      track.style.setProperty('--progress', (player.pos + 1) * 100 / player.count + '%');
+      track.classList.toggle('vx-segmented', player.count <= segmentLimit);
       if (rebuild || state.pending) {
         track.querySelector('.vx-ticks')?.remove();
         track.prepend(marks(player, cursorAt(state), state.pending, ui.ctx));
       }
+      track.querySelectorAll('.vx-segment').forEach((tick, i) => {
+        tick.classList.toggle('vx-past', i < player.pos);
+        tick.classList.toggle('vx-current', i === player.pos);
+      });
     }
   };
 }
@@ -106,36 +128,36 @@ export function createTransport(bar, ui) {
   const next = control('next', actions.next);
   const counter = button('steps', t('play.steps'), actions.steps, { class: 'vx-button vx-counter', dir: 'ltr' });
   const open = control('options', actions.options);
-  const restart = control('restart', actions.restart);
+  const restart = control('restart', () => {
+    actions.options();
+    open.focus({ preventScroll: true });
+    actions.restart();
+  });
   const speed = h('select', { dir: 'ltr', dataset: { vxAction: 'speed' },
     onchange: event => actions.setSpeed(Number(event.target.value)) },
   ...speeds.map(x => h('option', { value: x }, x + '×')));
   const predict = button('predict', t('play.predict'), () => actions.setPredict(!ui.get().predict));
   group.append(prev, play, next);
-  row.append(open, group, track.track, counter, speed, options);
+  const meter = h('div', { class: 'vx-meter' }, track.track, counter);
+  row.append(group, meter, speed, open, options);
   bar.append(row);
 
   return function update(state, player, rebuild) {
     bar.hidden = !player;
     if (!player) return;
     if (rebuild) {
-      if (ui.phone) {
-        options.replaceChildren(restart, predict);
-      } else {
-        row.prepend(restart);
-        group.after(predict);
-      }
+      options.replaceChildren(restart, predict);
       for (const el of [prev, next, open, restart, counter, speed, predict]) {
         const label = t('play.' + el.dataset.vxAction);
         el.setAttribute('aria-label', label);
         el.title = label;
       }
-      predict.textContent = t('play.predict');
+      restart.replaceChildren(icon('restart'), t('play.restart'));
+      predict.replaceChildren(icon('question'), t('play.predict'));
       predict.hidden = state.paneKeys.length > 0 || !cursorAt(state)?.resolution?.steps.some(s =>
         s.predict || s.decision?.options?.length);
     }
-    options.hidden = !ui.phone || !ui.options;
-    open.hidden = !ui.phone;
+    options.hidden = !ui.options;
     open.setAttribute('aria-expanded', String(ui.options));
     const single = player.count - 1 <= player.minPos;
     prev.disabled = player.pos === player.minPos;
@@ -161,7 +183,7 @@ function rowContent(cursor, b, state, ctx) {
   const basis = effectiveBasis(state.doc, { view, flow: cursor.flow, scenario });
   return beatItems(cursor, b).map(item => h('span', { class: 'vx-step-label' },
     icon(item.outcome ?? 'ok'), dataText(ctx.tx(item.label ?? item.title ?? item.text ?? item.event ?? '').s, ctx),
-    item.status && item.status !== defaultStatus(basis, true) && statusBadge(item.status, ctx, item.refs)));
+    itemBadge(item.status, ctx, item.refs, basis)));
 }
 
 /** @param {object} state @param {object} player @param {object} ui */

@@ -2,11 +2,11 @@
 
 Ask Claude Code or OpenAI Codex to explain anything with [`visual-explain`](SKILL.md). The skill creates one interactive, offline HTML page in Arabic and English. In Story mode, step cards scroll beside a pinned diagram.
 
-![An order request at step 4. The auth service returns a user ID while the diagram highlights the backend services.](docs/images/3-request-lifecycle-desktop.png)
+![An order request at step 5. The active step is open in the list while the diagram highlights the backend services.](docs/images/3-request-lifecycle-desktop.png)
 
 | Arabic | Dark theme | Phone | Architecture | Algorithm |
 | --- | --- | --- | --- | --- |
-| ![Arabic step cards on the right and the order diagram on the left](docs/images/3-request-lifecycle-arabic.png) | ![Dark checkout introduction with six scenarios, including a shipping timeout](docs/images/hero-dark.png) | ![Backend diagram and playback controls above the current step on a phone](docs/images/3-request-lifecycle-phone.png) | ![Train booking diagram linking the booking service, database, worker and messaging provider](docs/images/1-architecture-desktop.png) | ![Arabic explanation of finding ticket 23 with panels for the list before and after sorting](docs/images/2-algorithm-desktop.png) |
+| ![The same page in Arabic, mirrored right to left, with chapters on the right](docs/images/3-request-lifecycle-arabic.png) | ![Dark theme: a message sequence across seven services at the quantity check](docs/images/hero-dark.png) | ![Phone layout with the diagram above the active step and the player at the bottom](docs/images/3-request-lifecycle-phone.png) | ![Train booking page with a short introduction above the architecture diagram](docs/images/1-architecture-desktop.png) | ![Binary search for ticket 23, comparing it with the middle value 12](docs/images/2-algorithm-desktop.png) |
 
 ## Why VisualMind
 

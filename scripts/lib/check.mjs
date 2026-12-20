@@ -112,7 +112,7 @@ async function show({ view, lang, theme, scenario, pos, layout, expanded }) {
   if (shell && match && layout) {
     // The document scrolls vertically. Chapter navigation and view surfaces
     // can scroll independently, but the page and its controls must fit.
-    const clipped = [...shell.querySelectorAll('.vx-top, .vx-setup, .vx-rail, .vx-figure-head, .vx-transport')]
+    const clipped = [...shell.querySelectorAll('.vx-top, .vx-setup, .vx-rail, .vx-tools, .vx-settings, .vx-chapters, .vx-meter, .vx-transport')]
       .filter(el => el.clientWidth && el.scrollWidth > el.clientWidth + 1);
     if (document.documentElement.scrollWidth > innerWidth + 1 || clipped.length) {
       findings.push({ type: 'clipped', view, ids: clipped.map(el => el.className), note: 'Story exceeds its column.' });

@@ -6,9 +6,9 @@ export function timelineLayout(model, viewport) {
   const ordinal = events && !items.every(item => typeof item.start === 'number');
   const min = ordinal ? 0 : Math.min(...items.map(item => item.start));
   const max = ordinal ? Math.max(0, items.length - 1) : Math.max(...items.map(item => item.end));
-  const gutter = events ? 16 : 160;
-  const label = 212;
-  const width = Math.max(560, viewport - gutter - label - 32, events ? (items.length - 1) * 240 : 0);
+  const gutter = events ? 16 : Math.max(96, Math.min(148, Math.floor(viewport * .2)));
+  const label = Math.max(128, Math.min(212, Math.floor(viewport * .22)));
+  const width = Math.max(240, viewport - gutter - label - 16, events ? (items.length - 1) * (label + 16) : 0);
   const scale = Math.max(1, Math.abs(min), Math.abs(max));
   const x = t => min === max ? 0 : width * ((t / scale - min / scale) / (max / scale - min / scale));
   const positions = moments.map((time, index) => x(ordinal ? index : time));

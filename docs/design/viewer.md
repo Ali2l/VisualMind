@@ -33,8 +33,8 @@ Terms used in this file:
    changes view or level.
 5. **Meaning never relies on colour alone.** Every colour-coded state also has an icon, a
    shape, a line style or a word.
-6. **Motion explains causality or it is removed.** The packet is the only moving element of a
-   step. Things that change are the things that move. When motion is instant the same state
+6. **Motion explains causality or it is removed.** The step, its drawing and any camera
+   adjustment move together (section 5.4). When motion is instant the same state
    changes happen at once with no travel and no pulse. The motion mode comes from the URL
    hash, then from the stored preference, then from the reduced-motion setting of the
    operating system (section 2.9.4).
@@ -43,62 +43,43 @@ Terms used in this file:
 
 ## 2. Shell
 
-Generated pages follow Story mode, option 2 in [the design comparison](../poc/design-options.html).
-The document owns vertical scrolling. From top to bottom the reader encounters
+Generated pages use Palm, palette B in [the approved prototype](../poc/design-v2.html).
+The document owns vertical scrolling. Playback, search, details and navigation share
+the same cursor state.
 
-- A slim sticky header with the title, numbered chapter navigation and a … menu. Each
-  non-hidden view is a chapter, in document order across all levels. The current chapter
-  has `aria-current="page"`. The navigation scrolls horizontally when needed. The menu
-  groups language, theme, search, tour, full screen, help and export when available.
-- A hero with the introduction and starting actions (section 2.0).
-- The current chapter. Changing chapter mounts its view, restores its cursor and brings
-  its active card or opening into view. Hidden views remain reachable by direct links.
-- A closing mental model card with `meta.summary` when supplied.
-
-At 700 px and wider, chapters with positions put the story at inline-start (41% of
-the content width), leave a gap of 4vw and give the remainder
-to the figure at inline-end. Margins and gaps narrow below 1100 px. The figure sticks
-below the header and fills the available height, with a small margin above and below.
-Its heading identifies the chapter and basis. The two controls open step details
-and the figure menu. The menu holds the legend, focus controls and graph navigation.
-Playback has its own row below the drawing.
-The story and figure exchange sides in Arabic. Diagram geometry stays fixed.
-
-Chapters without positions use the full content width. Notes flow with the page.
-Compare, changes, charts, simulations and custom views keep their own interactions.
-Any view with a discrete player uses the card layout, including a comparison with steps.
-Section 2.12 covers phones.
+- The 56 px sticky bar holds the mark, document title, search, visible language switch
+  for bilingual documents, theme and More. More provides launch shortcuts, overview,
+  tour, full screen, help and export where available.
+- At 1200 px and wider the vertical sidebar lists every non-hidden view across all levels
+  in document order. Each chapter name wraps in full. The current chapter has
+  `aria-current="page"`. On navigation and resize the list scrolls to keep it visible.
+  Reaching the end adds a check for this session. A chapter button opens the same
+  contents in a sheet below 1200 px. Single-chapter pages omit both controls.
+  Direct links can still open hidden views.
+- Selecting a chapter mounts the view and restores its position. At 760 px and wider,
+  the story sits at inline-start and the stage at inline-end. They exchange sides in
+  Arabic. Both stay in view as the reader scrolls through the steps. The controls
+  over the stage open step details and the view tools, including the legend and camera.
+- Chapters without positions use the full width. Notes flow with the page. Other views
+  keep their own interactions. A comparison with a discrete player uses the step list.
 
 ### 2.0 Landing state
 
-The landing state is what the page shows when it is opened without a valid `v` key in the URL
-hash (section 2.9.3).
+Without a valid view link the first non-hidden view of the lowest available level opens
+at its starting scenario and minimum position. Selection, details and legend are clear.
+Section 2.5.4 gives the input defaults. Guided mode starts when `tour.autostart` is true
+or a valid `g` key is present.
 
-- View: the first non-hidden view, in document order, of the lowest level that has one.
-- Selection: none. Every cursor at its starting scenario and its minimum position.
-- The hero is visible and the details card is closed.
-- Legend collapsed. Inputs disclosure in its default state (section 2.5.4).
-- Guided mode off, unless `tour.autostart` is `true` or the hash has a `g` key.
+The compact introduction uses the supplied title, subtitle and `meta.summary`. Up to
+three available facts appear in the order `what`, `does`, `why`, `solves`, `fits` from
+`meta.frame`. A disclosure holds `meta.analogy` and its limits. Absent parts take no
+space. On phones the introduction opens from More.
 
-The hero (heading «ابدأ من هنا») contains, in this order:
-
-1. The document title and optional subtitle.
-2. Up to five labelled rows from `meta.frame`, in the order `what`, `does`, `solves`, `why`,
-   `fits`, with the labels `frame.what` to `frame.fits` of section 7. An absent key gives no
-   row. When `meta.frame` is absent the hero shows `meta.summary` as one paragraph.
-3. The analogy callout from `meta.analogy`, with its `limits` text under the visible label
-   «وين يوقف التشبيه». Omitted when the document has no analogy.
-4. One filled button «شغّل: TITLE». Its target is the first non-hidden view in document order
-   that is bound to a flow. TITLE is the title of the first scenario of that flow whose
-   `outcome` is `success`; when the flow has none, the flow's starting scenario (`format.md`
-   section 5.5). Pressing it opens that view, picks that scenario by hand
-   (section 2.5.3), sets position -1 and starts playback. When no view is bound to a flow,
-   the target is the first non-hidden view that has a player, TITLE is the view title, and
-   pressing it opens the view and starts playback from its minimum position. When no view
-   has a player the button is not rendered.
-5. The tour link starts at stop 1 when a tour is available. «اختر أي مكوّن» takes the reader
-   to the figure and focuses its first interactive element. Overview opens the document
-   details of section 2.1.3.
+The play shortcut in More opens the first visible flow view and plays its fixed scenario,
+first successful scenario or starting scenario, in that order. Without a flow it starts
+the first visible player from its minimum position. It is omitted without a player.
+Pick an item focuses the first interactive element of the figure. Overview opens document
+details and the tour command follows section 2.6.
 
 ### 2.1 Details
 
@@ -212,11 +193,14 @@ In this order (a section with no content is omitted):
 
 #### 2.1.4 Status and basis marks
 
-- The figure heading carries the active basis badge. It follows scenario, flow, view and
-  document precedence as defined in `format.md` section 1.3. The tooltip gives the default
-  and counts step status exceptions. A pane can carry its own basis.
-- Each story card shows the status with a glyph and word. The figure and steps list
-  highlight exceptions to the default. Item details include the status and sources.
+- Show the common status once with its glyph and name. The label follows the heading into
+  the sticky bar while reading. The effective basis follows scenario, flow, view and
+  document precedence (`format.md` section 1.3). With no default and a single explicit
+  status across the document, use that status as the shared label.
+- Mark exceptions on the corresponding items in the figure, story and steps list. A
+  comparison pane can carry its own basis. Keep explicit evidence such as `verified`,
+  `inferred`, `unknown`, `proposed` and `measured` visible. Checked disk references
+  retain their independent check. Details show evidence and sources in context.
 
 | status | glyph |
 |---|---|
@@ -368,9 +352,10 @@ it sets `Prism.manual = true`.
 
 ### 2.4 Figure controls
 
-The figure carries its own controls along its lower edge. In both languages their order
-from left to right is Restart, Previous, Play or Pause, Next, prediction when available,
-scrubber, counter and speed. On a phone, options groups Restart and prediction.
+The player is attached to the lower edge of the stage. The controls run left to right
+in both languages, with Previous, Play or Pause, Next, progress, the steps counter,
+speed and an options menu for Restart and prediction. Progress and the counter move
+to a separate row on narrow stages. Phones pin the player to the bottom safe area.
 
 #### 2.4.1 Players and positions
 
@@ -412,14 +397,13 @@ readMs     = clamp(60 × C, 1200, 12000)      // when the table says "reading ti
 
 - D is the largest `dur` among the steps of the beat that are not `async`; when every step of
   the beat is `async`, the largest `dur` of the beat. A step without `dur` counts as 1.
-  `Step.dur` scales travel only.
+  `Step.dur` scales the travel allowance in the clock.
 - C is counted in Unicode code points, in the current language, after templates are
   substituted and with mini-markdown markers removed.
 - `speed` is one of 0.5, 1, 1.5, 2, 4. The default is 1. Speed is global, lasts for the
   session, and a change rescales the running position and the later ones.
-- During the first `moveMs / speed` the move animation runs: every step of the beat moves its
-  packet at the same time, or the cells of a frame animate. For the rest of the time the
-  position is at rest.
+- The visual movement takes 360 ms for a flow or timeline and 400 ms for an algorithm
+  layout. Concurrent steps travel together. The clock controls when playback advances.
 - When motion is instant the new state appears at once and playback waits the same
   `positionMs` before the next position.
 
@@ -454,7 +438,7 @@ the run continues). A chart has no player.
 | select an item, or clear the selection | pauses |
 | change view or level | pauses |
 | change language or theme | pauses |
-| pick a scenario (segment, decision option, link, hero play button) | pauses, except the hero play button, which then plays |
+| pick a scenario (picker, decision option, link, play shortcut in More) | pauses, except the play shortcut in More, which then plays |
 | a valid edit of a flow input, or Apply on algorithm inputs | pauses |
 | seek, Next, Previous, Restart | pauses |
 | pan, zoom or fit by hand | pauses |
@@ -478,7 +462,7 @@ the run continues). A chart has no player.
 - A pan or a zoom that the engine makes (to follow playback, through `reveal` of `engine.md`
   section 5.2, or after a relayout) is not a reader action.
 - An action whose own effect is to start playback pauses first and then plays: the
-  hero play button, a tour stop with `play: true` (section 2.6.2), the answer or the reveal
+  play shortcut in More, a tour stop with `play: true` (section 2.6.2), the answer or the reveal
   of a prediction (sections 2.6.3 and 2.6.4) and «أعد» at the end of a path (section 2.11.5).
 - Changing the focused pane through the figure or the pane switcher pauses playback.
 
@@ -489,32 +473,18 @@ changes. The effect of each action on scenario, position and inputs is the state
 
 #### 2.4.5 Scrubber
 
-- One tick per position up to 60 positions. Above 60 the scrubber draws contiguous outcome
-  segments (section 5.8).
-- A tick shows the most severe outcome among the steps of its beat, in the order `error`,
-  `retry`, `wait`, `warn`, `skip`, `info`, `ok`:
-
-| outcome | tick |
-|---|---|
-| `ok`, `info` | short bar |
-| `warn` | diamond, orange |
-| `error` | triangle, red |
-| `wait` | hollow circle |
-| `retry` | hollow circle with a counter-clockwise arrow |
-| `skip` | dashed bar, gray |
-
+- Up to 24 positions the track shows one segment per beat. Earlier segments are
+  filled, the active segment is taller and errors use the failure hue. Longer paths use
+  a continuous native range. Both support the same position and keyboard semantics.
 - Click or drag seeks. The scrubber is a keyboard-focusable slider; its arrow keys move one
   position.
-- **Failure pin.** A cross on the tick of the failure point of the scenario
+- **Failure pin.** A cross on the track at the failure point of the scenario
   (`Scenario.failure`), at every position.
 - **Fork mark.** After a scenario pick or an input edit changes the path, a fork glyph sits
   on beat `k`, the first position that differs from the earlier path. `k` is the number of
   leading beats that the two paths share (`format.md` section 5.6). The landing rule leaves
-  the cursor before that beat (section 2.5.3). The ticks before the mark are neutral and the
-  ticks from it onward take the hue of the scenario outcome (`success` green, `failure`
-  red, `partial` orange, `neutral` gray). The mark stays until the next scenario or input
-  change.
-- While a prediction is pending, the ticks after the current position are neutral bars.
+  the cursor before that beat (section 2.5.3). The mark lasts until the next path change.
+- Pending predictions mask upcoming outcomes and markers.
 
 #### 2.4.6 Simulation bar
 
@@ -526,15 +496,15 @@ no counter.
 
 #### 2.5.1 Flow title and scenarios
 
-The story opens with the flow title when present and a segmented control in authored
-order. Each segment has an outcome glyph, title and pressed state. Segments wrap when
-needed. A single or fixed scenario has a static label. The active description, selection
-reason and any actions follow. Choosing a scenario rebuilds the cards and brings the
-nearest shared position into view (section 2.5.3).
+A compact picker shows the current scenario and outcome icon. Its menu lists the
+authored choices, descriptions, outcome words and current check, followed by the
+selection reason and available actions. Choosing a scenario rebuilds the list at the
+nearest shared position (section 2.5.3). Fixed scenarios show a static label. A flow
+with only one scenario has no picker.
 
 #### 2.5.2 Why-line
 
-One line under the segmented control says why this scenario is on screen. The pick rule itself
+The picker explains the selection when a rule applies. The pick rule itself
 (modes `auto`, `manual`, `fixed`) is defined in `format.md` section 5.5.
 
 | cursor mode | line |
@@ -546,9 +516,9 @@ One line under the segmented control says why this scenario is on screen. The pi
 
 #### 2.5.3 Picking a scenario
 
-These reader actions are the same event, "pick by hand": a scenario segment, a
+These reader actions are the same event, "pick by hand": a scenario choice, a
 decision option that has `to` (section 2.11.3), a `#scenario:` or `#step:` link, a tour stop
-with `at.scenario`, the hero play button, and `VX.scenario(id)`. The hash key `sc` is not a
+with `at.scenario`, the play shortcut in More, and `VX.scenario(id)`. The hash key `sc` is not a
 pick by hand; it follows section 2.9.3. Picking the scenario that is already on screen
 changes neither the scenario, the mode, the inputs nor the position (`format.md` section
 5.5). It still pauses automatic playback (section 2.4.4).
@@ -615,15 +585,15 @@ When edits take effect:
 - **Compare views.** The disclosure shows the union of the panes' inputs, merged by `id`. One
   control drives every pane whose flow or view declares that input. A value that a pane fixes
   in `values` is shown read-only in that pane's header and is not changed by the control.
-- **`Input.target`.** The node of the target entity shows the control state: for a `toggle`
-  that is off, the badge of `input.down` and a dashed outline. Item details for that entity
-  repeat the control (section 2.1.2).
+- **`Input.target`.** A value different from its declared default adds the input label
+  and current value to the target. A toggle uses Yes or No. Availability must come
+  from authored scenario or step data. Item details repeat the control (section 2.1.2).
 
 ### 2.6 Guided mode
 
 #### 2.6.1 Entering and leaving
 
-Guided mode starts from the header menu, the hero link, the key `KeyG`,
+Guided mode starts from the header menu, the key `KeyG`,
 `tour.autostart: true`, the hash key `g`, or `VX.tour(true)`. It ends with the «خروج» button,
 `KeyG`, Escape when nothing else is open (section 2.8), or `VX.tour(false)`. Leaving keeps
 the view, selection and cursors as they are.
@@ -691,7 +661,7 @@ with icon and word and `predict.why` when there is one.
 
 While any prediction is pending (in the tour or outside it) nothing ahead is shown: the rows
 after the current position in the steps list and in a sequence view are masked, including
-with `reveal: "all"`, and the scrubber ticks after the current position are neutral.
+with `reveal: "all"`, and the progress segments after the current position are neutral.
 
 #### 2.6.5 Generated tour
 
@@ -891,8 +861,8 @@ title or the subject.
 
 | field | key | meaning | validation on read |
 |---|---|---|---|
-| `lang` | `vx:prefs` | the interface and content language that the reader chose (the language button of the header menu, `KeyL`) | `ar` or `en`; used only when it is a language of the document |
-| `theme` | `vx:prefs` | the theme that the reader chose (the header menu, `KeyT`) | `auto`, `light` or `dark` |
+| `lang` | `vx:prefs` | the interface and content language that the reader chose (the language switch in the header, `KeyL`) | `ar` or `en`; used only when it is a language of the document |
+| `theme` | `vx:prefs` | the theme that the reader chose (the theme button, `KeyT`) | `auto`, `light` or `dark` |
 | `keys` | `vx:prefs` | the single-key shortcuts switch of Help (section 2.8, rule 5); on when the field is absent | boolean |
 | `predict` | `vx:prefs` | the «خمّن قبل» toggle of the figure controls (section 2.6.4); off when the field is absent | boolean |
 | `motion` | `vx:prefs` | the motion mode (principle 6 and section 5.4) | `instant` or `full` |
@@ -957,12 +927,12 @@ most 72 characters wide. Text direction inside every block follows section 5.5.
 | `table` | header row and rows; horizontal scroll inside the block; column order follows the interface direction |
 | `code` | the code viewer of section 2.3, for a `ref` or for inline `code` with `lang`, `highlight` and `title` |
 | `json` | the JSON viewer of section 2.2 with `title`, `marks` and `format` |
-| `diff` | two JSON viewers with marks, headed by `labels` or, without them, by `diff.before` and `diff.after` of section 7. Side by side; stacked when the viewport is under 700 px or the block is narrower than 560 px. |
-| `log` | monospace, left to right, one row per line with a level glyph (`info` dot, `warn` triangle, `error` cross, `debug` hollow square), a band on lines with `highlight`, horizontal scroll. The header holds the `title` and the basis badge; when the basis is `illustrative` it also holds the words of `log.illustrative`. |
-| `trace` | header: the `error` text, monospace and left to right, and the basis badge, with the same wording rule as `log`. Then one row per frame: `fn`, then `at`. A frame with `ours: true` has a filled dot and the word of `trace.ours`; other frames use `--text-2`. A frame with `ref` is a button that expands the code excerpt under the row. |
+| `diff` | two JSON viewers with marks, headed by `labels` or, without them, by `diff.before` and `diff.after` of section 7. Side by side; stacked when the viewport is under 760 px or the block is narrower than 560 px. |
+| `log` | monospace, left to right, one row per line with a level glyph (`info` dot, `warn` triangle, `error` cross, `debug` hollow square), a band on lines with `highlight`, horizontal scroll. The header holds the `title` and any distinct basis badge; when the basis is `illustrative` it also holds the words of `log.illustrative`. |
+| `trace` | header: the `error` text, monospace and left to right, and any distinct basis badge, with the same wording rule as `log`. Then one row per frame: `fn`, then `at`. A frame with `ours: true` has a filled dot and the word of `trace.ours`; other frames use `--text-2`. A frame with `ref` is a button that expands the code excerpt under the row. |
 | `steps` | a checklist: one checkbox per item. Ticks are saved per document (the field `checks` of section 2.9.4). The action «مسح العلامات» clears them. |
 | `proscons` | two columns, pros with a plus glyph and cons with a minus glyph; stacked when the block is narrower than 480 px |
-| `cards` | a grid with columns of at least 220 px. Each card: kind icon in its hue, `title`, `text`, the status badge when `status` is present, and the whole card as a link when `link` is valid (section 2.10.2). |
+| `cards` | a grid with columns of at least 220 px. Each card: kind icon in its hue, `title`, `text`, an evidence badge for a status exception, and the whole card as a link when `link` is valid (section 2.10.2). |
 | `hypotheses` | one card per item: the `claim`; a state chip with icon and word (`confirmed` check, `suspected` question mark in a triangle, `ruled-out` struck circle, `untested` empty circle); the `for` and `against` lists under the headings of section 7; `refs` as buttons that expand the code excerpt in place |
 | `quiz` | the question and one button per option. Choosing an option marks it right or wrong with icon and word and shows `why`. The other options stay enabled, so the reader can try again. Nothing is scored, nothing is stored, and a quiz never blocks navigation or playback. |
 | `formula` | MathML, left to right, built with `createElementNS` from the JSON tree that the resolved document carries (`format.md` section 10.11), with `text` under it. Without a tree the block shows the `tex` source as left-to-right monospace text and the note of `formula.failed`. |
@@ -990,21 +960,23 @@ most 72 characters wide. Text direction inside every block follows section 5.5.
 
 #### 2.11.1 Reading a position
 
-The rail connects numbered buttons along the inline-start edge of the story. Earlier
-positions have a check mark. The active card has `aria-current="step"`, a filled number
-and a ring. A failure adds a pin and an accessible failure label. Each card shows the
-title, authored narration, status and outcome, with a short data sample when available.
-An attempt shows its number. Endpoint buttons select entities, including those outside
-the view. An icon marks an outside endpoint. Its tooltip and accessible name explain
-that it is outside this view. Parallel steps share a numbered position and keep their own text, badges and
-values in written order. A comparison groups the corresponding pane content together.
+The list connects numbered step headings. Completed steps show checks. A failure
+shows a cross and an accessible label. Only the active step opens. It has
+`aria-current="step"`, a filled number, narration, evidence exceptions and any supplied
+outcome, attempt, decision and data sample. Endpoint buttons select entities and mark
+off-view targets. Parallel steps retain written order. Comparisons group pane content.
 
-Scrolling makes the last card whose top passed 35% of the unobstructed reading area
-active. This pauses playback and seeks through the action dispatcher without moving
-the reader's scroll position. Clicking a card or its number seeks and aligns it below
-the sticky content. Direct links, Next, Previous, Play and `VX.seek` use the same
-alignment. A timed advance follows the original playback clock. Programmatic scrolling
-does not interrupt playback. A reader scroll takes precedence immediately.
+After the introduction, every 144 px of document scroll advances one position, rounded
+to the nearest stop and clamped to the cursor range. Position -1 has its own stop on
+flows. The track height is the viewport minus the header plus one stride per interval.
+Changes to the open row leave this distance unchanged. The list keeps the active
+heading in view and allows long content to scroll inside it.
+
+Reader scrolling pauses playback. A heading click, deep link, player command or timed
+advance aligns the track through the same cursor. Programmatic scrolling never counts
+as reader input. On a viewport resize, ignore intermediate scroll clamping, measure
+the new track, then restore the current stop. The final stop must remain reachable
+after browser controls expand or collapse.
 
 #### 2.11.2 At position -1
 
@@ -1042,20 +1014,17 @@ only when it applies:
 A polite live region announces manual position changes and stays quiet during playback.
 Guided mode uses the tour card (section 2.6.2). A pending prediction hides later cards,
 future labels and outcome marks until the question is resolved (section 2.6.4).
-The mental model card follows the final step when the document has a summary.
 
 ### 2.12 Phone and narrow layouts
 
-#### 2.12.1 Under 700 px
+#### 2.12.1 Under 760 px
 
-The header keeps the title, numbered chapters with accessible names and the … menu.
-The figure comes first and sticks just below the header, occupying about 45% of the
-viewport height. Its one-line heading has the title and a menu containing the
-basis badge, step details and view tools. Playback has a separate row within that
-height. Scenario choices, inputs and step cards scroll under it. The reading
-zone and scroll targets account for both sticky elements. Views without steps stay
-full width. A single tap selects an item and opens its details in a scrollable bottom
-sheet. Its close button and Escape dismiss it.
+The phone bar is 52 px high with the title, language switch and More. Search, theme
+and introduction move into More. Multiple chapters add a 44 px chapter button.
+The stage sits above the story and uses 38–42% of the viewport height. The picker,
+input disclosure, open step and adjacent headings share the space above the fixed
+player. Long prompts scroll independently. Very short landscapes put story and
+figure side by side. Chapters and details open in scrollable sheets.
 
 #### 2.12.2 Touch targets
 
@@ -1071,20 +1040,12 @@ transform.
 
 #### 3.1.1 Node anatomy
 
-- A card with a kind-coloured bar on the left, an icon, the name, an optional `sub` line, an
-  optional status badge (section 2.1.4) and optional `rows` (table-like nodes for ERD, class
-  and struct). Minimum size 120 by 44 px, maximum width 240 px.
-- The name wraps to two lines. A Latin identifier may break anywhere (`overflow-wrap:
-  anywhere`). Arabic text is cut only at a word boundary found with `Intl.Segmenter`, never
-  inside a word, and ends with an ellipsis. The full name is in the tooltip and item details.
-- `rows` show 12 entries, then one row «+N أخرى» that expands the rest.
-- Shapes by kind: `decision` is a diamond-cut card; `store` has a cylinder cap; `queue` shows
-  stacked edges; `external` has a dashed border; `actor` is a rounded pill with a person
-  icon; `state` is a pill; `start` and `end` are small circles (`end` has a double ring);
-  `note` has a folded corner. Every other kind is the plain card with its icon and hue.
-- `emphasis: "muted"` draws a gray border and `--text-2` text. It does not change opacity.
-- A node whose entity is the `target` of an input shows that control's state
-  (section 2.5.4).
+- The stage has a light dot pattern. Each rounded card uses a kind-coloured icon tile,
+  a wrapping title and a subtitle from `sub` or the kind name. Optional evidence and
+  `rows` share the card. The maximum width is 240 px. Unbroken identifiers wrap.
+- `rows` show 12 entries, then a control to expand the rest. Compact zoom bands retain
+  names and evidence. The selected item opens its full description.
+- `emphasis: "muted"` uses secondary text. Changed input values follow section 2.5.4.
 
 #### 3.1.2 Groups
 
@@ -1146,7 +1107,7 @@ The default kind of an edge depends on the variant (`format.md` section 6.1).
 - Dragging the background, a wheel or a two-finger scroll pans. Ctrl or Cmd with the
   wheel, and a pinch, zoom around the pointer. Normal zoom ranges from 0.8 to 2.5.
 - Layered graphs and lanes prefer top-to-bottom flow in stages up to 800 px wide.
-  The drawing area excludes the title and playback rows.
+  The player sits outside the drawing area.
 - Show the whole drawing when it fits at a readable scale. Otherwise frame the first
   node at the opening and follow the active beat as the story progresses. Prefer
   receiving nodes, senders and the active connection, then include nearby items
@@ -1199,10 +1160,10 @@ which is the one on screen. What the reader sees:
 - **During the move.** The packet is a pill with the kind glyph and the label cut to 18
   characters. It travels from `from` to `to`. All steps of a beat move at the same time.
   Rings and edge dashes stay static while the camera follows the step.
-- **At rest** (paused, after a seek, or with instant motion). The edge is drawn active
-  (heavier stroke), the packet docks inside the receiving card, `to` has the active ring in the
-  yellow hue, and `from` has a thin sender ring. A step with `at` gives its node the active
-  ring and a static gear badge.
+- **At rest** the edge keeps its heavier stroke. The packet docks in a measured edge
+  row or at the receiving card for a temporary connector. The receiver has an accent
+  fill and halo. The sender has a thin ring. Local work has a gear. An error shows a
+  cross and short reason on the failed path with the full explanation in the story.
 - **Kind glyphs.** One glyph per kind on the packet: `request` arrow in
   a circle; `query` magnifier; `store` tray with a down arrow; `schedule` clock; `event`
   lightning; `response` hooked return arrow; `render` screen; `compute` gear; `decision`
@@ -1224,7 +1185,7 @@ which is the one on screen. What the reader sees:
 - **Badges.** `Step.badge` values appear as a small label on the element and stay until a
   later step changes or clears them.
 - **Participation.** While the focus owner is `step`, the elements that the scenario on
-  screen never touches are out of focus (section 5.7).
+  screen has yet to touch are out of focus (section 5.7).
 
 #### 3.1.9 Legend and filters
 
@@ -1313,7 +1274,7 @@ Arrays, bars, queues and matrices run left to right in both languages.
 
 | cell state | colour and second cue |
 |---|---|
-| `active` | yellow ring |
+| `active` | Palm fill with a halo |
 | `compare` | blue soft fill, two-arrow glyph |
 | `swap` | orange soft fill, crossing-arrows glyph |
 | `write` | purple soft fill, pencil glyph |
@@ -1382,7 +1343,7 @@ Activating it expands the full list.
 
 ### 3.8 Compare
 
-- Two to four panes side by side, each rendering its view in compact mode. Under 700 px see
+- Two to four panes side by side, each rendering its view in compact mode. Under 760 px see
   section 2.12.1.
 - **One global position.** The figure controls drive a position `g` from -1 to G - 1, where G
   is the largest number of positions among the panes. Each pane shows `min(g, its last
@@ -1469,59 +1430,45 @@ every group expanded (`overview.md` section 7.5).
 
 ### 5.1 Character
 
-Story mode uses warm paper colours, hairline borders, generous spacing and one accent
-for the current chapter, position and primary action. Semantic hues still identify states.
+Palm uses a green accent, quiet borders, white or dark green surfaces and a gold
+progress marker. Success uses a separate blue-green hue, an icon and wording.
+Text contrast must reach 4.5:1 in both themes.
 
 ### 5.2 Tokens
 
-The base spacing scale is 4, 8, 12, 16, 24, 32 and 48 px. The figure has a 24 px radius
-on desktop and 18 px on phones. Floating cards have a soft shadow and a 1 px border.
+Use `engine/styles/tokens.css` for the palette, including kind and status colours.
+Controls, cards and panels use radii of 8, 12 and 16 px.
 
 | token | light | dark |
 |---|---|---|
-| `--bg` | `#fbf8f1` | `#1c1d1b` |
-| `--surface` | `#fffdf9` | `#262825` |
-| `--surface-2` | `#eeeae0` | `#353632` |
-| `--border` | `#ddd9ca` | `#41433c` |
-| `--text` | `#282e29` | `#fff8eb` |
-| `--text-2`, `--text-3` | `#696a5f` | `#bdb9ac` |
-| `--focus` | `#bc421f` | `#ffa27c` |
-| `--grid` | `#e8e2d5` | `#30312d` |
-
-Semantic hues, each with `solid` (strokes, icons), `soft` (fills) and `ink` (text on soft):
-
-| hue | meaning | light solid | dark solid |
-|---|---|---|---|
-| blue | people and frontends | `#2563EB` | `#6EA8FE` |
-| purple | processing and intelligence | `#7C3AED` | `#B79CFF` |
-| orange | decisions and conditions | `#C2620A` | `#F5B454` |
-| green | success | `#15803D` | `#5FD08B` |
-| red | errors and failures | `#DC2626` | `#FF7B7B` |
-| cyan | data and storage | `#0E7490` | `#56C7DD` |
-| gray | external and inactive | `#6B7280` | `#9AA4B2` |
-| yellow | currently active | `#CA8A04` | `#FFD84D` |
-| teal | concepts and states | `#0F766E` | `#5CCFC0` |
-| pink | custom | `#BE185D` | `#FF8CC6` |
-
-`soft` is the solid colour at 12% over the surface in light and 18% in dark; `ink` is chosen
-to reach 4.5:1 on `soft`. Body text reaches 7:1 on `--bg`; secondary text 4.5:1.
+| `--bg` | `#f6f9f7` | `#0a1917` |
+| `--surface` | `#ffffff` | `#112521` |
+| `--surface-2` | `#f5f6f6` | `#1a2e2a` |
+| `--border` | `#d7e4df` | `#29463e` |
+| `--text` | `#0d2924` | `#edfbf7` |
+| `--text-2`, `--text-3` | `#49645c` | `#abc9c1` |
+| `--focus` | `#005942` | `#60e2b0` |
+| `--on` | `#ffffff` | `#052c20` |
+| `--highlight` | `#c78c12` | `#f0c05a` |
+| `--stage` | `#eef7f3` | `#0d201e` |
+| `--wire` | `#94b6ac` | `#577970` |
 
 ### 5.3 Type
 
-The hero heading scales from 38 to 80 px. Chapter headings are 28 px, semibold step
-titles are 20–22 px and story prose is 17 px. Technical step titles use the monospace
-stack at the same size. On phones the sizes are 32, 24, 20 and 16 px respectively.
-Arabic headings have extra line height. The following sizes apply inside figures and details.
+The page language sets the scale, including inside views and SVG labels. Each pair
+gives size and line height in CSS pixels. A language span changes the font family.
 
-| text | Latin | Arabic script |
+| role | English | Arabic |
 |---|---|---|
-| node name | 14 px, weight 600 | 15 px, weight 600 |
-| node `sub`, edge label | 12 px | 13 px |
-| details body | 14 px, line height 1.65 | 15 px, line height 1.85 |
-| small chrome labels | 12 px, 13 px | 13 px, 14 px |
-| headings | 16 px and 20 px | 16 px and 20 px |
+| small | 12/16 | 13/20 |
+| label | 14/20 | 15/24 |
+| body | 16/26 | 17/30 |
+| step | 18/26 | 19/30 |
+| section | 22/30 | 24/36 |
+| title | 32/40 | 34/48 |
+| title below 760 px | 26/34 | 28/42 |
 
-- The Arabic column applies to every element whose language is Arabic (`:lang(ar)`).
+- The Arabic page title tries Thmanyah Serif Display first.
 - Numbers use Latin digits in both languages, and tabular figures in tables, counters and
   readouts.
 - Arabic text is never letter-spaced. `*italic*` in Arabic-script text renders upright at
@@ -1533,11 +1480,9 @@ Arabic headings have extra line height. The following sizes apply inside figures
 
 ### 5.4 Motion
 
-- Durations: 120 ms (hover, press), 200 ms (panel, tab), 340 ms (story camera), 400 ms
-  (layout change). The duration of a playback position is the formula of section 2.4.2.
-- Easing: ease-out for entrances, ease-in-out for travel.
-- Nothing loops. The packet is the only element that moves for a step of a flow. The
-  playhead is the only element that moves for a moment of a timeline.
+- Each step moves once, in 300–450 ms. Animate only transform and opacity. Coordinate
+  the story, packet, camera or playhead in the same interval. Section 2.4.2 specifies
+  the separate playback clock. Layout changes take 400 ms.
 - The motion mode is `instant` or `full`. Where it comes from at load (the URL hash, the
   stored preference, the reduced-motion setting of the operating system) is section 2.9.4.
 - With instant motion every duration above is 0 and the same end state is shown.
@@ -1651,7 +1596,7 @@ characters are allowed in `Text` and `Label` is `format.md` section 10.10.
 #### 5.5.7 What never mirrors
 
 Stage geometry, the figure controls and scrubber, time axes and lane headers, sequence columns,
-array and matrix order, charts, the kind bar on a node (left) and
+array and matrix order, charts and
 the loop of a self-edge (right) are the same in both languages. Arabic text is never cut in
 the middle of a word (section 3.1.1).
 
@@ -1725,14 +1670,14 @@ produce, which a unit test can assert without a browser.
 
 ### 5.7 Emphasis and dimming
 
-One style means "out of focus": 40% opacity. It is applied once and never multiplied.
+Dim uninvolved items with quieter surfaces, secondary text and lighter wires. Preserve text contrast.
 Exactly one owner decides what is in focus, the first of this list that is active:
 
 | order | owner | active when | in focus |
 |---|---|---|---|
 | 1 | `tour` | guided mode is on and the stop has `focus` | the elements in `focus` |
 | 2 | `selection` | an element is selected | the selected element and its direct neighbours, or the reachable set after a "depends on" action (section 2.1.2) |
-| 3 | `step` | the view's cursor is on a position of 0 or later | every element the scenario on screen touches, plus `Step.focus` of the current beat |
+| 3 | `step` | the view's cursor is on a position of 0 or later | the current and visited elements, plus `Step.focus` of the current beat |
 | 4 | `filter` | at least one legend entry is on | the nodes that match an active entry |
 
 - The active element of the current step, the selected element and the tour focus are never
@@ -1750,10 +1695,10 @@ Each visual channel carries one kind of information:
 
 | channel | encodes |
 |---|---|
-| border style and hue | node kind; added, removed, modified in a changes view |
+| icon tile and border hue | node kind and added, removed, modified items in a changes view |
 | glyph | status, outcome, step kind, change mark |
-| opacity | out of focus, and nothing else |
-| ring | selection (focus-coloured ring) and activity (yellow ring) |
+| muted surface and wire | out of focus |
+| ring | selection outline and active halo |
 | hatch | the affected path of a failure |
 | dash pattern of an edge | edge kind; long dashes for the temporary connector |
 
@@ -1761,7 +1706,7 @@ Each visual channel carries one kind of information:
 
 | what | limit | behaviour beyond it |
 |---|---|---|
-| scrubber | 60 positions | contiguous outcome segments, one per run of positions with the same outcome, in place of ticks |
+| scrubber | 24 positions | continuous range with the same keyboard and pointer controls |
 | steps list and frame list | 200 rows | windowed: fixed row height, only the current row and 40 rows on each side are in the DOM |
 | positions per scenario | 300 | `check` warns (`overview.md` section 7.5) |
 | node `rows` | 12 | «+N أخرى» |
@@ -1840,12 +1785,13 @@ Words that come from the document (titles, labels, texts) are not interface word
 | `top.help` | مساعدة | Help | 12 |
 | `top.export` | تصدير | Export | 12 |
 | `story.chapters` | الفصول | Chapters | 16 |
-| `story.figure` | شكل {n} | Fig. {n} | 16 |
+| `story.contents` | في هذه الصفحة | In this page | 20 |
+| `story.complete` | مكتمل | Complete | 16 |
+| `story.chapter` | {i} من {n} | {i} of {n} | 16 |
+| `story.scenario` | السيناريو | Scenario | 16 |
+| `story.analogy` | تشبيه من الحياة اليومية | A real-world analogy | 32 |
 | `story.tools` | خيارات العرض ومفتاح الرموز | View options and legend | 32 |
 | `story.step` | تفاصيل الخطوة | Step details | 24 |
-| `viewbar.all.code` | كل شي هنا مؤكَّد من الكود | Everything here is verified in the code | 48 |
-| `viewbar.all` | كل شي هنا: {basis} | Everything here: {basis} | 48 |
-| `viewbar.except` | ما عدا المعلَّم: {n} | except the marked: {n} | 32 |
 | `tool.fit` | ملاءمة | Fit | 12 |
 | `tool.zoomin` | تكبير | Zoom in | 12 |
 | `tool.zoomout` | تصغير | Zoom out | 12 |
@@ -1960,7 +1906,8 @@ Words that come from the document (titles, labels, texts) are not interface word
 | `inputs.reset` | إعادة ضبط | Reset | 12 |
 | `inputs.resetone` | رجّع الافتراضي | Back to default | 20 |
 | `input.invalid` | قيمة غير صالحة | Invalid value | 24 |
-| `input.down` | متوقف | Down | 12 |
+| `input.on` | نعم | Yes | 12 |
+| `input.off` | لا | No | 12 |
 | `failure.point` | نقطة الفشل | Failure point | 24 |
 | `failure.suspected` | نقطة فشل محتملة | Suspected failure point | 24 |
 
@@ -2013,11 +1960,11 @@ Words that come from the document (titles, labels, texts) are not interface word
 | `origin.missing` | الملف غير موجود | File not found | 40 |
 | `origin.approx` | تلوين تقريبي | Approximate colouring | 40 |
 
-**Overview and hero**
+**Overview and introduction**
 
 | key | Arabic | English | max |
 |---|---|---|---|
-| `start.title` | ابدأ من هنا | Start here | 20 |
+| `start.title` | المقدمة | Introduction | 20 |
 | `frame.what` | وش هو | What it is | 20 |
 | `frame.does` | وش يسوّي | What it does | 20 |
 | `frame.solves` | وش يحل | What it solves | 20 |
@@ -2025,7 +1972,6 @@ Words that come from the document (titles, labels, texts) are not interface word
 | `frame.fits` | وين مكانه | Where it fits | 20 |
 | `analogy.limits` | وين يوقف التشبيه | Where the analogy stops | 24 |
 | `start.play` | شغّل: {title} | Play: {title} | 40 |
-| `start.tour` | جولة مع شرح ({n}) | Guided tour ({n}) | 24 |
 | `start.pick` | اختر أي مكوّن | Pick any component | 24 |
 | `doc.objectives` | الأهداف | Objectives | 24 |
 | `doc.caveats` | تنبيهات | Caveats | 24 |

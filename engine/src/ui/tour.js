@@ -68,6 +68,13 @@ function quiz(question, choice, respond, ctx, scope, decision = false) {
   return el;
 }
 
+// Keep the controls outside the scrolling text, examples and quiz options.
+function withActions(card, controls) {
+  const body = h('div', { class: 'vx-action-body' }, ...card.childNodes);
+  card.append(body, controls);
+  return card;
+}
+
 /** Resolve the correct decision branch before interpolating either language.
  * @param {object} state @param {object} cursor @param {object} ui */
 export function predictionCard(state, cursor, { ctx, actions }) {
@@ -86,7 +93,7 @@ export function predictionCard(state, cursor, { ctx, actions }) {
     question = { q, options: labels, answer };
   }
   const card = quiz(question, option, actions.answerPrediction, ctx, after, !raw.predict);
-  if (state.pending) card.append(button('reveal', ctx.t('tour.reveal'), () => actions.answerPrediction(null)));
+  if (state.pending) return withActions(card, button('reveal', ctx.t('tour.reveal'), () => actions.answerPrediction(null)));
   return card;
 }
 
@@ -117,11 +124,10 @@ export function tourCard(state, ui) {
     el.append(quiz(stop.predict, answers[n], option => actions.tourAnswer({ n, option }), ctx));
   }
   if (!state.doc.tour && state.doc.meta.summary && n === state.stops.length) el.append(recap(state.doc, ui));
-  el.append(h('div', { class: 'vx-choices' },
+  return withActions(el, h('div', { class: 'vx-choices' },
     button('tour-prev', ctx.t('tour.prev'), () => actions.tourGo(n - 1), { disabled: n === 1 }),
     button('tour-next', ctx.t(state.pending ? 'tour.reveal' : 'tour.next'), actions.tourNext),
     button('tour-exit', ctx.t('tour.exit'), actions.tourExit)));
-  return el;
 }
 
 /** @param {object} ui */

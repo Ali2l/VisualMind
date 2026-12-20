@@ -39,7 +39,7 @@ function create(host) {
   const { root, scroll } = stage;
   const cards = new Map(), fields = new Map();
   let ctx, model, resolution, player, state, track, offClick, offScroll;
-  let first, end, stride;
+  let first, end, stride, visible;
   function highlight(link) {
     for (const map of fields.values()) for (const el of map.values()) el.removeAttribute('data-vx-linked');
     if (!link) return;
@@ -101,16 +101,18 @@ function create(host) {
     stage.begin();
     cards.clear();
     fields.clear();
-    const width = Math.min(336, Math.max(240, scroll.clientWidth - 48));
-    stride = width + 112;
     const count = model.stages.length;
+    const gap = 112, padding = 16;
+    const available = scroll.clientWidth - 2 * padding;
+    visible = count > 1 && available >= 2 * 240 + gap ? 2 : 1;
+    const width = Math.max(1, (available - (visible - 1) * gap) / visible);
+    stride = width + gap;
     first = count > 200 ? Math.max(0, center - 40) : 0;
     end = count > 200 ? Math.min(count, center + 41) : count;
     while (first > 0 && model.stages[first - 1].beat === model.stages[first].beat) first--;
     while (end < count && model.stages[end - 1].beat === model.stages[end].beat) end++;
-    const padding = Math.max(16, (scroll.clientWidth - width) / 2);
     track = h('div', { class: 'vx-stage-track', style: {
-      '--card': width + 'px', paddingInlineStart: padding + first * stride - (first ? 112 : 0) + 'px',
+      '--card': width + 'px', paddingInlineStart: padding + first * stride - (first ? gap : 0) + 'px',
       paddingInlineEnd: padding + (count - end) * stride + 'px'
     } });
     for (const item of model.stages.slice(first, end)) {
@@ -156,8 +158,10 @@ function create(host) {
     if (rebuild || changed.has('size') || index < first || index >= end) draw(index);
     mark();
     if (rebuild || changed.has('size') || changed.has('pos')) {
-      scroll.scrollLeft = (index + Math.max(0, state.active.length - 1) / 2) * stride * stage.touch.scale;
+      const start = Math.max(0, Math.min(index, model.stages.length - visible));
+      scroll.scrollLeft = start * stride * stage.touch.scale;
     }
+    stage.edges();
   }
 
   function panels() {
@@ -202,6 +206,7 @@ function create(host) {
     mount(el) {
       el.append(root);
       update();
+      stage.watchWidth(update);
       offClick = on(scroll, 'click', e => {
         if (e.target.closest('.vx-json')) stage.rove();
       });

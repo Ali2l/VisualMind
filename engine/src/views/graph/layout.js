@@ -1,4 +1,4 @@
-import { edgeBox, intersects, routes, titleBox } from './route.js';
+import { edgeBox, intersects, obstaclesFor, routes, titleBox } from './route.js';
 import { flowRanks } from './model.js';
 
 const pad = 16;
@@ -54,44 +54,113 @@ function bounds(items) {
   return { x, y, width: right - x, height: bottom - y };
 }
 
+// A card changes between whole, clipped and outside only when one of its
+// edges meets a stage edge. Try those nearby positions without losing the
+// participants or the connecting labels already in the frame.
+function avoidCuts(cards, frame, stage, camera, axis) {
+  const [size, cross, breadth] = axis === 'x' ? ['width', 'y', 'height'] : ['height', 'x', 'width'];
+  const { k } = camera, offset = camera[axis];
+  const start = stage[axis] ?? 0, length = stage[size];
+  const low = start - frame[axis] * k;
+  const high = start + length - (frame[axis] + frame[size]) * k;
+  if (low >= high) return offset;
+  const spans = [];
+  for (const card of cards) {
+    const side = card[cross] * k + camera[cross] - (stage[cross] ?? 0);
+    if (side >= stage[breadth] || side + card[breadth] * k <= 0) continue;
+    const a = card[axis] * k + offset - start;
+    spans.push([a, a + card[size] * k]);
+  }
+  const cuts = (a, b) => a < 0 && b > 0 || a < length && b > length;
+  const clipped = spans.filter(([a, b]) => cuts(a, b));
+  if (!clipped.length) return offset;
+  // Limit the correction to one clipped card. Prefer showing a card in
+  // full to moving it out of view, then take the smallest displacement.
+  const reach = Math.max(...clipped.map(([a, b]) => b - a));
+  let best = 0, fewest = clipped.length, most = 0;
+  for (const [a, b] of spans) {
+    for (const delta of [-a, length - b, -b, length - a]) {
+      if (Math.abs(delta) > reach || offset + delta < low || offset + delta > high) continue;
+      let cut = 0, whole = 0;
+      for (const [left, right] of spans) {
+        if (cuts(left + delta, right + delta)) cut++;
+        else if (left + delta >= 0 && right + delta <= length) whole++;
+      }
+      if (cut >= clipped.length || cut > fewest) continue;
+      if (cut === fewest && whole < most) continue;
+      if (cut === fewest && whole === most && Math.abs(delta) >= Math.abs(best)) continue;
+      best = delta;
+      fewest = cut;
+      most = whole;
+    }
+  }
+  return offset + best;
+}
+
 /** Frame the receiving cards first, then the other participants and nearby
  * connections. Never sacrifice the readable scale to include a distant peer.
  * @param {object} graph @param {Set} active @param {Set} neighbours
- * @param {object} area @param {number} minimum
+ * @param {object} area @param {number} minimum @param {object} [stage]
  */
-export function storyFrame(graph, active, neighbours, area, minimum) {
+export function storyFrame(graph, active, neighbours, area, minimum, stage = area) {
   function box(id) {
     const item = graph.boxes.get(id);
     if (item) return item.expanded ? titleBox(item) : item;
     const path = graph.paths.get(id);
     if (path) return edgeBox(path);
   }
-  const targets = [...active].map(box).filter(Boolean);
-  let frame = targets[0] ?? graph.bounds;
+  const targets = [...active].filter(id => box(id));
+  const framed = new Set(targets.slice(0, 1));
+  let frame = targets.length ? box(targets[0]) : graph.bounds;
   function include(item) {
     const larger = bounds([frame, item]);
-    if (fitBounds(larger, area).k >= minimum) frame = larger;
+    if (fitBounds(larger, area).k < minimum) return false;
+    frame = larger;
+    return true;
   }
-  for (const item of targets.slice(1)) include(item);
-  const wanted = bounds(targets);
+  // Reserve the plates connecting the framed participants before spending
+  // the remaining space on another neighbour.
+  function labelsFor(id) {
+    for (const { key, from, to } of graph.edges ?? []) {
+      if (id !== undefined && from !== id && to !== id) continue;
+      if (!framed.has(from) || !framed.has(to)) continue;
+      const label = graph.paths.get(key)?.label;
+      if (label) include(label);
+    }
+  }
+  for (const id of targets.slice(1)) if (include(box(id))) framed.add(id);
+  labelsFor();
+  const wanted = bounds(targets.map(box));
   const crowded = targets.length && fitBounds(wanted, area).k < minimum;
   if (!crowded) {
     const distance = item => Math.hypot(
       item.x + item.width / 2 - frame.x - frame.width / 2,
       item.y + item.height / 2 - frame.y - frame.height / 2);
-    const nearby = [...neighbours].filter(id => !active.has(id)).map(box).filter(Boolean);
-    for (const item of nearby.sort((a, b) => distance(a) - distance(b))) include(item);
+    const nearby = [...neighbours].filter(id => !active.has(id) && graph.boxes.has(id));
+    for (const id of nearby.sort((a, b) => distance(box(a)) - distance(box(b)))) {
+      if (!include(box(id))) continue;
+      framed.add(id);
+      labelsFor(id);
+    }
   }
-  const k = crowded ? minimum : Math.max(minimum, fitBounds(frame, area, 1.15).k);
-  // If the endpoints span several screens, bias the shot towards the
-  // sender while keeping the receiving card entirely inside the stage.
+  const k = crowded ? minimum : Math.max(minimum, fitBounds(frame, area, 1).k);
   function offset(axis, size) {
+    // The routed bounds include the edge labels. An overflowing height
+    // must not pull a drawing that fits horizontally off centre (or vice versa).
+    if (graph.bounds[size] * k <= stage[size]) {
+      return (stage[axis] ?? 0) + stage[size] / 2 - (graph.bounds[axis] + graph.bounds[size] / 2) * k;
+    }
+    // Bias a crowded shot towards the sender while keeping the receiver in view.
     const goal = crowded ? wanted : frame;
     const middle = area[axis] + area[size] / 2 - (goal[axis] + goal[size] / 2) * k;
     const start = area[axis] - frame[axis] * k;
     return Math.min(start, Math.max(start + area[size] - frame[size] * k, middle));
   }
-  return { x: offset('x', 'width'), y: offset('y', 'height'), k };
+  const camera = { x: offset('x', 'width'), y: offset('y', 'height'), k };
+  const cards = obstaclesFor(graph.boxes);
+  if (graph.bounds.width * k > stage.width) camera.x = avoidCuts(cards, frame, stage, camera, 'x');
+  if (graph.bounds.height * k > stage.height) camera.y = avoidCuts(cards, frame, stage, camera, 'y');
+  return camera;
 }
 
 function geometry(model, sizes) {
@@ -102,7 +171,7 @@ function geometry(model, sizes) {
     const { id } = item;
     if (boxes.has(id)) continue;
     const size = sizes.nodes.get(id);
-    const width = Math.min(240, Math.max(120, Math.ceil(size?.width || 0)));
+    const width = Math.min(270, Math.max(120, Math.ceil(size?.width || 0)));
     const height = Math.max(44, Math.ceil(size?.height || 0));
     const expanded = children.has(id);
     const header = sizes.titles?.get(id);
@@ -119,7 +188,8 @@ function geometry(model, sizes) {
 function layered(state, dagre) {
   const { model, boxes, children, hints, sizes, horizontal } = state;
   const graph = new dagre.graphlib.Graph({ compound: true, multigraph: true });
-  graph.setGraph({ rankdir: horizontal ? 'LR' : 'TB', nodesep: 40, ranksep: 64, edgesep: 16,
+  graph.setGraph({ rankdir: horizontal ? 'LR' : 'TB', nodesep: model.layout.nodeGap ?? 40,
+    ranksep: model.layout.rankGap ?? 64, edgesep: 16,
     marginx: 24, marginy: 24 });
   graph.setDefaultEdgeLabel(() => ({}));
   const ids = new Map();
@@ -300,7 +370,7 @@ export function project(model, source, sizes, hints = new Map(), fallback = fals
   for (const path of paths.values()) {
     items.push(...path.points, edgeBox(path));
   }
-  return { boxes, paths, bounds: bounds(items), fallback };
+  return { boxes, paths, edges: model.edges, bounds: bounds(items), fallback };
 }
 
 /** @param {object} model @param {{nodes:Map,titles?:Map,edgeLabels?:Map}} sizes

@@ -1,4 +1,5 @@
 import { checkTree, visibleText } from '../shared/protocol.js';
+import { typeScale } from './theme.js';
 import { on } from './dom.js';
 
 /**
@@ -31,7 +32,7 @@ export function createTreeRenderer(root, send) {
     }
   }
 
-  function build(node, keyed) {
+  function build(node, keyed, scaled) {
     if (typeof node === 'string') return document.createTextNode(visibleText(node));
     const el = node.ns === 'html' ? document.createElement(node.tag)
       : document.createElementNS('http://www.w3.org/2000/svg', node.tag);
@@ -48,8 +49,11 @@ export function createTreeRenderer(root, send) {
             on(el, type, event => emit(el, handler, type, event));
           }
           break;
+        case 'font-size': el.style.fontSize = scaled(value) + 'px'; break;
         case 'style':
-          for (const [prop, css] of Object.entries(value)) el.style.setProperty(prop, css);
+          for (const [prop, css] of Object.entries(value)) {
+            el.style.setProperty(prop, prop === 'font-size' ? scaled(css) + 'px' : css);
+          }
           break;
         case 'class':
           for (const token of value.split(/\s+/)) el.classList.add('vxc-' + token);
@@ -58,7 +62,7 @@ export function createTreeRenderer(root, send) {
         default: el.setAttribute(name, visibleText(String(value)));
       }
     }
-    for (const child of node.children) el.appendChild(build(child, keyed));
+    for (const child of node.children) el.appendChild(build(child, keyed, scaled));
     return el;
   }
 
@@ -72,7 +76,7 @@ export function createTreeRenderer(root, send) {
     const result = checkTree(tree);
     if (!result.ok) return result;
     const keyed = new Map();
-    const next = build(tree, keyed);
+    const next = build(tree, keyed, typeScale(getComputedStyle(document.documentElement)));
     const active = document.activeElement;
     const restore = active !== root && root.contains(active);
     const path = [];

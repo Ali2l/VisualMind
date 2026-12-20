@@ -1,6 +1,6 @@
 import { h, icon } from '../../core/dom.js';
 import { renderLabel, renderRich } from '../../core/rich.js';
-import { statusBadge } from '../../ui/status.js';
+import { itemBadge, paneBadge } from '../../ui/status.js';
 import { view as notes } from '../notes/view.js';
 import { view as sequence } from '../sequence/view.js';
 import { view as timeline } from '../timeline/view.js';
@@ -16,7 +16,7 @@ function criteria(view, el, ctx) {
   if (view.criteria?.length) {
     const rows = h('tbody');
     for (const row of view.criteria) {
-      const name = h('th', null, renderLabel(row.name, ctx), statusBadge(row.status, ctx),
+      const name = h('th', null, renderLabel(row.name, ctx), itemBadge(row.status, ctx),
         row.note && h('div', { class: 'vc-note' }, renderRich(row.note, ctx)));
       const different = new Set(row.values.map(value => ctx.tx(value).s)).size > 1;
       rows.append(h('tr', { dataset: { vxDifferent: different } }, name,
@@ -48,7 +48,7 @@ function create(host) {
     child(pane) {
       const def = pane.def;
       return types.get(def.type).create({
-        ...host, mode: 'pane', viewDef: def, cursor: () => pane.cursor,
+        ...host, mode: 'pane', viewDef: def, cursor: () => pane.cursor, paneBadge,
         get speed() { return host.speed; },
         get selection() {
           const sel = host.selection;

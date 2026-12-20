@@ -2,7 +2,7 @@ import { h, on } from '../../core/dom.js';
 import { dataText, renderLabel, plainText } from '../../core/rich.js';
 import { effectiveBasis } from '../../shared/evidence.js';
 import { parseRef } from '../../shared/refs.js';
-import { basisBadge, statusBadge } from '../../ui/status.js';
+import { basisBadge, itemBadge } from '../../ui/status.js';
 import { componentContext } from '../custom/stage.js';
 import { chartModel, tickLabel } from './model.js';
 import { legendKey, plot } from './plot.js';
@@ -16,10 +16,12 @@ function provenance(host) {
   const { doc, viewDef: def } = host;
   const ctx = componentContext(host);
   const basis = effectiveBasis(doc, { view: def }) ?? 'illustrative';
-  const row = h('header', null, basisBadge(basis, ctx));
+  const row = h('header', null, basis !== ctx.basis && basisBadge(basis, ctx));
   const src = def.source;
   if (src) {
-    row.append(host.t('chart.source'), statusBadge(src.status, ctx, src.refs));
+    row.append(host.t('chart.source'));
+    const badge = itemBadge(src.status, ctx, src.refs);
+    if (badge) row.append(badge);
     for (const ref of [src.refs ?? []].flat()) {
       const id = parseRef(ref)?.src;
       const source = doc.sources?.[id];

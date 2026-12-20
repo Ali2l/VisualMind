@@ -180,7 +180,7 @@ export function playerFor(state, seek) {
       return beats.map((_, b) => {
         const items = panes.flatMap(p => beatItems(p, b));
         return { outcome: severity(items), label: items.map(item =>
-          pickText(item.label ?? item.title ?? item.event ?? '', state.lang).s).join(' · ') };
+          pickText(item.label ?? item.title ?? (cursor.kind === 'algorithm' ? item.text : null) ?? item.event ?? '', state.lang).s).join(' · ') };
       });
     },
     ms(b) {
