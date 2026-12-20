@@ -4,8 +4,10 @@
 
 - Added warning `W291` when a page declares a flow but opens on a static graph
   without a step list or player.
-- Fixed false redactions of ordinary words such as `passed` and Python block
-  headers. Sensitive assignments inside blocks and indented YAML values stay masked.
+- Restored redaction of unfamiliar credential names such as `storepass` and
+  `TOKENPROD`. Only complete benign words such as `passed` are exempt. Simple
+  Python blocks keep ordinary statements readable while masking string literals
+  and sensitive assignments.
 - Kept sequence step numbers on one line in a reserved gutter for up to three digits.
 - Changed chronology timelines to a vertical list with the time, title, status
   and entity on each row. Playback keeps the active event in view.

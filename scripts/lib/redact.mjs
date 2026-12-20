@@ -11,7 +11,13 @@ import { isDenied } from './paths.mjs';
 
 const replacement = '«redacted»';
 const sensitive = /pass(word|wd|phrase)?|pwd|secret|token|api[-_]?key|access[-_]?key|private[-_]?key|client[-_]?secret|authorization|cookie|session|credential|dsn|signature/i;
-const assignmentWord = new RegExp(sensitive.source + '|auth', 'gi');
+// Look ahead so overlapping matches count too (e.g. bypassEcret).
+const assignmentWord = new RegExp('(?=(' + sensitive.source + '))', 'gi');
+const namePart = /[A-Z]?[a-z]+|[A-Z]+(?![a-z])/g;
+const benignParts = new Set([
+  'passed', 'passes', 'passing', 'passage', 'passages', 'passenger', 'passengers', 'passive', 'passion',
+  'passport', 'bypass', 'compass', 'secretary', 'secretaries', 'tokenizer', 'tokenize', 'tokenized', 'tokenization'
+]);
 const illustrative = new Set(['illustrative', 'conceptual', 'hypothetical']);
 const beginKey = /-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY(?: BLOCK)?-----/;
 const endKey = /-----END (?:[A-Z0-9 ]+ )?PRIVATE KEY(?: BLOCK)?-----/;
@@ -26,9 +32,18 @@ const reference = /^(?:\$\{[A-Z_][A-Z0-9_]*\}|\$[A-Z_][A-Z0-9_]*|%[A-Z_][A-Z0-9_
 const awsKey = /^aws_(?:secret_access_key|session_token)$/i;
 const headerName = /\b(?:Authorization|Proxy-Authorization|Cookie|Set-Cookie|X-Api-Key|X-Auth-Token)$/i;
 const assignment = /(?<![\w-])([\w-]+)["']?(?:[ \t]*\])?[ \t]*(:=|=|:)[ \t]*/g;
-const suiteHeader = /^(?:(?:async\s+)?(?:with|for|def)|if|elif|while|class|except|match|case)\s+/;
-const lambdaHeader = /^(?:[\w.]+\s*=\s*)?lambda\s+(?:\w+\s*,\s*)*$/;
-const functionSignature = /^(?:def\s+|function\s+)?(?:([a-z_][\w.]*)\s*)?\([\w.,:*[\]\s]*\)\s*(?:(->|=>|:)\s*[\w.[\], ]+)?$/i;
+// Recognize only complete, simple Python headers. Complex expressions,
+// default arguments and literals keep the usual assignment scan.
+const identifier = '[A-Za-z_]\\w*';
+const dotted = identifier + '(?:\\.' + identifier + ')*';
+const suiteHeader = new RegExp('^(?:' + [
+  `(?:async\\s+)?with\\s+${dotted}(?:\\(\\))?(?:\\s+as\\s+${identifier})?`,
+  `(?:async\\s+)?for\\s+${identifier}\\s+in\\s+${dotted}`,
+  `(?:if|elif|while|match|case)\\s+${dotted}`,
+  `class\\s+${identifier}`,
+  `except\\s+${dotted}(?:\\s+as\\s+${identifier})?`,
+  `(?:async\\s+)?def\\s+${identifier}\\((?:${identifier}(?:\\s*:\\s*${dotted})?)?\\)\\s*->\\s*${dotted}`
+].join('|') + ')\\s*:[ \\t]*$');
 // Keep dotted names masked as before. A colon needs a boundary and an
 // equals sign needs a value, otherwise this could be user:pass or padding.
 const siblingKey = /^(["']?)[\w-]{1,64}\1:(?:\s|$)/;
@@ -49,29 +64,32 @@ function strictMode(path, strict) {
   return strict ?? !codeExtensions.has(extname(path ?? '').slice(1).toLowerCase());
 }
 
-// Check the edges without changing the spelling inside a part (APIKey, auTh).
-// Object keys still use the more conservative substring rule above.
-function hasSensitivePart(name) {
+// Check only the edges of "auth" so its own spelling is case-insensitive.
+function hasAuthPart(name) {
   function boundary(i) {
     if (i === 0 || i === name.length || /[_\d-]/.test(name[i - 1] + name[i])) return true;
     return /[A-Z]/.test(name[i]) && (/[a-z]/.test(name[i - 1]) || /[a-z]/.test(name[i + 1] ?? ''));
   }
-  for (const { 0: word, index } of name.matchAll(assignmentWord)) {
-    const end = index + word.length;
-    if (/^auth$/i.test(word)) {
-      if (boundary(index) && boundary(end)) return true;
-      continue;
-    }
-    // Joined names such as dbpassword and apitoken can lack a left
-    // boundary. Require a credential prefix for the shorter "pass".
-    if (/^pass$/i.test(word) && !boundary(index) &&
-        !/(?:db|pg|user|admin|root|sql|ftp|smtp|ssh|redis|proxy|mail|my)$/i.test(name.slice(0, index))) continue;
-    // Keep distinct credential spellings and common joined suffixes.
-    if (/^(?:pass(?:word|wd|phrase)|pwd|(?:api|access|private)[-_]?key)$/i.test(word)) return true;
-    if (boundary(end) || (/s/i.test(name[end]) && boundary(end + 1)) ||
-        /^(?:id|key|hash|value|code|salt|data|jwt|auth|bearer|base64|hex)/i.test(name.slice(end))) return true;
+  for (const { index } of name.matchAll(/auth/gi)) {
+    if (boundary(index) && boundary(index + 4)) return true;
   }
   return false;
+}
+
+// Match on the original name so a match spanning parts (api_key,
+// bypassWord, client_secretary) can never be excused by a single part.
+function onlyBenignParts(name) {
+  const parts = name.matchAll(namePart);
+  let part;
+  for (const { 1: word, index } of name.matchAll(assignmentWord)) {
+    while (!part || part.index + part[0].length <= index) {
+      part = parts.next().value;
+      if (!part) return false;
+    }
+    if (index < part.index || index + word.length > part.index + part[0].length ||
+        !benignParts.has(part[0].toLowerCase())) return false;
+  }
+  return true;
 }
 
 function codeValue(value) {
@@ -79,6 +97,12 @@ function codeValue(value) {
   if (/^(?:[$%]|\{\{)/.test(value)) return true;
   return /^[^\s(){}<>;,]{8,}$/.test(value) && !plainType.test(value) &&
     (/\d/.test(value) || value.length >= 20);
+}
+
+function simpleStatement(body) {
+  if (/^(?:pass|return|break|continue)$/.test(body)) return true;
+  const match = body.match(/^(?:(?:return|yield|await)[ \t]|[A-Za-z_]\w*(?:\.\w+)*[ \t]*[=(])([\w.,()[\] \t]+)$/);
+  return match && !codeValue(match[1].trim());
 }
 
 function exempt(value) {
@@ -95,28 +119,8 @@ function assignmentKind(name) {
   if (headerName.test(name)) return 'header';
   if (/\bAccountKey$/i.test(name)) return 'account-key';
   if (/\b(?:sig|X-Amz-Signature)$/i.test(name)) return 'signature';
-  if (hasSensitivePart(name)) return 'assignment';
-}
-
-function nonAssignmentColon(line, index, name, start) {
-  const before = line.slice(0, index).trimStart();
-  const after = line.slice(start);
-  // Only the final colon introduces a suite. Continue scanning every other
-  // binding, including defaults, comments and the body of the block.
-  if ((!after || after.startsWith('#')) && !/[#{]/.test(before)) {
-    if (suiteHeader.test(before) && !before.includes(':')) return true;
-    if (/^(?:async\s+)?def\s+\w+\(.*\)\s*->\s*[\w.]*$/.test(before)) return true;
-    if (lambdaHeader.test(before)) return true;
-  }
-
-  // Require context for prose. Bare keys, quoted values and opaque strings
-  // remain ambiguous, including a session mapping with no inline value.
-  if (/^session$/i.test(name) && /\b(?:the|this|a|each|every|next|last|current|previous|during|of|in)\s+$/i.test(before)) {
-    return /^[a-z]+(?:[ ,]+[a-z]+)+[.!?]?$/i.test(after) || /^(?:started|ended|expired|closed)\.?$/i.test(after);
-  }
-  if (!/^signature$/i.test(name)) return false;
-  const signature = after.match(functionSignature);
-  return !!(signature?.[1] || signature?.[2]); // function name or return type
+  if (hasAuthPart(name)) return 'assignment';
+  if (sensitive.test(name)) return onlyBenignParts(name) ? 'benign' : 'assignment';
 }
 
 function* assignments(line) {
@@ -124,7 +128,6 @@ function* assignments(line) {
     let kind = assignmentKind(name);
     if (!kind) continue;
     const start = index + prefix.length;
-    if (separator === ':' && !/["'\]]/.test(prefix) && nonAssignmentColon(line, index, name, start)) continue;
     if (kind === 'assignment' && prefix === name + '=' && (!index || /[\s;&?"'`]/.test(line[index - 1]))) {
       const earlier = line.search(pairStart);
       if (nextPair.test(line.slice(start)) || (earlier >= 0 && earlier < index && /[;&]/.test(line[index - 1]))) {
@@ -266,9 +269,20 @@ function maskAssignments(line, strict, state, hit) {
   const assignmentLine = siblingKey.test(body) || siblingAssignment.test(body);
   if (!gap && state.waiting.length) resumeValues(state, indent, assignmentLine);
 
+  // A validated expression can compare a variable named token. Its equality
+  // operator is not an assignment. String literals still pass every token scan.
+  const keys = [...assignments(line)].filter(key =>
+    !(state.expression && key.separator === '=' && line[key.start] === '='));
+  let hideLine = false;
   // Advance every region on the original line, even when another region
   // already hides it. All masks run to end of line, so the earliest wins.
   state.regions = state.regions.filter(region => {
+    if (region.suite) {
+      if (indent === line.length) return true;
+      // The generic scanner cannot disambiguate quotes in comments or
+      // nested Python strings. Stop releasing lines at a possible multiline literal.
+      if (indent <= region.base || /"""|'''|#.*["'`]|\\$/.test(line)) region.suite = false;
+    }
     let hide = leading;
     if (region.awaitingValue) {
       region.awaitingValue = false;
@@ -281,7 +295,12 @@ function maskAssignments(line, strict, state, hit) {
       }
     }
     if (indent === line.length) return unfinished(region);
+    // Only release a self-contained statement in an indented Python body.
+    // Keep scanning quotes, continuations and overlapping masks as usual.
+    const readable = region.suite && !keys.length && !unfinished(region) && simpleStatement(body.trimEnd());
     if (!advance(region, line, indent, hide)) return false;
+    if (readable && !unfinished(region)) return true;
+    hideLine = true;
     if (region.pending) {
       hit(region.pending);
       delete region.pending;
@@ -289,16 +308,19 @@ function maskAssignments(line, strict, state, hit) {
     return true;
   });
   if (indent === line.length) return line;
-  let cut = state.regions.length ? indent : line.length;
-  // A validated expression can compare a variable named token. Its equality
-  // operator is not an assignment. String literals still pass every token scan.
-  const keys = [...assignments(line)].filter(key =>
-    !(state.expression && key.separator === '=' && line[key.start] === '='));
+  let cut = hideLine ? indent : line.length;
   for (const key of keys) {
     const { name, kind, start, separator } = key;
+    // Keep benign matches in the count so a second key cannot gain the
+    // single-expression exemption in code mode.
+    if (kind === 'benign') continue;
     const region = { stack: [], go: state.go, base: indent };
     state.regions.push(region);
     const tail = line.slice(start);
+    if (kind === 'assignment' && keys.length === 1 && separator === ':' &&
+        (!tail || (tail.startsWith('#') && !/["'`]/.test(tail))) && suiteHeader.test(line.slice(indent, start))) {
+      region.suite = true;
+    }
     const value = tail.trimEnd().replace(/[,;]$/, '').trimEnd();
     if (!value || (kind !== 'header' && exempt(value))) {
       region.more = !tail && separator !== ':';

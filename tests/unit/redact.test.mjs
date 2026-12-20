@@ -150,43 +150,91 @@ test('embedded headers, nested templates, Go raw strings and subscript assignmen
 });
 
 function checkStatements(cases) {
-  for (const [statement, masked] of cases) {
+  for (const [statement, strictText, codeText = strictText] of cases) {
     const input = statement + '\nkeep()';
-    const expected = masked + '\nkeep()';
-    for (const options of [identity, code]) {
+    for (const [options, masked] of [[identity, strictText], [code, codeText]]) {
+      const expected = masked + '\nkeep()';
       assert.equal(redactText(input, options).text, expected);
       assert.equal(addedDiffText(input, options), expected);
     }
   }
 }
 
-test('assignment names distinguish prose and identifiers from credentials', () => {
-  const readable = ['3 days passed: allowed', 'passes: allowed', 'passing: allowed', 'passage: open',
-    'passenger: seated', 'secretary: present', 'cookies policy: enabled', 'tokens used: 7702',
-    'In this session: we review changes.', 'Function signature: add(x, y) -> int',
-    'signature: (a, b) => number', 'isPassing = "yes please"', 'tokenizer: ready', 'bypass: allowed'];
+test('only complete benign name parts excuse sensitive substrings', () => {
+  const benign = ['passed', 'passes', 'passing', 'passage', 'passages', 'passenger', 'passengers', 'passive',
+    'passion', 'passport', 'bypass', 'compass', 'secretary', 'secretaries', 'tokenizer', 'tokenize', 'tokenized',
+    'tokenization', 'isPassing', 'PASSED_COUNT', 'my-compass', 'v2Tokenizer', 'bypassPassed'];
   const keys = ['pass', 'passwords', 'passwd', 'passphrase', 'db_pass', 'userPassword', 'PASSWORD2',
     'dbpassword', 'dbpass', 'session', 'sessionid', 'signature', 'cookies', 'tokens', 'refreshToken',
-    'client-secret', 'apiKey', 'credentials', 'private_key', 'dsn', 'auth', 'sessionToken', 'apitoken'];
+    'client-secret', 'apiKey', 'credentials', 'private_key', 'dsn', 'auth', 'sessionToken', 'apitoken',
+    'storepass', 'keypass', 'requirepass', 'authpass', 'LDAPPASS', 'MONGOPASS', 'passwort', 'passwrd',
+    'tokenstring', 'secretstring', 'TOKENPROD', 'passed_token', 'bypassSecret', 'passedPassword',
+    'tokenPassed', 'passedAuth', 'passed2secret', 'client_secretary', 'bypassWord', 'bypassEcret',
+    'unpassed', 'passengersx', 'tokenizers', 'secretaryship'];
   checkStatements([
-    ...readable.map(line => [line, line]),
-    ...keys.map(key => [key + ': "' + fake + '"', key + ': ' + marker]),
+    ...benign.map(key => [key + ' = "allowed"', key + ' = "allowed"']),
+    ...keys.flatMap(key => [
+      [key + ' = ' + fake, key + ' = ' + marker],
+      [key + ': "' + short + '"', key + ': ' + marker],
+      ['"' + key + '": "' + short + '"', '"' + key + '": ' + marker]
+    ]),
+    ['3 days passed: allowed', '3 days passed: allowed'],
     ['3 days passed: allowed, db_pass = "' + short + '"', '3 days passed: allowed, db_pass = ' + marker],
-    ['In this session: ' + fake, 'In this session: ' + marker],
-    ['signature: ' + fake, 'signature: ' + marker]
+    ['passed: allowed, password = ' + short, 'passed: allowed, password = ' + marker]
   ]);
 });
 
-test('Python suite headers leave the body readable while assignments and YAML values stay masked', () => {
+test('digits on either side of auth mark a name boundary in text and diffs', () => {
+  const masked = ['DB_AUTH1', 'auth2', 'auth1Key', '2auth_key', 'app1authKey'];
+  const readable = ['author', 'authority', 'oauthor'];
+  for (const path of ['config/app.yaml', 'src/db.py', 'src/db.js']) {
+    const options = { ...identity, path };
+    for (const name of [...masked, ...readable]) {
+      const prefix = path.endsWith('.yaml') ? name + ': ' : 'config["' + name + '"] = ';
+      const input = prefix + '"' + short + '"';
+      const expected = masked.includes(name) ? prefix + marker : input;
+      assert.equal(redactText(input, options).text, expected, path + ' ' + name);
+      assert.equal(addedDiffText(input, options), expected, path + ' ' + name);
+    }
+  }
+});
+
+test('prose and function signatures use the usual strict and code value rules', () => {
+  checkStatements([
+    ['cookies policy: enabled', 'cookies policy: enabled'],
+    ['tokens used: 7702', 'tokens used: 7702'],
+    ['In this session: we review changes', 'In this session: ' + marker, 'In this session: we review changes'],
+    ['Function signature: add(x, y) -> int', 'Function signature: ' + marker, 'Function signature: add(x, y) -> int'],
+    ['signature: (a, b) => number', 'signature: ' + marker, 'signature: (a, b) => number'],
+    ['In this session: ' + fake, 'In this session: ' + marker],
+    ['signature: ' + fake, 'signature: ' + marker],
+    ['signature: f()\n    "' + short + '"', 'signature: ' + marker + '\n    ' + marker, 'signature: f()\n    ' + marker]
+  ]);
+});
+
+test('complete Python headers leave ordinary statements readable but keep masking literals and secrets', () => {
+  const header = 'async with x.session() as session:';
   const headers = ['with db() as session:', 'async with self.store._db.session() as session:',
     'for token in tokens:', 'async for x in session:', 'if token:', 'while self.token:',
-    'def read(user: User) -> Token:', 'class Session:', 'except Error as token:', 'elif token:  # retry',
-    'match session:', 'case token:', 'lambda token:', 'fn = lambda token:'];
+    'def read(user: User) -> Token:', 'class Session:', 'except Error as token:', 'match session:', 'case token:'];
   const body = '\n    use(session)';
+  const ordinary = header + '\n    result = await session.execute(query)\n    return result';
+  const hidden = '\n    ' + marker;
   checkStatements([
     ...headers.map(header => [header + body, header + body]),
-    ['with db() as session:\n    password = "' + short + '"' + body,
-      'with db() as session:\n    password = ' + marker + body],
+    [ordinary, ordinary],
+    ['elif token:  # retry' + body, 'elif token:  ' + marker + body, 'elif token:  # retry' + body],
+    [header + ' "' + short + '"' + body, header + ' ' + marker + hidden],
+    [header + ' ' + fake + body, header + ' ' + marker + hidden],
+    [header + ' # "' + short + '"' + body, header + ' ' + marker + hidden],
+    ...['password = "' + short + '"', 'storepass = ' + short, 'log("' + short + '")', "'" + short + "'", fake, 'x = ' + fake]
+      .map(line => [header + body + '\n    ' + line + body, header + body + hidden + body]),
+    [header + body + '\n\n    return "' + short + '"', header + body + '\n' + hidden],
+    [header + '\n    note = """' + body + '\n    """' + body, header + hidden.repeat(4)],
+    [header + '\n    note = f"""{f("""' + body + '\n    """)}"""', header + hidden.repeat(3)],
+    [header + body + '\n    # """\n    note = """' + body + '\n    """  # """', header + body + hidden.repeat(4)],
+    ...['lambda token:', 'fn = lambda token:', 'if check(token:', 'if check("x") and token:']
+      .map(line => [line + body, line + hidden]),
     ['if check({"token":\n    "' + short + '"}):' + body,
       'if check({"token":\n    ' + marker + '\n    ' + marker],
     ...['session:', 'token:', '  - session:', '  "token":'].map(key => [key + '\n    ' + fake, key + '\n    ' + marker])
