@@ -1,10 +1,10 @@
 import { h, icon } from '../core/dom.js';
 import { renderRich, renderLabel, dataText } from '../core/rich.js';
-import { boundFlow, cursorAt } from '../core/cursors.js';
+import { boundFlow, cursorAt, cursorBasis } from '../core/cursors.js';
 import { seekStep } from '../core/actions.js';
 import { pickText } from '../shared/text.js';
 import { dependencies, dependents } from '../shared/index.js';
-import { defaultStatus, effectiveBasis } from '../shared/evidence.js';
+import { effectiveStatus } from '../shared/evidence.js';
 import { parseRef } from '../shared/refs.js';
 import { renderBlocks } from './blocks.js';
 import { renderCode } from './code-view.js';
@@ -17,11 +17,6 @@ import { targetInputs } from './whatif.js';
 
 function list(value) {
   return Array.isArray(value) ? value : value == null ? [] : [value];
-}
-
-function evidence(item, doc, basis) {
-  const disk = list(item.refs).some(ref => doc.rendered?.sources?.[parseRef(ref)?.src]?.origin === 'disk');
-  return item.status ?? defaultStatus(basis, disk) ?? 'unknown';
 }
 
 function labels(cursor, key, id, lang) {
@@ -45,11 +40,10 @@ export function describeItem(state, stage) {
   const pane = state.paneKeys.length ? state.focusPane[state.viewId] ?? 0 : 0;
   const cursor = cursorAt(state, state.paneKeys[pane]);
   const view = doc.views.find(v => v.id === state.viewId);
-  const scenario = cursor?.flow?.scenarios.find(s => s.id === cursor.scenarioId);
-  const basis = effectiveBasis(doc, { scenario, flow: cursor?.flow, view });
+  const basis = cursorBasis(state, cursor);
   if (selection.type !== 'entity') {
     const desc = stage.panes()[state.split ? pane : 0]?.invoke('describe', selection);
-    if (desc && selection.type !== 'group') return { ...desc, status: evidence(desc, doc, basis) };
+    if (desc && selection.type !== 'group') return { ...desc, status: effectiveStatus(desc, doc, basis) ?? 'unknown' };
     return desc ?? null;
   }
   const { id } = selection;
@@ -74,7 +68,7 @@ export function describeItem(state, stage) {
     if (entity[key]?.length) sections.push({ title: strings[lang][level === 4 ? 'item.internals' : 'item.advanced'],
       blocks: entity[key], open: view.level === level });
   }
-  return { title: entity.name, kind: entity.kind, status: evidence(entity, doc, basis), note: entity.note,
+  return { title: entity.name, kind: entity.kind, status: effectiveStatus(entity, doc, basis) ?? 'unknown', note: entity.note,
     refs: entity.refs, sections, where: usage && { views: usage.views, files: usage.files,
       fails: usage.failures.map(f => f.scenarioId),
       steps: usage.steps.map(item => ({ scenario: item.scenarioId, step: item.stepId })) } };

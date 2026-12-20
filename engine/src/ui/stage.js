@@ -1,7 +1,10 @@
 import { h } from '../core/dom.js';
+import { hasSize } from '../core/measure.js';
 import { colors } from '../core/theme.js';
 import { renderRich } from '../core/rich.js';
-import { cursorAt, cursorHandle, playerFor } from '../core/cursors.js';
+import { cursorAt, cursorBasis, cursorHandle, playerFor } from '../core/cursors.js';
+import { evidenceLabel } from '../shared/evidence.js';
+import { basisBadge } from './status.js';
 import { focusOwner } from '../core/actions.js';
 import { viewError } from './errors.js';
 
@@ -50,18 +53,19 @@ export function createStage(el, store, runtime) {
   let mounted = [];
   const figures = new Set();
 
-  function mount(target, viewDef, mode, key) {
+  function mount(target, viewDef, mode, key, parent = ctx) {
     const toolMenu = mode !== 'figure' && h('div', { class: 'vx-view-tools' });
+    const context = mode === 'pane' ? Object.create(parent) : parent;
     const host = {
-      toolMenu, doc, viewDef, mode, ctx, motion, sandbox, colors, layoutCache, measure: runtime.measure,
+      toolMenu, doc, viewDef, mode, ctx: context, motion, sandbox, colors, layoutCache, measure: runtime.measure,
       actions: { ...actions, select: (sel, origin = 'reader') => actions.select({ sel, origin }),
         pickScenario: (key, scenario) => actions.pickScenario({ key, scenario }),
         input: (key, id, raw) => actions.input({ key, id, raw }) },
       cursor: id => cursorHandle(store, mode === 'pane' ? key : id ?? key),
-      renderRich: (text, scope) => renderRich(text, ctx, scope),
+      renderRich: (text, scope) => renderRich(text, context, scope),
       t: ctx.t, tx: ctx.tx, checkDom: (node, panSurface) => checkDom(node, viewDef.id, panSurface)
     };
-    let instance;
+    let instance, paneBadge;
     function invoke(name, ...args) {
       try {
         if (name === 'mount') instance = views[viewDef.type].view.create(host);
@@ -73,20 +77,48 @@ export function createStage(el, store, runtime) {
         instance = null;
       }
     }
+    function labelPane() {
+      const state = store.get();
+      const basis = cursorBasis(state, cursorAt(state, key));
+      const label = evidenceLabel({ basis, enclosing: parent.evidence });
+      context.evidence = label ?? parent.evidence;
+      paneBadge?.remove();
+      paneBadge = basisBadge(label, context);
+      if (paneBadge) target.before(paneBadge);
+    }
     target.dataset.vxView = viewDef.id;
     target.classList.toggle('vx-scroll-stage', viewDef.type === 'notes');
+    if (mode === 'pane') labelPane();
     invoke('mount', target);
-    return { invoke, key, target, toolMenu, supports: method => typeof instance?.[method] === 'function',
+    return { invoke, key, target, toolMenu, ctx: context, labelPane, supports: method => typeof instance?.[method] === 'function',
       cancel() { motion.cancel(host); }, dispose() { invoke('unmount'); motion.cancel(host); } };
   }
 
-  function mountFigure(target, id) {
+  function mountFigure(target, id, parent) {
     const view = doc.views.find(v => v.id === id);
-    if (view && views[view.type]?.schema.figure) figures.add(mount(target, view, 'figure'));
+    if (!view || !views[view.type]?.schema.figure) return;
+    // Blocks create their figures before attaching them. Wait for a real
+    // viewport before plotting a chart, tracing a frame or sizing a canvas.
+    let handle;
+    const pending = new Set();
+    const observer = new ResizeObserver(() => {
+      if (!target.isConnected || !hasSize(target)) return;
+      if (!handle) handle = mount(target, view, 'figure', undefined, parent);
+      else handle.invoke('update', new Set(['size', ...pending]));
+      pending.clear();
+    });
+    observer.observe(target);
+    figures.add({ target,
+      update(changed) {
+        if (!handle) return;
+        if (hasSize(target)) handle.invoke('update', changed);
+        else for (const field of changed) pending.add(field);
+      },
+      dispose() { observer.disconnect(); handle?.dispose(); } });
   }
 
   function stackPanes() {
-    if (!store.get().split) return;
+    if (!store.get().split || !el.clientWidth) return;
     const minimum = Math.max(0, ...mounted.map(item => item.invoke('minimumWidth') ?? 0));
     el.classList.toggle('vx-stacked', minimum * mounted.length > el.clientWidth);
   }
@@ -120,13 +152,14 @@ export function createStage(el, store, runtime) {
       if (state.viewport !== old.viewport || state.collapsed !== old.collapsed) changed.add('local');
       if (state.filter !== old.filter || focusOwner(state) !== focusOwner(old) || state.tour !== old.tour) changed.add('focus');
       if (changed.size) for (const handle of mounted) {
+        if (state.split && (changed.has('lang') || changed.has('cursor'))) handle.labelPane();
         handle.target.setAttribute('aria-label', ctx.tx(view.title).s);
         if (changed.has('pos') || changed.has('cursor') || changed.has('inputs')) handle.cancel();
         handle.invoke('update', changed);
       }
       for (const handle of figures) {
         if (!handle.target.isConnected) { handle.dispose(); figures.delete(handle); }
-        else if (changed.size) handle.invoke('update', changed);
+        else if (changed.size) handle.update(changed);
       }
     }
     stackPanes();

@@ -1,5 +1,10 @@
 import { h, on } from './dom.js';
 
+/** @param {HTMLElement} el */
+export function hasSize(el) {
+  return el.clientWidth > 0 && el.clientHeight > 0;
+}
+
 /**
  * Both labels participate in sizing, including when the shorter one is visible.
  * Each bdi can contain technical runs prepared by the text renderer.
@@ -57,7 +62,7 @@ export function createMeasure(relayout) {
       if (!size) {
         // Layout dimensions exclude the current pan/zoom transform.
         size = { width: el.offsetWidth, height: el.offsetHeight };
-        cache.set(el, size);
+        if (size.width && size.height) cache.set(el, size);
       }
       result.set(id, size);
     }

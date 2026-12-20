@@ -1,9 +1,10 @@
 import { h, svg, icon } from '../../core/dom.js';
+import { hasSize } from '../../core/measure.js';
 import { rovingTabindex } from '../../core/a11y.js';
 import { dataText, renderLabel } from '../../core/rich.js';
-import { effectiveBasis } from '../../shared/evidence.js';
+import { effectiveBasis, effectiveStatus, evidenceLabel } from '../../shared/evidence.js';
 import { own } from '../../shared/shapes.js';
-import { basisBadge, itemBadge, outcomeBadge, paneBadge } from '../../ui/status.js';
+import { basisBadge, combinedEvidence, outcomeBadge, statusBadge } from '../../ui/status.js';
 import { button } from '../../ui/topbar.js';
 import { renderJson } from '../../ui/json-view.js';
 import { caption } from '../../ui/caption.js';
@@ -11,6 +12,7 @@ import { nodeFace } from '../graph/card.js';
 import { layout } from '../graph/layout.js';
 import { intersects } from '../graph/route.js';
 import { marksAt, beatPlayer } from '../graph/packets.js';
+import { participants } from '../sequence/model.js';
 import { compareModel, graphUnion } from './model.js';
 
 // Measure the actual labels, marks and evidence before routing. For an
@@ -52,15 +54,38 @@ function arrow(path, edge, change) {
   return el;
 }
 
+// Each child compares against the badge in its own header, falling back
+// to the enclosing label when the header has none.
+function paneEvidence(host, pane, sides = []) {
+  const { doc, ctx } = host;
+  const { def, cursor } = pane;
+  const flow = own(doc.flows, def.flow);
+  const scenario = flow?.scenarios.find(s => s.id === cursor?.scenarioId);
+  const basis = effectiveBasis(doc, { flow, scenario, view: def });
+  const items = [];
+  if (!basis) {
+    for (const side of sides) items.push(...side.nodes, ...side.edges);
+    if (def.type === 'sequence') {
+      for (const lane of participants(def, flow, doc.entities)) items.push(lane.entity);
+    }
+    if (cursor?.resolution) items.push(...cursor.resolution.steps);
+    if (def.spans || def.stages) items.push(...(def.spans ?? def.stages));
+  }
+  const label = evidenceLabel({ basis, enclosing: ctx.evidence,
+    statuses: items.map(item => effectiveStatus(item, doc, basis)) });
+  return { ctx: { ...ctx, basis, evidence: label ?? ctx.evidence },
+    badge: basis ? basisBadge(label, ctx) : statusBadge(label, ctx) };
+}
+
 // Compact graph projection. Empty slots have no control, label or selection
 // target. Both projections and the overlay use the same world coordinates.
-function graphControls(host, family, side, overlay, flow) {
-  const { ctx, actions, t, tx, doc } = host;
+function graphControls(host, family, side, evidence, overlay, flow) {
+  const { actions, t, tx, doc } = host;
+  const { ctx } = evidence;
   const changeView = host.viewDef.type === 'changes';
   const controls = new Map();
   const declarations = new Map((doc.legend ?? []).map(item => [item.key, item]));
   const refs = item => item.from ? item.refs : own(doc.entities, item.id)?.refs;
-  const evidence = paneBadge([...side.nodes, ...side.edges], ctx, refs);
   function status(type, id) {
     if (type === 'group' || overlay && overlay !== 'both') return 'unchanged';
     const change = family.status(type, id);
@@ -80,11 +105,14 @@ function graphControls(host, family, side, overlay, flow) {
     const custom = declarations.get(item.kind);
     const face = type === 'node' && nodeFace(item, custom, custom?.label ?? t('graph.' + item.kind), ctx);
     const marker = mark(change);
+    const members = overlay === 'both' ? family.sides.map(s =>
+      type === 'node' ? s.index.nodes.get(id) : s.byKey.get(id)).filter(Boolean) : [item];
+    const claim = type === 'group' ? { badges: [] } : combinedEvidence(members, ctx, refs);
     const el = button('pane-select', name, () => actions.select({ type: key, id }), {
       class: face ? 'vc-node vg-node' : 'vc-' + type, dir: ctx.dir,
-      dataset: { vxAction: 'pane-select', ...data, vxChange: change, vxStatus: item.status ?? '', hue: face?.hue }
+      dataset: { vxAction: 'pane-select', ...data, vxChange: change, vxStatus: claim.status ?? '', hue: face?.hue }
     }, face?.tile, face?.copy ?? (label ? h('span', { class: 'vc-name' }, renderLabel(label, ctx)) : icon('arrow')),
-    !evidence && itemBadge(item.status, ctx, refs(item)), marker, flow && h('span', { class: 'vc-badges' }));
+    ...claim.badges, marker, flow && h('span', { class: 'vc-badges' }));
     if (marker) el.setAttribute('aria-label', name + ' · ' + marker.textContent);
     controls.set(id, el);
   }
@@ -192,9 +220,8 @@ function paneHeader(host, pane, ended) {
   const { def, cursor, values } = pane;
   const flow = own(doc.flows, def.flow);
   const scenario = flow?.scenarios.find(s => s.id === cursor?.scenarioId);
-  const basis = effectiveBasis(doc, { flow, scenario, view: def });
   const head = h('header', { class: 'vc-header' }, h('strong', null, renderLabel(pane.title(), ctx)),
-    basis !== ctx.basis && basisBadge(basis, ctx), pane.graph?.evidence ?? pane.instance?.paneEvidence);
+    pane.evidence.badge);
   if (scenario) head.append(h('div', { class: 'vc-scenario', dataset: { vxOutcome: scenario.outcome, vxEnded: ended } },
     ended ? outcomeBadge(scenario.outcome, ctx) : icon(scenario.outcome), renderLabel(scenario.title, ctx)));
   for (const [key, value] of Object.entries(values ?? {})) {
@@ -209,7 +236,7 @@ function paneHeader(host, pane, ended) {
 }
 
 function footer(host, pane, position) {
-  const { doc, viewDef, ctx, actions } = host;
+  const { doc, viewDef, actions } = host;
   const { cursor, def } = pane;
   const { pos, count } = position;
   if (!count) return;
@@ -221,7 +248,7 @@ function footer(host, pane, position) {
   const state = { doc, viewId: viewDef.id, paneKeys: [pane.key] };
   const current = { kind: 'flow', flow, flowId: def.flow, key: cursor.key, scenarioId: cursor.scenarioId,
     inputs: cursor.inputs, mode: cursor.mode, resolution: cursor.resolution, pos };
-  const ui = { ctx, paneEvidence: pane.instance?.paneEvidence, actions: { ...actions, select: ({ sel }) => actions.select(sel),
+  const ui = { ctx: pane.evidence.ctx, actions: { ...actions, select: ({ sel }) => actions.select(sel),
     steps: () => actions.setOverlay('steps'), pickScenario: ({ key, scenario }) => actions.pickScenario(key, scenario) } };
   const line = caption(state, current, ui);
   if (pos < 0) line.prepend(h('bdi', { class: 'vx-counter', dir: 'ltr' }, '0 / ', count, ' '));
@@ -289,6 +316,9 @@ export function createPanes(host, panes, options) {
   }
 
   function render() {
+    // A changes view can itself be inside a hidden comparison tab.
+    // Its sizing bin must be measurable before graph geometry is built.
+    if (!hasSize(root)) return;
     dispose();
     content.replaceChildren();
     controls.replaceChildren();
@@ -307,23 +337,28 @@ export function createPanes(host, panes, options) {
           i ? panes[i - 1].title() : t('changes.both')));
       }
       controls.append(filters);
-      const projections = [family.union, ...family.sides].map((side, i) =>
-        graphControls(host, family, side, ['both', 'before', 'after'][i]));
+      const projections = [family.union, ...family.sides].map((side, i) => {
+        const evidence = i ? paneEvidence(host, graphs[i - 1], [side]) :
+          paneEvidence(host, { def: view }, family.sides);
+        return graphControls(host, family, side, evidence, ['both', 'before', 'after'][i]);
+      });
       const projection = projections[overlay === 'both' ? 0 : overlay === 'before' ? 1 : 2];
-      if (projection.evidence) controls.append(projection.evidence);
+      if (projection.evidence.badge) controls.append(projection.evidence.badge);
       const instance = compactGraph(host, projection, geometry(root, family.union, projections), overlay, options.related);
       instances.push(instance);
       instance.mount(content);
       instance.update(new Set());
     } else {
       const projections = graphs.map((pane, i) => {
-        pane.graph = graphControls(host, family, family.sides[i], null, own(host.doc.flows, pane.def.flow));
+        pane.evidence = paneEvidence(host, pane, [family.sides[i]]);
+        pane.graph = graphControls(host, family, family.sides[i], pane.evidence, null, own(host.doc.flows, pane.def.flow));
         return pane.graph;
       });
       const aligned = family && view.align !== false && geometry(root, family.union, projections);
       const tabs = h('div', { class: 'vc-tabs' });
       if (panes.length > 2) controls.append(tabs);
       for (const [i, p] of panes.entries()) {
+        if (!p.graph) p.evidence = paneEvidence(host, p);
         const body = h('div', { class: 'vc-body', dataset: { vxView: p.def.id } });
         p.foot = h('footer', { class: 'vx-pane-caption' });
         p.el = h('section', { class: 'vc-pane', style: { '--vc-hue': 'var(--' + p.hue + '-ink)' },
@@ -349,14 +384,14 @@ export function createPanes(host, panes, options) {
   }
 
   function update(changed) {
-    if (changed.has('lang')) return render();
+    if (!instances.length || changed.has('lang') || changed.has('cursor')) return render();
     if (mode !== 'side') {
       for (const instance of instances) instance.update(changed);
       return;
     }
     const { positions } = projection();
     const minimum = Math.max(0, ...panes.map(p => p.instance.minimumWidth?.() ?? 0));
-    content.classList.toggle('vc-stacked', minimum > 0 &&
+    if (content.clientWidth) content.classList.toggle('vc-stacked', minimum > 0 &&
       (minimum + 2) * panes.length + 12 * (panes.length - 1) > content.clientWidth);
     for (const [i, p] of panes.entries()) {
       if (p.graph) p.instance.update(changed, p.cursor);
@@ -367,7 +402,7 @@ export function createPanes(host, panes, options) {
   }
 
   function player() {
-    if (!stream || mode !== 'side') return null;
+    if (!stream || mode !== 'side' || !instances.length) return null;
     const players = panes.map(p => p.cursor?.resolution ? beatPlayer(p.cursor, host) : p.instance.player?.()).filter(Boolean);
     const { count, pos, diverge } = projection();
     if (!count) return null;
@@ -399,6 +434,7 @@ export function createPanes(host, panes, options) {
     focusOrder: () => [...new Set(instances.flatMap(v => v.focusOrder?.() ?? []))],
     describe(sel) { return options.describe?.(sel) ?? instances.map(v => v.describe?.(sel)).find(Boolean); },
     reveal(id) {
+      if (!hasSize(root)) return null;
       if (options.related?.(id) && host.selection?.type === 'file' && mode !== 'files') {
         mode = 'files';
         render();
@@ -407,7 +443,8 @@ export function createPanes(host, panes, options) {
         const found = panes.findIndex(p => p.instance.focusOrder?.().includes(id));
         if (found >= 0 && !panes[tab].instance.focusOrder?.().includes(id)) selectTab(found);
       }
-      for (const instance of instances) {
+      for (const [i, instance] of instances.entries()) {
+        if (mode === 'side' && !hasSize(panes[i].el)) continue;
         const rect = instance.reveal?.(id);
         if (rect) return rect;
       }

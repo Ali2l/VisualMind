@@ -2,13 +2,15 @@ import { h, icon, mml } from '../core/dom.js';
 import { plainText, renderLabel, renderLink, renderRich, visibleText } from '../core/rich.js';
 import { DEFAULT_FIGURE_HEIGHT } from '../shared/caps.js';
 import { parseRef } from '../shared/refs.js';
-import { itemBadge, basisBadge } from './status.js';
+import { itemBadge, localBasisBadge } from './status.js';
 import { renderCode } from './code-view.js';
 import { renderJson } from './json-view.js';
 
 /**
  * @typedef {object} ComponentContext
  * @property {object} doc Resolved document
+ * @property {string|null} [basis] Basis used for inherited item statuses
+ * @property {string|null} [evidence] Label displayed by the enclosing page or pane
  * @property {'ar'|'en'} lang
  * @property {'rtl'|'ltr'} dir
  * @property {(key:string,params?:object)=>string} t
@@ -18,7 +20,7 @@ import { renderJson } from './json-view.js';
  *   openSource:(ref:unknown)=>void,pickScenario:(flow:string,scenario:string)=>void,
  *   seekStep:(flow:string,scenario:string,step:string)=>void,showTerm:(id:string)=>void}} actions
  * @property {boolean} externalLinks
- * @property {(el:HTMLElement,viewId:string)=>void} mountFigure
+ * @property {(el:HTMLElement,viewId:string,ctx:ComponentContext)=>void} mountFigure
  * @property {{get:(id:string)=>number[]|undefined,set:(id:string,value:number[])=>void}} checks
  */
 
@@ -89,7 +91,7 @@ function comparison({ before, after, marks, labels, title }, ctx) {
 function evidence(block, ctx) {
   const { title, basis } = block;
   const header = h('header', { class: 'vx-toolbar', dir: ctx.dir },
-    heading(title, ctx), basis !== ctx.basis && basisBadge(basis, ctx),
+    heading(title, ctx), localBasisBadge(basis, ctx),
     basis === 'illustrative' && h('span', null, ctx.t('log.illustrative')));
   const body = h('div', { class: 'vx-scroll', dir: 'ltr' });
   if (block.t === 'log') {
@@ -240,7 +242,7 @@ function content(block, ctx, path) {
         style: { blockSize: (block.height ?? DEFAULT_FIGURE_HEIGHT) + 'px' },
         dataset: { vxView: block.view }
       });
-      ctx.mountFigure(el, block.view);
+      ctx.mountFigure(el, block.view, ctx);
       return h('figure', null, el, h('button', {
         type: 'button', dataset: { vxAction: 'open-figure' }, onclick: () => ctx.actions.openView(block.view)
       }, ctx.t('figure.open')));

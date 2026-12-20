@@ -4325,9 +4325,11 @@ function cell(item, i, structure, ctx, scale, activate) {
 function connections(grid, edges, byKey) {
   const layer = svg('svg', { class: 'vx-algo-links', 'aria-hidden': true });
   const box = grid.getBoundingClientRect();
+  if (!box.width || !box.height) return;
   const points = new Map();
   for (const [key, button] of byKey) {
     const rect = button.querySelector('.vx-algo-face').getBoundingClientRect();
+    if (!rect.width || !rect.height) continue;
     points.set(key, { x: rect.x - box.x + rect.width / 2, y: rect.y - box.y + rect.height / 2,
       w: rect.width / 2, h: rect.height / 2 });
   }
@@ -4430,7 +4432,7 @@ function frameDetails(el, host, model, current) {
   for (const row of code.querySelectorAll('[data-vx-line]')) row.dataset.vxActive = active.has(Number(row.dataset.vxLine));
   const line = code.querySelector('[data-vx-active="true"]');
   const body = code.querySelector('.vx-scroll');
-  if (line && body) body.scrollTop = line.offsetTop - body.clientHeight / 2;
+  if (line && body?.clientHeight) body.scrollTop = line.offsetTop - body.clientHeight / 2;
 }
 
 function swap(host, cells) {
@@ -4626,25 +4628,84 @@ function defaultStatus(basis, hasDiskRef) {
   }
 }
 
+/** Resolve a claim independently of which badges happen to be visible.
+ * @param {object} item @param {object} doc @param {string|null} basis
+ * @returns {string|null}
+ */
+function effectiveStatus(item, doc, basis) {
+  const status = own(item, 'status');
+  if (status != null) return status;
+  if (basis !== 'code-derived') return defaultStatus(basis, false);
+  const refs = own(item, 'refs');
+  const sources = own(own(doc, 'rendered'), 'sources');
+  const disk = (Array.isArray(refs) ? refs : [refs]).some(ref => {
+    const src = typeof ref === 'string' ? parseRef(ref)?.src : own(ref, 'src');
+    return typeof src === 'string' && own(own(sources, src), 'origin') === 'disk';
+  });
+  return defaultStatus(basis, disk);
+}
+
+// Counts describe authored items once. Story steps and sequence lanes can
+// additionally inherit a different status in each bound view.
+function documentStatuses(doc) {
+  const statuses = new Set(Object.keys(evidenceCounts(doc)));
+  for (const view of list(doc, 'views')) {
+    const basis = effectiveBasis(doc, { view });
+    const type = own(view, 'type');
+    if (basis && (type === 'algorithm' || type === 'timeline' && list(view, 'events').length)) {
+      statuses.add(defaultStatus(basis, false));
+    }
+    for (const side of [view, own(view, 'before'), own(view, 'after')]) {
+      const id = own(side, 'flow');
+      const flow = id && own(own(doc, 'flows'), id);
+      for (const scenario of list(flow, 'scenarios')) {
+        const current = effectiveBasis(doc, { view, flow, scenario });
+        if (!current) continue;
+        const lanes = new Set(list(view, 'participants').map(p => typeof p === 'string' ? p : own(p, 'id')));
+        for (const step of list(scenario, 'steps')) {
+          if (own(step, 'use') !== undefined) continue;
+          if (type === 'sequence' && !own(view, 'participants')) {
+            for (const key of ['from', 'to', 'at']) if (own(step, key)) lanes.add(own(step, key));
+          }
+          statuses.add(effectiveStatus(step, doc, current));
+          for (const block of list(step, 'blocks')) {
+            if (own(block, 't') !== 'cards') continue;
+            for (const card of list(block, 'items')) statuses.add(effectiveStatus(card, doc, current));
+          }
+        }
+        for (const lane of lanes) statuses.add(effectiveStatus(own(own(doc, 'entities'), lane), doc, current));
+      }
+    }
+  }
+  return [...statuses];
+}
+
+/** A declared basis takes precedence over any consensus among its items.
+ * Only a label actually displayed by the parent can stand in for this one.
+ * @param {{doc?:object,basis?:string|null,status?:string|null,statuses?:(string|null)[],enclosing?:string|null}} options
+ * @returns {string|null} The label to render here, or null for no badge.
+ */
+function evidenceLabel({ doc, basis, status, statuses, enclosing }) {
+  let value = doc ? effectiveBasis(doc) : basis ?? status;
+  if (!value) {
+    const items = doc ? documentStatuses(doc) : statuses;
+    if (!items?.length || !items.every(s => s === items[0])) return null;
+    value = items[0];
+  }
+  return value && value !== enclosing ? value : null;
+}
+
 /** Count status-bearing elements once where written, excluding arbitrary payloads.
  * @param {object} doc @returns {Record<string,number>}
  */
 function evidenceCounts(doc) {
   const counts = Object.create(null);
-  const sources = own(own(doc, 'rendered'), 'sources');
   const entities = own(doc, 'entities');
   const basis = effectiveBasis(doc);
 
-  function diskRef(ref) {
-    const src = typeof ref === 'string' ? parseRef(ref)?.src : own(ref, 'src');
-    return typeof src === 'string' && own(own(sources, src), 'origin') === 'disk';
-  }
-
   function count(item, inherited) {
     if (!item || typeof item !== 'object') return;
-    const refs = own(item, 'refs');
-    const status = own(item, 'status') ?? defaultStatus(inherited,
-      Array.isArray(refs) ? refs.some(diskRef) : diskRef(refs));
+    const status = effectiveStatus(item, doc, inherited);
     if (typeof status === 'string') counts[status] = (counts[status] ?? 0) + 1;
   }
 
@@ -4672,6 +4733,7 @@ function evidenceCounts(doc) {
   }
   for (const view of list(doc, 'views')) {
     const current = effectiveBasis(doc, { view });
+    if (own(view, 'type') === 'chart') count(own(view, 'source'), current);
     for (const side of [view, own(view, 'before'), own(view, 'after')]) {
       for (const nodeItem of list(side, 'nodes')) {
         const id = typeof nodeItem === 'string' ? nodeItem : own(nodeItem, 'id');
@@ -4690,7 +4752,7 @@ function evidenceCounts(doc) {
   return counts;
 }
 
-return { effectiveBasis, defaultStatus, evidenceCounts };
+return { effectiveBasis, defaultStatus, effectiveStatus, evidenceLabel, evidenceCounts };
 })();
 
 // engine/src/views/custom/inputs.js
@@ -5063,7 +5125,7 @@ return { diffModel, renderDiffModel, renderDiff };
 // engine/src/ui/status.js
 const __vx_39 = (function () {
 const { h, icon } = __vx_0;
-const { defaultStatus } = __vx_34;
+const { effectiveStatus, evidenceLabel } = __vx_34;
 const { parseRef } = __vx_4;
 
 /** @typedef {import('./blocks.js').ComponentContext} ComponentContext */
@@ -5106,27 +5168,34 @@ function outcomeBadge(outcome, ctx) {
   return badge(scenarios.has(outcome) ? 'scenario' : 'outcome', outcome, ctx);
 }
 
-// The page names the current default. Keep exceptions and independently
-// checked references on the item, including in a different comparison pane.
-function itemBadge(status, ctx, refs, basis = ctx.basis) {
-  if (!status) return null;
-  const common = ctx.evidence ?? defaultStatus(basis, false);
-  if (status !== common) return statusBadge(status, ctx, refs);
-  if (status !== 'verified') return null;
-  return statusBadge(status, ctx, refs).querySelector('[data-vx-status="checked"]');
+// A renderer check belongs to the referenced item, even when the enclosing
+// label already says "verified".
+function itemBadge(value, ctx, refs, basis = ctx.basis) {
+  const status = effectiveStatus({ status: value, refs }, ctx.doc, basis);
+  const label = evidenceLabel({ status, enclosing: ctx.evidence });
+  if (label) return statusBadge(label, ctx, refs);
+  return rendererChecked(status, ctx, refs) ? badge('status', 'checked', ctx) : null;
 }
 
-// A shared status alone cannot justify a shared renderer check.
-function paneBadge(items, ctx, refs = item => item.refs) {
-  const first = items[0];
-  if (!first) return null;
-  const checked = rendererChecked(first.status, ctx, refs(first));
-  if (items.some(item => item.status !== first.status ||
-      rendererChecked(item.status, ctx, refs(item)) !== checked)) return null;
-  return itemBadge(first.status, ctx, refs(first));
+function localBasisBadge(basis, ctx) {
+  return basisBadge(evidenceLabel({ basis, enclosing: ctx.evidence }), ctx);
 }
 
-return { rendererChecked, statusBadge, basisBadge, outcomeBadge, itemBadge, paneBadge };
+// Collapsed edges and overlaid graph controls can stand for several claims.
+// Show distinct statuses together in a mixed group. A check on the combined
+// control requires checked references for every member.
+function combinedEvidence(items, ctx, refs = item => item.refs) {
+  const statuses = items.map(item => effectiveStatus(item, ctx.doc, ctx.basis));
+  const status = evidenceLabel({ statuses });
+  if (!status) {
+    const badges = [...new Set(statuses)].map(value => statusBadge(value, ctx)).filter(Boolean);
+    return { status, badges };
+  }
+  const checked = items.every(item => rendererChecked(status, ctx, refs(item)));
+  return { status, badges: [itemBadge(status, ctx, checked ? refs(items[0]) : null)].filter(Boolean) };
+}
+
+return { rendererChecked, statusBadge, basisBadge, outcomeBadge, itemBadge, localBasisBadge, combinedEvidence };
 })();
 
 // engine/src/shared/jsondiff.js
@@ -5638,13 +5707,15 @@ const { h, icon, mml } = __vx_0;
 const { plainText, renderLabel, renderLink, renderRich, visibleText } = __vx_7;
 const { DEFAULT_FIGURE_HEIGHT } = __vx_2;
 const { parseRef } = __vx_4;
-const { itemBadge, basisBadge } = __vx_39;
+const { itemBadge, localBasisBadge } = __vx_39;
 const { renderCode } = __vx_9;
 const { renderJson } = __vx_42;
 
 /**
  * @typedef {object} ComponentContext
  * @property {object} doc Resolved document
+ * @property {string|null} [basis] Basis used for inherited item statuses
+ * @property {string|null} [evidence] Label displayed by the enclosing page or pane
  * @property {'ar'|'en'} lang
  * @property {'rtl'|'ltr'} dir
  * @property {(key:string,params?:object)=>string} t
@@ -5654,7 +5725,7 @@ const { renderJson } = __vx_42;
  *   openSource:(ref:unknown)=>void,pickScenario:(flow:string,scenario:string)=>void,
  *   seekStep:(flow:string,scenario:string,step:string)=>void,showTerm:(id:string)=>void}} actions
  * @property {boolean} externalLinks
- * @property {(el:HTMLElement,viewId:string)=>void} mountFigure
+ * @property {(el:HTMLElement,viewId:string,ctx:ComponentContext)=>void} mountFigure
  * @property {{get:(id:string)=>number[]|undefined,set:(id:string,value:number[])=>void}} checks
  */
 
@@ -5725,7 +5796,7 @@ function comparison({ before, after, marks, labels, title }, ctx) {
 function evidence(block, ctx) {
   const { title, basis } = block;
   const header = h('header', { class: 'vx-toolbar', dir: ctx.dir },
-    heading(title, ctx), basis !== ctx.basis && basisBadge(basis, ctx),
+    heading(title, ctx), localBasisBadge(basis, ctx),
     basis === 'illustrative' && h('span', null, ctx.t('log.illustrative')));
   const body = h('div', { class: 'vx-scroll', dir: 'ltr' });
   if (block.t === 'log') {
@@ -5876,7 +5947,7 @@ function content(block, ctx, path) {
         style: { blockSize: (block.height ?? DEFAULT_FIGURE_HEIGHT) + 'px' },
         dataset: { vxView: block.view }
       });
-      ctx.mountFigure(el, block.view);
+      ctx.mountFigure(el, block.view, ctx);
       return h('figure', null, el, h('button', {
         type: 'button', dataset: { vxAction: 'open-figure' }, onclick: () => ctx.actions.openView(block.view)
       }, ctx.t('figure.open')));
@@ -6002,8 +6073,98 @@ function topbar(state, ui) {
 return { button, chapters, frameChapter, topbar };
 })();
 
-// engine/src/shared/flow.js
+// engine/src/core/measure.js
 const __vx_45 = (function () {
+const { h, on } = __vx_0;
+
+/** @param {HTMLElement} el */
+function hasSize(el) {
+  return el.clientWidth > 0 && el.clientHeight > 0;
+}
+
+/**
+ * Both labels participate in sizing, including when the shorter one is visible.
+ * Each bdi can contain technical runs prepared by the text renderer.
+ * @param {HTMLElement} ar
+ * @param {HTMLElement} en
+ * @param {'ar' | 'en'} lang
+ */
+function bilingualLabel(ar, en, lang) {
+  function setLang(active) {
+    ar.setAttribute('aria-hidden', String(active !== 'ar'));
+    en.setAttribute('aria-hidden', String(active !== 'en'));
+  }
+  ar.lang = 'ar';
+  ar.dir = 'rtl';
+  en.lang = 'en';
+  en.dir = 'ltr';
+  setLang(lang);
+  return { el: h('span', { class: 'vx-bilingual' }, ar, en), setLang };
+}
+
+/**
+ * Await ready once at boot. Mount all labels before read(), and invalidate
+ * after changing content or constraints. A visibility toggle needs no read.
+ * @param {() => void} relayout
+ */
+function createMeasure(relayout) {
+  let cache = new WeakMap();
+  let disposed = false;
+  let off;
+  const fonts = document.fonts;
+
+  function invalidate() {
+    cache = new WeakMap();
+  }
+
+  const ready = new Promise(resolve => {
+    const timer = setTimeout(resolve, 2000);
+    fonts.ready.then(() => {
+      clearTimeout(timer);
+      resolve();
+    });
+  }).then(() => {
+    if (disposed) return;
+    off = on(fonts, 'loadingdone', () => {
+      invalidate();
+      relayout();
+    }, { once: true });
+  });
+
+  /** @param {Map<string, HTMLElement>} elements */
+  function sizes(elements) {
+    const result = new Map();
+    for (const [id, el] of elements) {
+      let size = cache.get(el);
+      if (!size) {
+        // Layout dimensions exclude the current pan/zoom transform.
+        size = { width: el.offsetWidth, height: el.offsetHeight };
+        if (size.width && size.height) cache.set(el, size);
+      }
+      result.set(id, size);
+    }
+    return result;
+  }
+
+  return {
+    ready,
+    read(nodes, edgeLabels) {
+      return { nodes: sizes(nodes), edgeLabels: sizes(edgeLabels) };
+    },
+    invalidate,
+    destroy() {
+      disposed = true;
+      off?.();
+      invalidate();
+    }
+  };
+}
+
+return { hasSize, bilingualLabel, createMeasure };
+})();
+
+// engine/src/shared/flow.js
+const __vx_46 = (function () {
 const { MAX_SCENARIOS, MAX_STEPS, MIN_STEPS, MAX_SELECT_RULES, MIN_DURATION, MAX_DURATION, DEFAULT_DURATION, MIN_ATTEMPT, MAX_ATTEMPT, FIRST_ORDINAL } = __vx_2;
 const { isId, stepId, edgeKey } = __vx_3;
 const { defaultsOf, overlay } = __vx_14;
@@ -6653,12 +6814,12 @@ return { expandScenario, beatsOf, rulesOf, select, startCursor, pickScenario, re
 })();
 
 // engine/src/shared/normalize.js
-const __vx_46 = (function () {
+const __vx_47 = (function () {
 const C = __vx_2;
 const { own, record, list, registered, SHAPES, describe } = __vx_29;
 const { isId, stepId } = __vx_3;
 const { parseRef } = __vx_4;
-const { rulesOf, expandScenario } = __vx_45;
+const { rulesOf, expandScenario } = __vx_46;
 const { defaultStatus, effectiveBasis } = __vx_34;
 const { LANG_BY_EXT, GRAMMAR_BY_LANG } = __vx_8;
 
@@ -7076,7 +7237,7 @@ return { ORIGIN, detached, expressions, expandedPaths, templateFields, viewInfo,
 })();
 
 // engine/src/core/playback.js
-const __vx_47 = (function () {
+const __vx_48 = (function () {
 const { parseRich, pickText } = __vx_5;
 
 const speeds = [0.5, 1, 1.5, 2, 4];
@@ -7144,13 +7305,14 @@ return { speeds, beatDuration, createPlayback };
 })();
 
 // engine/src/core/cursors.js
-const __vx_48 = (function () {
-const { landing, resolve, select, startCursor } = __vx_45;
+const __vx_49 = (function () {
+const { landing, resolve, select, startCursor } = __vx_46;
 const { defaultsOf, overlay } = __vx_14;
+const { effectiveBasis } = __vx_34;
 const { own } = __vx_29;
-const { viewInfo } = __vx_46;
+const { viewInfo } = __vx_47;
 const { pickText } = __vx_5;
-const { beatDuration } = __vx_47;
+const { beatDuration } = __vx_48;
 
 const priority = ['error', 'retry', 'wait', 'warn', 'skip', 'info', 'ok'];
 
@@ -7294,6 +7456,19 @@ function inputCursors(state) {
   return state.paneKeys.length ? state.paneKeys.map(key => cursorAt(state, key)) : [cursorAt(state)].filter(Boolean);
 }
 
+/** Story cards and the steps list can describe a different view in each pane.
+ * @param {object} state @param {object} cursor
+ */
+function cursorBasis(state, cursor) {
+  const { doc, viewId } = state;
+  const current = doc.views.find(v => v.id === viewId);
+  const pane = current?.panes?.[cursor?.key.split('#')[1]];
+  const view = pane ? doc.views.find(v => v.id === pane.view) : current;
+  const flow = cursor?.flow;
+  const scenario = flow?.scenarios.find(s => s.id === cursor.scenarioId);
+  return effectiveBasis(doc, { view, flow, scenario });
+}
+
 /** @param {object} cursor @param {number} [pos] */
 function beatItems(cursor, pos = cursor.pos) {
   const source = cursor.resolution ?? cursor;
@@ -7350,19 +7525,17 @@ function cursorHandle(store, key) {
   };
 }
 
-return { firstView, boundFlow, reflow, recompute, activate, cursorAt, inputCursors, beatItems, severity, playerFor, cursorHandle };
+return { firstView, boundFlow, reflow, recompute, activate, cursorAt, inputCursors, cursorBasis, beatItems, severity, playerFor, cursorHandle };
 })();
 
 // engine/src/ui/caption.js
-const __vx_49 = (function () {
+const __vx_50 = (function () {
 const { h, icon } = __vx_0;
 const { dataText, renderLabel, renderRich, sentence } = __vx_7;
-const { beatItems } = __vx_48;
-const { expandScenario } = __vx_45;
+const { beatItems, cursorBasis } = __vx_49;
+const { expandScenario } = __vx_46;
 const { overlay } = __vx_14;
-const { effectiveBasis, defaultStatus } = __vx_34;
-const { parseRef } = __vx_4;
-const { viewInfo } = __vx_46;
+const { viewInfo } = __vx_47;
 const { itemBadge, outcomeBadge } = __vx_39;
 const { button } = __vx_44;
 
@@ -7433,7 +7606,7 @@ function narration(state, cursor) {
   const view = state.doc.views.find(v => v.id === state.viewId);
   const { flow } = cursor;
   const scenario = flow?.scenarios.find(s => s.id === cursor.scenarioId);
-  const basis = effectiveBasis(state.doc, { view, flow, scenario });
+  const basis = cursorBasis(state, cursor);
   const raw = new Map(flow ? expandScenario(flow, scenario.id).steps.map(s => [s.id, s]) : []);
   const inside = new Set(viewInfo(state.doc, view).elements.flatMap(e => [e.id, e.entity]));
   return { scenario, basis, raw, inside };
@@ -7493,12 +7666,10 @@ function caption(state, cursor, ui, source = narration(state, cursor), story = f
   for (const [index, item] of items.entries()) {
     const step = raw.get(item.id) ?? item;
     const scope = scopes.get(item.id) ?? cursor.inputs;
-    const disk = item.refs?.some(ref => state.doc.rendered?.sources?.[parseRef(ref)?.src]?.origin === 'disk');
-    const status = item.status ?? defaultStatus(basis, disk);
     const line = h('section', { class: 'vx-caption-line', dataset: { vxStep: item.id ?? pos } },
       h('div', { class: 'vx-choices' },
         item.outcome && item.outcome !== 'ok' && outcomeBadge(item.outcome, ctx),
-        !ui.paneEvidence && itemBadge(status, ctx, item.refs, basis),
+        itemBadge(item.status, ctx, item.refs, basis),
         item.attempt && sentence('caption.attempt', { n: item.attempt }, ctx)),
       !story && h('strong', null, titles[index]));
     // A built-in frame's narration already supplies its card title. Keep
@@ -7529,7 +7700,7 @@ return { note, narration, stepTitles, caption };
 })();
 
 // engine/src/views/graph/card.js
-const __vx_50 = (function () {
+const __vx_51 = (function () {
 const { h, icon } = __vx_0;
 const { renderLabel } = __vx_7;
 
@@ -7560,7 +7731,7 @@ return { nodeFace };
 })();
 
 // engine/src/views/graph/route.js
-const __vx_51 = (function () {
+const __vx_52 = (function () {
 /** @param {object} box @returns {{x:number,y:number}} */
 function center(box) {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
@@ -7834,7 +8005,7 @@ return { center, intersects, crossesBox, route, pointAt, edgeBox, titleBox, obst
 })();
 
 // engine/src/views/graph/model.js
-const __vx_52 = (function () {
+const __vx_53 = (function () {
 const { edgeKey, isId } = __vx_3;
 const { list, own, record } = __vx_29;
 
@@ -7947,12 +8118,13 @@ function visibleModel(view, options = {}) {
     const bucket = pair + (edge.bidir ? ':both' : '');
     let item = bundle && bundles.get(bucket);
     if (!item) {
-      item = { ...edge, from, to, count: 0, keys: [] };
+      item = { ...edge, from, to, count: 0, keys: [], members: [] };
       edges.push(item);
       if (!pairs.has(pair)) pairs.set(pair, item);
       if (bundle) bundles.set(bucket, item);
     }
     item.keys.push(edge.key);
+    item.members.push(edge);
     item.count++;
     byKey.set(edge.key, item);
   }
@@ -7997,9 +8169,9 @@ return { topology, resolveEndpoint, keyedEdges, zoomBand, filtersOf, visibleMode
 })();
 
 // engine/src/views/graph/layout.js
-const __vx_53 = (function () {
-const { edgeBox, intersects, obstaclesFor, routes, titleBox } = __vx_51;
-const { flowRanks } = __vx_52;
+const __vx_54 = (function () {
+const { edgeBox, intersects, obstaclesFor, routes, titleBox } = __vx_52;
+const { flowRanks } = __vx_53;
 
 const pad = 16;
 const gap = 40;
@@ -8395,12 +8567,12 @@ return { fitArea, fitBounds, stageArea, storyFrame, project, layout };
 })();
 
 // engine/src/views/graph/packets.js
-const __vx_54 = (function () {
+const __vx_55 = (function () {
 const { h, icon } = __vx_0;
 const { renderLabel } = __vx_7;
 const { parseRich } = __vx_5;
-const { connection, resolveEndpoint } = __vx_52;
-const { obstaclesFor, route } = __vx_51;
+const { connection, resolveEndpoint } = __vx_53;
+const { obstaclesFor, route } = __vx_52;
 
 function count(text) {
   let n = 0;
@@ -8589,10 +8761,157 @@ function packet(layer, link, stroke, ctx, dock, scope) {
 return { beatPlayer, marksAt, travelPath, packetBadge, packet };
 })();
 
+// engine/src/views/sequence/model.js
+const __vx_56 = (function () {
+const { expandedPaths } = __vx_47;
+const { list, own } = __vx_29;
+const { parseRich } = __vx_5;
+
+/** @param {object} view @param {object} flow @param {object} [entities] */
+function participants(view, flow, entities) {
+  let items = list(view.participants);
+  if (view.participants === undefined) {
+    const paths = expandedPaths(flow);
+    const ids = new Set();
+    // Expansion may visit a parent before its child. Keep document order here.
+    for (const scenario of list(flow?.scenarios)) {
+      for (const step of paths.get(scenario?.id)?.steps ?? []) {
+        for (const id of [step.from, step.to, step.at]) if (typeof id === 'string') ids.add(id);
+      }
+    }
+    items = Array.from(ids);
+  }
+  return items.map((item, index) => {
+    const id = typeof item === 'string' ? item : item?.id;
+    const entity = own(entities, id);
+    return { id, index, name: item?.name ?? entity?.name ?? id, kind: item?.kind ?? entity?.kind ?? 'process', entity };
+  });
+}
+
+/** @param {object} view @param {object} flow @param {object} resolution @param {object} [entities] */
+function sequenceModel(view, flow, resolution, entities) {
+  const lanes = participants(view, flow, entities);
+  const columns = new Map(lanes.map(lane => [lane.id, lane.index]));
+  const byId = new Map();
+  const firstVisit = new Map();
+  let outside = false;
+  const rows = resolution.steps.map((step, index) => {
+    byId.set(step.id, index);
+    const beat = resolution.beatOf[index];
+    const from = step.at ?? step.from, to = step.at ?? step.to;
+    const start = columns.get(from) ?? lanes.length, end = columns.get(to) ?? lanes.length;
+    const missing = [...new Set([from, to])].filter(id => !columns.has(id));
+    if (missing.length) outside = true;
+    if (step.outcome !== 'skip') {
+      for (const id of [from, to]) if (!firstVisit.has(id)) firstVisit.set(id, beat);
+    }
+    return {
+      index, beat, step, from, to, start, end, missing, local: from === to,
+      open: step.async || step.kind === 'response' || step.kind === 'event',
+      dashed: step.kind === 'response' || step.outcome === 'skip',
+      parallel: resolution.beats[beat].length > 1
+    };
+  });
+  const frames = [];
+  for (const box of view.frames ?? []) {
+    if (box.scenario && box.scenario !== resolution.scenarioId) continue;
+    const first = byId.get(box.from), last = byId.get(box.to);
+    if (first <= last) frames.push({ first, last, kind: box.kind, label: box.label });
+  }
+  return { lanes, rows, frames, outside, firstVisit, beats: resolution.beats, reveal: view.reveal };
+}
+
+/** Window by row, extending either end to avoid splitting a parallel beat.
+ * @param {object} model @param {number} pos @param {boolean} [masked] @param {number} [center]
+ */
+function sequencePosition(model, pos, masked = false, center) {
+  const { beats, rows, frames } = model;
+  const current = beats[pos] ?? [];
+  const count = masked || model.reveal !== 'all' ? (current.at(-1) ?? -1) + 1 : rows.length;
+  const anchor = Math.max(0, Math.min(count - 1, center ?? current[0] ?? 0));
+  let first = 0, end = count;
+  if (rows.length > 200 && count) {
+    first = beats[rows[Math.max(0, anchor - 40)].beat][0];
+    end = beats[rows[Math.min(count - 1, anchor + 40)].beat].at(-1) + 1;
+  }
+  const visible = rows.slice(first, end).map(row => ({
+    ...row, state: row.beat === pos ? 'active' : row.beat < pos ? 'visited' : 'upcoming'
+  }));
+  const boxes = frames.filter(f => f.first < end && f.last >= first && f.last < count);
+  const active = new Set();
+  for (const i of current) {
+    if (rows[i].step.outcome === 'skip') continue;
+    active.add(rows[i].from);
+    active.add(rows[i].to);
+  }
+  const lanes = model.lanes.map(({ id }) =>
+    active.has(id) ? 'active' : model.firstVisit.get(id) < pos ? 'visited' : 'upcoming');
+  return { rows: visible, lanes, frames: boxes, first, end, count, current };
+}
+
+/** @param {object[]} steps */
+function travelMs(steps) {
+  let sync = 0, all = 0;
+  for (const step of steps) {
+    all = Math.max(all, step.dur ?? 1);
+    if (!step.async) sync = Math.max(sync, step.dur ?? 1);
+  }
+  return 900 * Math.min(4, Math.max(0.5, sync || all || 1));
+}
+
+function length(item, tx) {
+  const label = value => Array.from(tx(value).s.replace(/`([^`]+)`/g, '$1')).length;
+  let n = label(item.label ?? item.title);
+  if (item.op) n += label(item.op);
+  for (const block of parseRich(tx(item.text).s)) {
+    const lines = block.type === 'list' ? block.items : [block.children];
+    for (const line of lines) for (const token of line) n += Array.from(token.text ?? '').length;
+  }
+  return n;
+}
+
+/** Shared beat semantics for flow, stage and moment players.
+ * @param {object} cursor @param {object} host @param {object[]} items @param {number[][]} beats
+ */
+function beatPlayer(cursor, host, items, beats) {
+  const flow = !!cursor.resolution;
+  let seekTarget;
+  const marks = beats.map(indices => {
+    const group = indices.map(i => items[i]);
+    const outcome = ['error', 'warn', 'retry', 'wait', 'info', 'ok', 'skip'].find(k => group.some(x => x.outcome === k));
+    return { outcome: outcome ?? 'ok', label: group.map(x => host.tx(x.label ?? x.title).s).join(' · ') };
+  });
+  return {
+    kind: 'beats', key: cursor.key, minPos: flow ? -1 : 0, count: beats.length, beats, marks,
+    get pos() { return cursor.pos; },
+    get fork() { return cursor.fork?.pos ?? null; },
+    diverge: null,
+    ms(b) {
+      const group = beats[b].map(i => items[i]);
+      const chars = group.reduce((sum, item) => sum + length(item, host.tx), 0);
+      return (flow ? travelMs(group) : 900) + Math.max(1200, Math.min(12000, chars * 60));
+    },
+    // A one-beat seek (including a row click) is still instantaneous.
+    moved(last, changed) {
+      if (!changed.has('pos')) return false;
+      const seek = seekTarget === cursor.pos;
+      seekTarget = undefined;
+      return !seek && last + 1 === cursor.pos;
+    },
+    seek(b) {
+      seekTarget = b;
+      host.actions.seek(b);
+    }
+  };
+}
+
+return { participants, sequenceModel, sequencePosition, travelMs, beatPlayer };
+})();
+
 // engine/src/views/compare/model.js
-const __vx_55 = (function () {
-const { landing } = __vx_45;
-const { visibleModel } = __vx_52;
+const __vx_57 = (function () {
+const { landing } = __vx_46;
+const { visibleModel } = __vx_53;
 
 /** Project one playhead onto flow beats and zero-based frame/stage players.
  * @param {object[]} panes @param {number} g
@@ -8652,21 +8971,23 @@ return { compareModel, graphUnion };
 })();
 
 // engine/src/views/compare/panes.js
-const __vx_56 = (function () {
+const __vx_58 = (function () {
 const { h, svg, icon } = __vx_0;
+const { hasSize } = __vx_45;
 const { rovingTabindex } = __vx_1;
 const { dataText, renderLabel } = __vx_7;
-const { effectiveBasis } = __vx_34;
+const { effectiveBasis, effectiveStatus, evidenceLabel } = __vx_34;
 const { own } = __vx_29;
-const { basisBadge, itemBadge, outcomeBadge, paneBadge } = __vx_39;
+const { basisBadge, combinedEvidence, outcomeBadge, statusBadge } = __vx_39;
 const { button } = __vx_44;
 const { renderJson } = __vx_42;
-const { caption } = __vx_49;
-const { nodeFace } = __vx_50;
-const { layout } = __vx_53;
-const { intersects } = __vx_51;
-const { marksAt, beatPlayer } = __vx_54;
-const { compareModel, graphUnion } = __vx_55;
+const { caption } = __vx_50;
+const { nodeFace } = __vx_51;
+const { layout } = __vx_54;
+const { intersects } = __vx_52;
+const { marksAt, beatPlayer } = __vx_55;
+const { participants } = __vx_56;
+const { compareModel, graphUnion } = __vx_57;
 
 // Measure the actual labels, marks and evidence before routing. For an
 // aligned pair, each slot must fit the larger of its two controls.
@@ -8707,15 +9028,38 @@ function arrow(path, edge, change) {
   return el;
 }
 
+// Each child compares against the badge in its own header, falling back
+// to the enclosing label when the header has none.
+function paneEvidence(host, pane, sides = []) {
+  const { doc, ctx } = host;
+  const { def, cursor } = pane;
+  const flow = own(doc.flows, def.flow);
+  const scenario = flow?.scenarios.find(s => s.id === cursor?.scenarioId);
+  const basis = effectiveBasis(doc, { flow, scenario, view: def });
+  const items = [];
+  if (!basis) {
+    for (const side of sides) items.push(...side.nodes, ...side.edges);
+    if (def.type === 'sequence') {
+      for (const lane of participants(def, flow, doc.entities)) items.push(lane.entity);
+    }
+    if (cursor?.resolution) items.push(...cursor.resolution.steps);
+    if (def.spans || def.stages) items.push(...(def.spans ?? def.stages));
+  }
+  const label = evidenceLabel({ basis, enclosing: ctx.evidence,
+    statuses: items.map(item => effectiveStatus(item, doc, basis)) });
+  return { ctx: { ...ctx, basis, evidence: label ?? ctx.evidence },
+    badge: basis ? basisBadge(label, ctx) : statusBadge(label, ctx) };
+}
+
 // Compact graph projection. Empty slots have no control, label or selection
 // target. Both projections and the overlay use the same world coordinates.
-function graphControls(host, family, side, overlay, flow) {
-  const { ctx, actions, t, tx, doc } = host;
+function graphControls(host, family, side, evidence, overlay, flow) {
+  const { actions, t, tx, doc } = host;
+  const { ctx } = evidence;
   const changeView = host.viewDef.type === 'changes';
   const controls = new Map();
   const declarations = new Map((doc.legend ?? []).map(item => [item.key, item]));
   const refs = item => item.from ? item.refs : own(doc.entities, item.id)?.refs;
-  const evidence = paneBadge([...side.nodes, ...side.edges], ctx, refs);
   function status(type, id) {
     if (type === 'group' || overlay && overlay !== 'both') return 'unchanged';
     const change = family.status(type, id);
@@ -8735,11 +9079,14 @@ function graphControls(host, family, side, overlay, flow) {
     const custom = declarations.get(item.kind);
     const face = type === 'node' && nodeFace(item, custom, custom?.label ?? t('graph.' + item.kind), ctx);
     const marker = mark(change);
+    const members = overlay === 'both' ? family.sides.map(s =>
+      type === 'node' ? s.index.nodes.get(id) : s.byKey.get(id)).filter(Boolean) : [item];
+    const claim = type === 'group' ? { badges: [] } : combinedEvidence(members, ctx, refs);
     const el = button('pane-select', name, () => actions.select({ type: key, id }), {
       class: face ? 'vc-node vg-node' : 'vc-' + type, dir: ctx.dir,
-      dataset: { vxAction: 'pane-select', ...data, vxChange: change, vxStatus: item.status ?? '', hue: face?.hue }
+      dataset: { vxAction: 'pane-select', ...data, vxChange: change, vxStatus: claim.status ?? '', hue: face?.hue }
     }, face?.tile, face?.copy ?? (label ? h('span', { class: 'vc-name' }, renderLabel(label, ctx)) : icon('arrow')),
-    !evidence && itemBadge(item.status, ctx, refs(item)), marker, flow && h('span', { class: 'vc-badges' }));
+    ...claim.badges, marker, flow && h('span', { class: 'vc-badges' }));
     if (marker) el.setAttribute('aria-label', name + ' · ' + marker.textContent);
     controls.set(id, el);
   }
@@ -8847,9 +9194,8 @@ function paneHeader(host, pane, ended) {
   const { def, cursor, values } = pane;
   const flow = own(doc.flows, def.flow);
   const scenario = flow?.scenarios.find(s => s.id === cursor?.scenarioId);
-  const basis = effectiveBasis(doc, { flow, scenario, view: def });
   const head = h('header', { class: 'vc-header' }, h('strong', null, renderLabel(pane.title(), ctx)),
-    basis !== ctx.basis && basisBadge(basis, ctx), pane.graph?.evidence ?? pane.instance?.paneEvidence);
+    pane.evidence.badge);
   if (scenario) head.append(h('div', { class: 'vc-scenario', dataset: { vxOutcome: scenario.outcome, vxEnded: ended } },
     ended ? outcomeBadge(scenario.outcome, ctx) : icon(scenario.outcome), renderLabel(scenario.title, ctx)));
   for (const [key, value] of Object.entries(values ?? {})) {
@@ -8864,7 +9210,7 @@ function paneHeader(host, pane, ended) {
 }
 
 function footer(host, pane, position) {
-  const { doc, viewDef, ctx, actions } = host;
+  const { doc, viewDef, actions } = host;
   const { cursor, def } = pane;
   const { pos, count } = position;
   if (!count) return;
@@ -8876,7 +9222,7 @@ function footer(host, pane, position) {
   const state = { doc, viewId: viewDef.id, paneKeys: [pane.key] };
   const current = { kind: 'flow', flow, flowId: def.flow, key: cursor.key, scenarioId: cursor.scenarioId,
     inputs: cursor.inputs, mode: cursor.mode, resolution: cursor.resolution, pos };
-  const ui = { ctx, paneEvidence: pane.instance?.paneEvidence, actions: { ...actions, select: ({ sel }) => actions.select(sel),
+  const ui = { ctx: pane.evidence.ctx, actions: { ...actions, select: ({ sel }) => actions.select(sel),
     steps: () => actions.setOverlay('steps'), pickScenario: ({ key, scenario }) => actions.pickScenario(key, scenario) } };
   const line = caption(state, current, ui);
   if (pos < 0) line.prepend(h('bdi', { class: 'vx-counter', dir: 'ltr' }, '0 / ', count, ' '));
@@ -8944,6 +9290,9 @@ function createPanes(host, panes, options) {
   }
 
   function render() {
+    // A changes view can itself be inside a hidden comparison tab.
+    // Its sizing bin must be measurable before graph geometry is built.
+    if (!hasSize(root)) return;
     dispose();
     content.replaceChildren();
     controls.replaceChildren();
@@ -8962,23 +9311,28 @@ function createPanes(host, panes, options) {
           i ? panes[i - 1].title() : t('changes.both')));
       }
       controls.append(filters);
-      const projections = [family.union, ...family.sides].map((side, i) =>
-        graphControls(host, family, side, ['both', 'before', 'after'][i]));
+      const projections = [family.union, ...family.sides].map((side, i) => {
+        const evidence = i ? paneEvidence(host, graphs[i - 1], [side]) :
+          paneEvidence(host, { def: view }, family.sides);
+        return graphControls(host, family, side, evidence, ['both', 'before', 'after'][i]);
+      });
       const projection = projections[overlay === 'both' ? 0 : overlay === 'before' ? 1 : 2];
-      if (projection.evidence) controls.append(projection.evidence);
+      if (projection.evidence.badge) controls.append(projection.evidence.badge);
       const instance = compactGraph(host, projection, geometry(root, family.union, projections), overlay, options.related);
       instances.push(instance);
       instance.mount(content);
       instance.update(new Set());
     } else {
       const projections = graphs.map((pane, i) => {
-        pane.graph = graphControls(host, family, family.sides[i], null, own(host.doc.flows, pane.def.flow));
+        pane.evidence = paneEvidence(host, pane, [family.sides[i]]);
+        pane.graph = graphControls(host, family, family.sides[i], pane.evidence, null, own(host.doc.flows, pane.def.flow));
         return pane.graph;
       });
       const aligned = family && view.align !== false && geometry(root, family.union, projections);
       const tabs = h('div', { class: 'vc-tabs' });
       if (panes.length > 2) controls.append(tabs);
       for (const [i, p] of panes.entries()) {
+        if (!p.graph) p.evidence = paneEvidence(host, p);
         const body = h('div', { class: 'vc-body', dataset: { vxView: p.def.id } });
         p.foot = h('footer', { class: 'vx-pane-caption' });
         p.el = h('section', { class: 'vc-pane', style: { '--vc-hue': 'var(--' + p.hue + '-ink)' },
@@ -9004,14 +9358,14 @@ function createPanes(host, panes, options) {
   }
 
   function update(changed) {
-    if (changed.has('lang')) return render();
+    if (!instances.length || changed.has('lang') || changed.has('cursor')) return render();
     if (mode !== 'side') {
       for (const instance of instances) instance.update(changed);
       return;
     }
     const { positions } = projection();
     const minimum = Math.max(0, ...panes.map(p => p.instance.minimumWidth?.() ?? 0));
-    content.classList.toggle('vc-stacked', minimum > 0 &&
+    if (content.clientWidth) content.classList.toggle('vc-stacked', minimum > 0 &&
       (minimum + 2) * panes.length + 12 * (panes.length - 1) > content.clientWidth);
     for (const [i, p] of panes.entries()) {
       if (p.graph) p.instance.update(changed, p.cursor);
@@ -9022,7 +9376,7 @@ function createPanes(host, panes, options) {
   }
 
   function player() {
-    if (!stream || mode !== 'side') return null;
+    if (!stream || mode !== 'side' || !instances.length) return null;
     const players = panes.map(p => p.cursor?.resolution ? beatPlayer(p.cursor, host) : p.instance.player?.()).filter(Boolean);
     const { count, pos, diverge } = projection();
     if (!count) return null;
@@ -9054,6 +9408,7 @@ function createPanes(host, panes, options) {
     focusOrder: () => [...new Set(instances.flatMap(v => v.focusOrder?.() ?? []))],
     describe(sel) { return options.describe?.(sel) ?? instances.map(v => v.describe?.(sel)).find(Boolean); },
     reveal(id) {
+      if (!hasSize(root)) return null;
       if (options.related?.(id) && host.selection?.type === 'file' && mode !== 'files') {
         mode = 'files';
         render();
@@ -9062,7 +9417,8 @@ function createPanes(host, panes, options) {
         const found = panes.findIndex(p => p.instance.focusOrder?.().includes(id));
         if (found >= 0 && !panes[tab].instance.focusOrder?.().includes(id)) selectTab(found);
       }
-      for (const instance of instances) {
+      for (const [i, instance] of instances.entries()) {
+        if (mode === 'side' && !hasSize(panes[i].el)) continue;
         const rect = instance.reveal?.(id);
         if (rect) return rect;
       }
@@ -9084,7 +9440,7 @@ return { createPanes };
 })();
 
 // engine/src/views/changes/model.js
-const __vx_57 = (function () {
+const __vx_59 = (function () {
 const { list, own } = __vx_29;
 const { MAX_DIFF_LINES, MAX_DIFF_BYTES, MAX_SOURCE_LINE } = __vx_2;
 
@@ -9216,7 +9572,7 @@ return { fileId, filesFor, changesModel, diffPages };
 })();
 
 // engine/src/views/changes/view.js
-const __vx_58 = (function () {
+const __vx_60 = (function () {
 const { h, icon } = __vx_0;
 const { dataText, plainText, renderLabel, renderLink, renderRich, sentence, visibleText } = __vx_7;
 const { rovingTabindex } = __vx_1;
@@ -9225,8 +9581,8 @@ const { diffModel, renderDiffModel } = __vx_38;
 const { renderBlock } = __vx_43;
 const { itemBadge } = __vx_39;
 const { button } = __vx_44;
-const { createPanes } = __vx_56;
-const { changesModel, diffPages } = __vx_57;
+const { createPanes } = __vx_58;
+const { changesModel, diffPages } = __vx_59;
 
 const filesPerPage = 60;
 
@@ -9505,15 +9861,15 @@ return { view };
 })();
 
 // engine/src/views/graph/schema.js
-const __vx_59 = (function () {
+const __vx_61 = (function () {
 const { SHAPES, array, enumeration, object, own, list, record } = __vx_29;
 const { MAX_NODES, MAX_GROUPS, MAX_EDGES, MAX_GROUP_DEPTH, MIN_GRID_COORD, MAX_GRID_COORD, MIN_MANUAL_COORD, MAX_MANUAL_COORD } = __vx_2;
-const { expandedPaths, detached } = __vx_46;
+const { expandedPaths, detached } = __vx_47;
 const { isId, stepId } = __vx_3;
 const { defaultStatus } = __vx_34;
 const { parseRef } = __vx_4;
 const { pickText } = __vx_5;
-const { topology, resolveEndpoint, keyedEdges, visibleModel, connection, flowRanks } = __vx_52;
+const { topology, resolveEndpoint, keyedEdges, visibleModel, connection, flowRanks } = __vx_53;
 
 const variants = new Map([
   ['architecture', ['layered', 'TB', 'flow', 'process']],
@@ -9842,11 +10198,11 @@ return { endpoint, schema };
 })();
 
 // engine/src/views/changes/schema.js
-const __vx_60 = (function () {
+const __vx_62 = (function () {
 const { SHAPES, object, array, enumeration, list, record } = __vx_29;
 const { MAX_GIT_PATHS, MAX_PATH } = __vx_2;
-const { schema: graph } = __vx_59;
-const { filesFor, fileId } = __vx_57;
+const { schema: graph } = __vx_61;
+const { filesFor, fileId } = __vx_59;
 
 const base = SHAPES.ViewBase;
 const fields = graph.shape.fields;
@@ -9964,7 +10320,7 @@ return { schema };
 })();
 
 // engine/src/views/changes/strings.js
-const __vx_61 = (function () {
+const __vx_63 = (function () {
 const strings = {
   ar: {
     git: 'فرق من Git', author: 'فرق كتبه المؤلف', notes: 'ملاحظات المؤلف', why: 'سبب التغيير',
@@ -9998,7 +10354,7 @@ return { strings };
 })();
 
 // engine/src/views/chart/model.js
-const __vx_62 = (function () {
+const __vx_64 = (function () {
 const { defaultsOf, overlay } = __vx_14;
 const { evalExpr, parseExpr } = __vx_6;
 
@@ -10107,10 +10463,10 @@ return { pointId, tickLabel, chartScale, chartModel };
 })();
 
 // engine/src/views/chart/plot.js
-const __vx_63 = (function () {
+const __vx_65 = (function () {
 const { svg } = __vx_0;
 const { plainText } = __vx_7;
-const { tickLabel } = __vx_62;
+const { tickLabel } = __vx_64;
 
 const hues = ['blue', 'orange', 'green', 'purple', 'pink', 'cyan', 'red', 'teal', 'gray', 'yellow'];
 const dash = ['none', '8 4', '2 4', '8 4 2 4'];
@@ -10262,15 +10618,15 @@ return { legendKey, plot };
 })();
 
 // engine/src/views/chart/view.js
-const __vx_64 = (function () {
+const __vx_66 = (function () {
 const { h, on } = __vx_0;
 const { dataText, renderLabel, plainText } = __vx_7;
-const { effectiveBasis } = __vx_34;
+const { effectiveBasis, evidenceLabel } = __vx_34;
 const { parseRef } = __vx_4;
 const { basisBadge, itemBadge } = __vx_39;
 const { componentContext } = __vx_13;
-const { chartModel, tickLabel } = __vx_62;
-const { legendKey, plot } = __vx_63;
+const { chartModel, tickLabel } = __vx_64;
+const { legendKey, plot } = __vx_65;
 
 function axis(label, fallback, ctx) {
   return h('span', null, label?.label ? renderLabel(label.label, ctx) : fallback,
@@ -10281,11 +10637,12 @@ function provenance(host) {
   const { doc, viewDef: def } = host;
   const ctx = componentContext(host);
   const basis = effectiveBasis(doc, { view: def }) ?? 'illustrative';
-  const row = h('header', null, basis !== ctx.basis && basisBadge(basis, ctx));
+  const label = evidenceLabel({ basis, enclosing: ctx.evidence });
+  const row = h('header', null, basisBadge(label, ctx));
   const src = def.source;
   if (src) {
     row.append(host.t('chart.source'));
-    const badge = itemBadge(src.status, ctx, src.refs);
+    const badge = itemBadge(src.status, { ...ctx, evidence: label ?? ctx.evidence }, src.refs, basis);
     if (badge) row.append(badge);
     for (const ref of [src.refs ?? []].flat()) {
       const id = parseRef(ref)?.src;
@@ -10387,6 +10744,7 @@ function create(host) {
   }
 
   function resize() {
+    if (!area.clientWidth) return;
     chart = plot(model, host, Math.max(0, area.clientWidth - 2));
     area.replaceChildren(chart.el);
     on(chart.el, 'pointermove', pointer);
@@ -10412,7 +10770,7 @@ function create(host) {
     }
     area = h('div', { class: 'vx-chart-area', dir: 'ltr' });
     tip = h('div', { role: 'status', class: 'vx-chart-tip', hidden: true });
-    explore = h('button', { type: 'button', dir: 'ltr', dataset: { vxAction: 'chart-point' },
+    explore = h('button', { type: 'button', disabled: true, dir: 'ltr', dataset: { vxAction: 'chart-point' },
       onclick: activate, onkeydown: key }, '← ', t('chart.point'), ' →');
     const notes = (def.annotations ?? []).map((a, i) => h('p', null, i + 1, ' · ',
       renderLabel(a.label, ctx), ' ', a.text && host.renderRich(a.text)));
@@ -10424,6 +10782,7 @@ function create(host) {
   }
 
   function reveal(id) {
+    if (!chart || !area.clientWidth) return null;
     const n = chart.coords.findIndex(c => c.point.id === id);
     if (n < 0) return null;
     show(n, { scroll: true });
@@ -10461,12 +10820,12 @@ return { view };
 })();
 
 // engine/src/views/chart/schema.js
-const __vx_65 = (function () {
+const __vx_67 = (function () {
 const { SHAPES, array, object, enumeration, list, record } = __vx_29;
 const { MAX_SERIES, MAX_POINTS, MAX_HEATMAP_SIDE } = __vx_2;
 const { effectiveBasis } = __vx_34;
 const { checkInputs, expression, uniqueIds } = __vx_35;
-const { pointId } = __vx_62;
+const { pointId } = __vx_64;
 
 const base = SHAPES.ViewBase;
 const x = { kind: 'union', items: ['Number', 'String'] };
@@ -10556,7 +10915,7 @@ return { schema };
 })();
 
 // engine/src/views/chart/strings.js
-const __vx_66 = (function () {
+const __vx_68 = (function () {
 const strings = {
   ar: { table: 'جدول القيم', series: 'السلسلة', value: 'القيمة', source: 'المصدر', point: 'استعراض النقاط' },
   en: { table: 'Data table', series: 'Series', value: 'Value', source: 'Source', point: 'Explore points' }
@@ -10566,7 +10925,7 @@ return { strings };
 })();
 
 // engine/src/views/notes/view.js
-const __vx_67 = (function () {
+const __vx_69 = (function () {
 const { h } = __vx_0;
 const { renderLabel } = __vx_7;
 const { renderBlocks } = __vx_43;
@@ -10614,7 +10973,7 @@ return { view };
 })();
 
 // engine/src/core/keys.js
-const __vx_68 = (function () {
+const __vx_70 = (function () {
 const shortcuts = new Map([
   ['Space', 'playPause'], ['ArrowRight', 'next'], ['ArrowLeft', 'prev'],
   ['KeyR', 'restart'], ['KeyF', 'fit'], ['Equal', 'zoomIn'], ['NumpadAdd', 'zoomIn'],
@@ -10683,9 +11042,9 @@ return { createKeys };
 })();
 
 // engine/src/core/panzoom.js
-const __vx_69 = (function () {
+const __vx_71 = (function () {
 const { on } = __vx_0;
-const { createKeys } = __vx_68;
+const { createKeys } = __vx_70;
 
 /** @typedef {{x: number, y: number}} Point */
 /** @typedef {Point & {k: number}} Transform */
@@ -10838,159 +11197,12 @@ function createPanZoom(stage, { onChange, single = true }) {
 return { zoomAbout, fit, zoomStep, createPanZoom };
 })();
 
-// engine/src/views/sequence/model.js
-const __vx_70 = (function () {
-const { expandedPaths } = __vx_46;
-const { list, own } = __vx_29;
-const { parseRich } = __vx_5;
-
-/** @param {object} view @param {object} flow @param {object} [entities] */
-function participants(view, flow, entities) {
-  let items = list(view.participants);
-  if (view.participants === undefined) {
-    const paths = expandedPaths(flow);
-    const ids = new Set();
-    // Expansion may visit a parent before its child. Keep document order here.
-    for (const scenario of list(flow?.scenarios)) {
-      for (const step of paths.get(scenario?.id)?.steps ?? []) {
-        for (const id of [step.from, step.to, step.at]) if (typeof id === 'string') ids.add(id);
-      }
-    }
-    items = Array.from(ids);
-  }
-  return items.map((item, index) => {
-    const id = typeof item === 'string' ? item : item?.id;
-    const entity = own(entities, id);
-    return { id, index, name: item?.name ?? entity?.name ?? id, kind: item?.kind ?? entity?.kind ?? 'process', entity };
-  });
-}
-
-/** @param {object} view @param {object} flow @param {object} resolution @param {object} [entities] */
-function sequenceModel(view, flow, resolution, entities) {
-  const lanes = participants(view, flow, entities);
-  const columns = new Map(lanes.map(lane => [lane.id, lane.index]));
-  const byId = new Map();
-  const firstVisit = new Map();
-  let outside = false;
-  const rows = resolution.steps.map((step, index) => {
-    byId.set(step.id, index);
-    const beat = resolution.beatOf[index];
-    const from = step.at ?? step.from, to = step.at ?? step.to;
-    const start = columns.get(from) ?? lanes.length, end = columns.get(to) ?? lanes.length;
-    const missing = [...new Set([from, to])].filter(id => !columns.has(id));
-    if (missing.length) outside = true;
-    if (step.outcome !== 'skip') {
-      for (const id of [from, to]) if (!firstVisit.has(id)) firstVisit.set(id, beat);
-    }
-    return {
-      index, beat, step, from, to, start, end, missing, local: from === to,
-      open: step.async || step.kind === 'response' || step.kind === 'event',
-      dashed: step.kind === 'response' || step.outcome === 'skip',
-      parallel: resolution.beats[beat].length > 1
-    };
-  });
-  const frames = [];
-  for (const box of view.frames ?? []) {
-    if (box.scenario && box.scenario !== resolution.scenarioId) continue;
-    const first = byId.get(box.from), last = byId.get(box.to);
-    if (first <= last) frames.push({ first, last, kind: box.kind, label: box.label });
-  }
-  return { lanes, rows, frames, outside, firstVisit, beats: resolution.beats, reveal: view.reveal };
-}
-
-/** Window by row, extending either end to avoid splitting a parallel beat.
- * @param {object} model @param {number} pos @param {boolean} [masked] @param {number} [center]
- */
-function sequencePosition(model, pos, masked = false, center) {
-  const { beats, rows, frames } = model;
-  const current = beats[pos] ?? [];
-  const count = masked || model.reveal !== 'all' ? (current.at(-1) ?? -1) + 1 : rows.length;
-  const anchor = Math.max(0, Math.min(count - 1, center ?? current[0] ?? 0));
-  let first = 0, end = count;
-  if (rows.length > 200 && count) {
-    first = beats[rows[Math.max(0, anchor - 40)].beat][0];
-    end = beats[rows[Math.min(count - 1, anchor + 40)].beat].at(-1) + 1;
-  }
-  const visible = rows.slice(first, end).map(row => ({
-    ...row, state: row.beat === pos ? 'active' : row.beat < pos ? 'visited' : 'upcoming'
-  }));
-  const boxes = frames.filter(f => f.first < end && f.last >= first && f.last < count);
-  const active = new Set();
-  for (const i of current) {
-    if (rows[i].step.outcome === 'skip') continue;
-    active.add(rows[i].from);
-    active.add(rows[i].to);
-  }
-  const lanes = model.lanes.map(({ id }) =>
-    active.has(id) ? 'active' : model.firstVisit.get(id) < pos ? 'visited' : 'upcoming');
-  return { rows: visible, lanes, frames: boxes, first, end, count, current };
-}
-
-/** @param {object[]} steps */
-function travelMs(steps) {
-  let sync = 0, all = 0;
-  for (const step of steps) {
-    all = Math.max(all, step.dur ?? 1);
-    if (!step.async) sync = Math.max(sync, step.dur ?? 1);
-  }
-  return 900 * Math.min(4, Math.max(0.5, sync || all || 1));
-}
-
-function length(item, tx) {
-  const label = value => Array.from(tx(value).s.replace(/`([^`]+)`/g, '$1')).length;
-  let n = label(item.label ?? item.title);
-  if (item.op) n += label(item.op);
-  for (const block of parseRich(tx(item.text).s)) {
-    const lines = block.type === 'list' ? block.items : [block.children];
-    for (const line of lines) for (const token of line) n += Array.from(token.text ?? '').length;
-  }
-  return n;
-}
-
-/** Shared beat semantics for flow, stage and moment players.
- * @param {object} cursor @param {object} host @param {object[]} items @param {number[][]} beats
- */
-function beatPlayer(cursor, host, items, beats) {
-  const flow = !!cursor.resolution;
-  let seekTarget;
-  const marks = beats.map(indices => {
-    const group = indices.map(i => items[i]);
-    const outcome = ['error', 'warn', 'retry', 'wait', 'info', 'ok', 'skip'].find(k => group.some(x => x.outcome === k));
-    return { outcome: outcome ?? 'ok', label: group.map(x => host.tx(x.label ?? x.title).s).join(' · ') };
-  });
-  return {
-    kind: 'beats', key: cursor.key, minPos: flow ? -1 : 0, count: beats.length, beats, marks,
-    get pos() { return cursor.pos; },
-    get fork() { return cursor.fork?.pos ?? null; },
-    diverge: null,
-    ms(b) {
-      const group = beats[b].map(i => items[i]);
-      const chars = group.reduce((sum, item) => sum + length(item, host.tx), 0);
-      return (flow ? travelMs(group) : 900) + Math.max(1200, Math.min(12000, chars * 60));
-    },
-    // A one-beat seek (including a row click) is still instantaneous.
-    moved(last, changed) {
-      if (!changed.has('pos')) return false;
-      const seek = seekTarget === cursor.pos;
-      seekTarget = undefined;
-      return !seek && last + 1 === cursor.pos;
-    },
-    seek(b) {
-      seekTarget = b;
-      host.actions.seek(b);
-    }
-  };
-}
-
-return { participants, sequenceModel, sequencePosition, travelMs, beatPlayer };
-})();
-
 // engine/src/views/sequence/schema.js
-const __vx_71 = (function () {
+const __vx_72 = (function () {
 const { SHAPES, object, array, enumeration, list, record } = __vx_29;
 const { MAX_PARTICIPANTS } = __vx_2;
-const { expandedPaths, ORIGIN } = __vx_46;
-const { participants } = __vx_70;
+const { expandedPaths, ORIGIN } = __vx_47;
+const { participants } = __vx_56;
 
 const base = SHAPES.ViewBase;
 const participant = object({ id: 'Id', name: 'Label', kind: 'Kind' }, 'id', { label: 'name', title: 'name' });
@@ -11062,16 +11274,17 @@ return { schema };
 })();
 
 // engine/src/views/sequence/view.js
-const __vx_72 = (function () {
+const __vx_73 = (function () {
 const { h, icon, on } = __vx_0;
-const { zoomAbout } = __vx_69;
+const { hasSize } = __vx_45;
+const { zoomAbout } = __vx_71;
 const { renderLabel, sentence } = __vx_7;
 const { rovingTabindex } = __vx_1;
-const { itemBadge, statusBadge } = __vx_39;
-const { effectiveBasis, defaultStatus } = __vx_34;
+const { itemBadge, statusBadge, rendererChecked } = __vx_39;
+const { effectiveBasis, effectiveStatus, evidenceLabel } = __vx_34;
 const { own } = __vx_29;
-const { schema } = __vx_71;
-const { beatPlayer, sequenceModel, sequencePosition } = __vx_70;
+const { schema } = __vx_72;
+const { beatPlayer, sequenceModel, sequencePosition } = __vx_56;
 
 /** Adapt the view host to the existing component renderers.
  * @param {object} host @param {object} cursor
@@ -11087,15 +11300,12 @@ function context(host, cursor) {
 
 /** @param {object} item @param {object} ctx */
 function statusOf(item, ctx) {
-  const disk = item?.refs?.some(r => own(ctx.doc.rendered?.sources, r.src)?.origin === 'disk');
-  const base = defaultStatus(ctx.basis, disk);
-  return { base, status: item?.status ?? base };
+  return effectiveStatus(item, ctx.doc, ctx.basis);
 }
 
 /** @param {object} item @param {object} ctx @param {boolean} [always] */
 function evidence(item, ctx, always = false) {
-  const { status } = statusOf(item, ctx);
-  return always ? statusBadge(status, ctx, item?.refs) : itemBadge(status, ctx, item?.refs);
+  return always ? statusBadge(statusOf(item, ctx), ctx, item?.refs) : itemBadge(item?.status, ctx, item?.refs);
 }
 
 // Keep native scroll offsets for sticky headers, focus and virtual windows.
@@ -11184,7 +11394,9 @@ function createStage(host, cursor) {
   // Read the scroller itself. A comparison can stack after a child has
   // mounted, and a scrollbar can also change the usable width.
   let resize;
+  const visible = () => hasSize(scroll);
   function edges() {
+    if (!visible()) return;
     scroll.classList.toggle('vx-more-left', scroll.scrollLeft > 1);
     scroll.classList.toggle('vx-more-right', scroll.scrollLeft + scroll.clientWidth < scroll.scrollWidth - 1);
     scroll.classList.toggle('vx-more-below', scroll.scrollTop + scroll.clientHeight < scroll.scrollHeight - 1);
@@ -11192,9 +11404,13 @@ function createStage(host, cursor) {
   }
   const offEdges = on(scroll, 'scroll', edges, { passive: true });
   function watchWidth(update) {
-    let width = scroll.clientWidth;
+    let width = visible() ? scroll.clientWidth : 0;
     resize = new ResizeObserver(() => {
-      if (!root.isConnected || !scroll.clientWidth) return;
+      if (!root.isConnected || !visible()) {
+        // Rebuild even when the pane returns at its previous width.
+        width = 0;
+        return;
+      }
       if (width !== scroll.clientWidth) {
         width = scroll.clientWidth;
         update(new Set(['size']));
@@ -11294,7 +11510,7 @@ function createStage(host, cursor) {
   }
   function reveal(id) {
     const el = nodes.get(id);
-    if (!el) return null;
+    if (!el || !visible()) return null;
     el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     return el.getBoundingClientRect();
   }
@@ -11321,7 +11537,7 @@ function createStage(host, cursor) {
     return findings;
   }
   return {
-    root, scroll, scope, register, begin, finish, emphasis, rove, touch, watchWidth, edges,
+    root, scroll, scope, register, begin, finish, emphasis, rove, touch, watchWidth, edges, visible,
     instance: {
       reveal, selfCheck,
       focus(ids) { focus = ids ?? []; emphasis(); },
@@ -11346,7 +11562,7 @@ function message(row, ctx, width, seek) {
   const plate = h('span', { class: 'vx-seq-plate', dir: ctx.dir, dataset: { vxPlate: step.id } },
     h('span', { class: 'vx-seq-title' }, icon(step.kind), renderLabel(step.label, ctx), local && icon(step.outcome)),
     step.attempt ? sentence('caption.attempt', { n: step.attempt }, ctx) : null,
-    !ctx.paneEvidence && evidence(step, ctx));
+    evidence(step, ctx));
   if (step.decision) plate.append(renderLabel(step.decision.a, ctx));
   if (missing.length) plate.append(h('span', { class: 'vx-chip' }, ctx.t('caption.outside'),
     h('bdi', { dir: 'ltr' }, missing.join(' · '))));
@@ -11379,10 +11595,10 @@ function create(host) {
   const cursor = host.cursor(schema.cursors(def)[0].key);
   const stage = createStage(host, cursor);
   const { root, scroll, scope } = stage;
-  let model, resolution, player, last, current, header, offScroll, range, paneEvidence, framePlates;
+  let model, resolution, player, last, current, header, offScroll, range, laneBadges, framePlates;
   let rowHeight = 160;
   // Lanes with a shared header badge need no extra width for evidence.
-  const minimumWidth = () => host.mode === 'pane' && !paneEvidence ? 112 : 96;
+  const minimumWidth = () => host.mode === 'pane' && laneBadges ? 112 : 96;
   const columns = () => Math.max(1, model.lanes.length + Number(model.outside));
 
   function update(changed = new Set(), center) {
@@ -11398,12 +11614,12 @@ function create(host) {
     }
     if (rebuild || changed.has('lang')) {
       player = beatPlayer(cursor, host, resolution.steps, model.beats);
-      if (host.paneBadge) {
-        const items = [...model.lanes.map(lane => lane.entity), ...resolution.steps];
-        paneEvidence = host.paneBadge(items.map(item => ({ status: statusOf(item, ctx).status, refs: item?.refs })), ctx);
-      }
+      laneBadges = model.lanes.some(({ entity }) => {
+        const status = statusOf(entity, ctx);
+        return evidenceLabel({ status, enclosing: ctx.evidence }) || rendererChecked(status, ctx, entity?.refs);
+      });
     }
-    ctx.paneEvidence = paneEvidence;
+    if (!stage.visible()) return;
     const animate = !rebuild && player.moved(last, changed);
     last = cursor.pos;
     stage.begin();
@@ -11429,7 +11645,7 @@ function create(host) {
         dataset: { vxNode: lane.id, vxKey: lane.id, vxBox: lane.id, vxState: state,
           vxActive: state === 'active', vxAction: 'select' }
       }, icon(lane.kind), h('span', { dir: ctx.dir }, renderLabel(lane.name, ctx)),
-      !paneEvidence && evidence(lane.entity, ctx));
+      evidence(lane.entity, ctx));
       if (own(badges, lane.id) != null) button.append(renderLabel(badges[lane.id], ctx));
       header.append(button);
       lines.append(h('span', { style: { insetInlineStart: (lane.index + 0.5) * width + 'px' } }));
@@ -11535,6 +11751,7 @@ function create(host) {
       update();
       stage.watchWidth(update);
       offScroll = on(scroll, 'scroll', () => {
+        if (!stage.visible() || !framePlates) return;
         framePlates();
         if (model.rows.length <= 200) return;
         const center = Math.floor(scroll.scrollTop / rowHeight / stage.touch.scale);
@@ -11543,7 +11760,7 @@ function create(host) {
       });
     },
     minimumWidth: () => columns() * minimumWidth() + 40,
-    get paneEvidence() { return paneEvidence; },
+    focusOrder: () => model.lanes.map(lane => lane.id),
     player: () => player,
     update,
     unmount() { offScroll?.(); stage.instance.unmount(); }
@@ -11556,7 +11773,7 @@ return { context, statusOf, evidence, createStage, view };
 })();
 
 // engine/src/views/timeline/model.js
-const __vx_73 = (function () {
+const __vx_74 = (function () {
 const { list, own, record } = __vx_29;
 
 /** Unnamed spans and chronology cards need stable handles, never authored dependency ids.
@@ -11618,7 +11835,7 @@ return { timelineItems, timelineModel, timelinePosition };
 })();
 
 // engine/src/views/timeline/layout.js
-const __vx_74 = (function () {
+const __vx_75 = (function () {
 /** Place true-duration bars and give short bars their own label space.
  * @param {object} model @param {number} viewport
  */
@@ -11691,20 +11908,20 @@ return { timelineLayout, nearestMoment, dependencyRoutes };
 })();
 
 // engine/src/views/timeline/view.js
-const __vx_75 = (function () {
+const __vx_76 = (function () {
 const { h, svg, icon, clear } = __vx_0;
 const { renderLabel, renderRich } = __vx_7;
 const { renderCode } = __vx_9;
 const { outcomeBadge } = __vx_39;
-const { beatPlayer } = __vx_70;
-const { context, createStage, evidence, statusOf } = __vx_72;
-const { timelineModel, timelinePosition } = __vx_73;
-const { timelineLayout, nearestMoment, dependencyRoutes } = __vx_74;
+const { beatPlayer } = __vx_56;
+const { context, createStage, evidence, statusOf } = __vx_73;
+const { timelineModel, timelinePosition } = __vx_74;
+const { timelineLayout, nearestMoment, dependencyRoutes } = __vx_75;
 
 function dependencies(board, model, layout, buttons) {
   if (!model.dependencies.length) return;
   // Read every anchor once before writing paths.
-  const top = buttons.map(button => button.offsetParent.offsetTop + button.offsetTop);
+  const top = buttons.map(button => button.parentElement.offsetTop + button.offsetTop);
   const routes = dependencyRoutes(model, layout, top);
   const layer = svg('svg', { class: 'vx-time-links', 'aria-hidden': true });
   for (const { from, to, points } of routes) {
@@ -11726,8 +11943,6 @@ function create(host) {
   const buttons = [];
 
   function build() {
-    ctx = context(host, cursor);
-    player = beatPlayer(cursor, host, model.items, model.beats);
     layout = timelineLayout(model, scroll.clientWidth);
     stage.begin();
     const board = h('div', { class: 'vx-time-board', style: {
@@ -11808,11 +12023,17 @@ function create(host) {
   }
 
   function update(changed = new Set()) {
-    const rebuild = !layout || changed.has('lang') || changed.has('size');
-    if (rebuild) build();
+    // Hidden panes still contribute their beats to the comparison player.
+    if (!player || changed.has('lang')) {
+      ctx = context(host, cursor);
+      player = beatPlayer(cursor, host, model.items, model.beats);
+    }
     host.motion.cancel(scope);
     const pos = cursor.pos;
     state = timelinePosition(model, pos);
+    if (!stage.visible()) return;
+    const rebuild = !layout || changed.has('lang') || changed.has('size');
+    if (rebuild) build();
     for (const item of model.items) {
       const button = buttons[item.index];
       const phase = state.states[item.index];
@@ -11837,8 +12058,8 @@ function create(host) {
     if (rebuild || changed.has('pos')) {
       const scale = stage.touch.scale;
       const active = model.beats[pos].map(i => buttons[i]);
-      const start = Math.min(...active.map(el => el.offsetParent.offsetTop));
-      const bottom = Math.max(...active.map(el => el.offsetParent.offsetTop + el.offsetTop + el.offsetHeight));
+      const start = Math.min(...active.map(el => el.parentElement.offsetTop));
+      const bottom = Math.max(...active.map(el => el.parentElement.offsetTop + el.offsetTop + el.offsetHeight));
       const header = scroll.querySelector('.vx-time-top').offsetHeight;
       const room = scroll.clientHeight / scale - header;
       // Keep the unit and the lane names pinned. Only pan when the next
@@ -11895,7 +12116,7 @@ function create(host) {
     const blocks = [{ t: 'kv', rows }];
     if (item.text) blocks.push({ t: 'p', text: item.text });
     return {
-      title: label, kind: item.kind, status: statusOf(item, ctx).status, refs: item.refs,
+      title: label, kind: item.kind, status: statusOf(item, ctx), refs: item.refs,
       sections: [{ title: ctx.t(model.events ? 'timeline.events' : 'timeline.spans'), blocks }],
       data: Object.hasOwn(item, 'data') ? [{ title: label, value: item.data }] : []
     };
@@ -11903,6 +12124,7 @@ function create(host) {
   return {
     ...stage.instance,
     mount(el) { el.append(root); update(); stage.watchWidth(update); },
+    focusOrder: () => model.items.map(item => item.id),
     update, panels, describe, selfCheck, player: () => player
   };
 }
@@ -11913,9 +12135,9 @@ return { view };
 })();
 
 // engine/src/views/data/schema.js
-const __vx_76 = (function () {
+const __vx_77 = (function () {
 const { SHAPES, array, object, list, record } = __vx_29;
-const { expandedPaths, expressions } = __vx_46;
+const { expandedPaths, expressions } = __vx_47;
 const { MAX_STAGES, MAX_LINEAGE } = __vx_2;
 const { getPath } = __vx_41;
 
@@ -12075,11 +12297,11 @@ return { lineageEnd, payloadSlot, schema };
 })();
 
 // engine/src/views/data/model.js
-const __vx_77 = (function () {
+const __vx_78 = (function () {
 const { diffJson, walkJson } = __vx_40;
 const { getPath } = __vx_41;
 const { jsonModel } = __vx_42;
-const { lineageEnd, payloadSlot } = __vx_76;
+const { lineageEnd, payloadSlot } = __vx_77;
 
 // The JSON component already handles identity-matched arrays and type changes.
 // Keep deletion paths in the old coordinates and marks on both sides separately.
@@ -12149,16 +12371,16 @@ return { dataModel, dataPosition };
 })();
 
 // engine/src/views/data/view.js
-const __vx_78 = (function () {
+const __vx_79 = (function () {
 const { h, icon, clear, on } = __vx_0;
 const { dataText, renderLabel, renderRich } = __vx_7;
 const { getPath } = __vx_41;
 const { renderJson } = __vx_42;
 const { renderCode } = __vx_9;
-const { beatPlayer } = __vx_70;
-const { context, createStage, evidence, statusOf } = __vx_72;
-const { schema } = __vx_76;
-const { dataModel, dataPosition } = __vx_77;
+const { beatPlayer } = __vx_56;
+const { context, createStage, evidence, statusOf } = __vx_73;
+const { schema } = __vx_77;
+const { dataModel, dataPosition } = __vx_78;
 
 // A collapsed field still has a visible anchor for lineage. The JSON viewer
 // below the anchor owns the full value and all expansion controls.
@@ -12305,6 +12527,7 @@ function create(host) {
       }
     }
     state = dataPosition(model, cursor.pos);
+    if (!stage.visible()) return;
     const current = state.active[0] ?? model.byBeat.get(state.previous)?.at(-1);
     const index = current?.index ?? 0;
     if (rebuild || changed.has('size') || index < first || index >= end) draw(index);
@@ -12337,7 +12560,7 @@ function create(host) {
 
   function reveal(id) {
     const item = model.byId.get(id);
-    if (!item) return null;
+    if (!item || !stage.visible()) return null;
     if (!cards.has(id)) { draw(item.index); mark(); }
     return stage.instance.reveal(id);
   }
@@ -12346,7 +12569,7 @@ function create(host) {
     const item = selection?.type === 'stage' && model.byId.get(selection.id);
     if (!item) return null;
     return {
-      title: item.label, kindLabel: item.op, refs: item.refs, status: statusOf(item, ctx).status,
+      title: item.label, kindLabel: item.op, refs: item.refs, status: statusOf(item, ctx),
       sections: item.text ? [{ title: item.label, blocks: [{ t: 'p', text: item.text }] }] : [],
       data: [{ title: item.label, value: item.value, before: item.compare ? item.before : undefined,
         format: item.format, marks: item.explicit }]
@@ -12363,7 +12586,7 @@ function create(host) {
         if (e.target.closest('.vx-json')) stage.rove();
       });
       offScroll = on(scroll, 'scroll', () => {
-        if (model.stages.length <= 200) return;
+        if (!stage.visible() || !track || model.stages.length <= 200) return;
         const center = Math.min(model.stages.length - 1, Math.max(0, Math.round(scroll.scrollLeft / stride / stage.touch.scale)));
         if ((first > 0 && center < first + 10) || (end < model.stages.length && center > end - 10)) {
           draw(center);
@@ -12381,16 +12604,16 @@ return { view };
 })();
 
 // engine/src/views/compare/view.js
-const __vx_79 = (function () {
+const __vx_80 = (function () {
 const { h, icon } = __vx_0;
 const { renderLabel, renderRich } = __vx_7;
-const { itemBadge, paneBadge } = __vx_39;
-const { view: notes } = __vx_67;
-const { view: sequence } = __vx_72;
-const { view: timeline } = __vx_75;
-const { view: data } = __vx_78;
-const { view: changes } = __vx_58;
-const { createPanes } = __vx_56;
+const { itemBadge } = __vx_39;
+const { view: notes } = __vx_69;
+const { view: sequence } = __vx_73;
+const { view: timeline } = __vx_76;
+const { view: data } = __vx_79;
+const { view: changes } = __vx_60;
+const { createPanes } = __vx_58;
 
 function ribbon(ctx) {
   return h('span', { class: 'vc-best' }, icon('ribbon'), ctx.t('compare.best'));
@@ -12432,7 +12655,7 @@ function create(host) {
     child(pane) {
       const def = pane.def;
       return types.get(def.type).create({
-        ...host, mode: 'pane', viewDef: def, cursor: () => pane.cursor, paneBadge,
+        ...host, mode: 'pane', viewDef: def, cursor: () => pane.cursor, ctx: pane.evidence.ctx,
         get speed() { return host.speed; },
         get selection() {
           const sel = host.selection;
@@ -12457,13 +12680,13 @@ return { view };
 })();
 
 // engine/src/views/compare/schema.js
-const __vx_80 = (function () {
+const __vx_81 = (function () {
 const { SHAPES, object, array, list, record } = __vx_29;
 const { MAX_CRITERIA, MAX_PANES, MIN_PANES } = __vx_2;
-const { detached, viewInfo } = __vx_46;
+const { detached, viewInfo } = __vx_47;
 const { coerceInput, defaultsOf, overlay } = __vx_14;
 const { evalExpr, parseExpr } = __vx_6;
-const { schema: graph } = __vx_59;
+const { schema: graph } = __vx_61;
 
 const base = SHAPES.ViewBase;
 const pane = object({ title: 'Label', view: 'Id', scenario: 'Id', values: SHAPES.Scenario.fields.given,
@@ -12588,7 +12811,7 @@ return { schema };
 })();
 
 // engine/src/views/compare/strings.js
-const __vx_81 = (function () {
+const __vx_82 = (function () {
 const strings = {
   ar: { criterion: 'المعيار' },
   en: { criterion: 'Criterion' }
@@ -12598,7 +12821,7 @@ return { strings };
 })();
 
 // engine/src/core/theme.js
-const __vx_82 = (function () {
+const __vx_83 = (function () {
 const tokens = ['bg', 'surface', 'surface-2', 'border', 'text', 'text-2', 'text-3', 'focus'];
 for (const hue of ['blue', 'purple', 'orange', 'green', 'red', 'cyan', 'gray', 'yellow', 'teal', 'pink']) {
   tokens.push(hue + '-solid', hue + '-soft', hue + '-ink');
@@ -12650,9 +12873,9 @@ return { applyTheme, colors, typeScale };
 })();
 
 // engine/src/core/tree.js
-const __vx_83 = (function () {
+const __vx_84 = (function () {
 const { checkTree, visibleText } = __vx_15;
-const { typeScale } = __vx_82;
+const { typeScale } = __vx_83;
 const { on } = __vx_0;
 
 /**
@@ -12755,9 +12978,9 @@ return { createTreeRenderer };
 })();
 
 // engine/src/views/custom/view.js
-const __vx_84 = (function () {
+const __vx_85 = (function () {
 const { h } = __vx_0;
-const { createTreeRenderer } = __vx_83;
+const { createTreeRenderer } = __vx_84;
 const { componentContext, environment, observeStage, errorCard } = __vx_13;
 
 function create(host) {
@@ -12850,7 +13073,7 @@ return { view };
 })();
 
 // engine/src/views/custom/schema.js
-const __vx_85 = (function () {
+const __vx_86 = (function () {
 const { SHAPES, object } = __vx_29;
 const { MIN_HEIGHT, MAX_HEIGHT } = __vx_2;
 const { codeFile, checkFile, checkInputs } = __vx_35;
@@ -12877,7 +13100,7 @@ return { schema };
 })();
 
 // engine/src/views/custom/strings.js
-const __vx_86 = (function () {
+const __vx_87 = (function () {
 const strings = {
   ar: { loading: 'جارٍ التشغيل…', hide: 'إخفاء المدخلات' },
   en: { loading: 'Starting…', hide: 'Hide inputs' }
@@ -12887,98 +13110,13 @@ return { strings };
 })();
 
 // engine/src/views/data/strings.js
-const __vx_87 = (function () {
+const __vx_88 = (function () {
 const strings = {
   ar: { stage: 'المرحلة', lineage: 'مسار الحقول', before: 'قبل', after: 'بعد', input: 'المدخل', output: 'المخرج' },
   en: { stage: 'Stage', lineage: 'Field lineage', before: 'Before', after: 'After', input: 'Input', output: 'Output' }
 };
 
 return { strings };
-})();
-
-// engine/src/core/measure.js
-const __vx_88 = (function () {
-const { h, on } = __vx_0;
-
-/**
- * Both labels participate in sizing, including when the shorter one is visible.
- * Each bdi can contain technical runs prepared by the text renderer.
- * @param {HTMLElement} ar
- * @param {HTMLElement} en
- * @param {'ar' | 'en'} lang
- */
-function bilingualLabel(ar, en, lang) {
-  function setLang(active) {
-    ar.setAttribute('aria-hidden', String(active !== 'ar'));
-    en.setAttribute('aria-hidden', String(active !== 'en'));
-  }
-  ar.lang = 'ar';
-  ar.dir = 'rtl';
-  en.lang = 'en';
-  en.dir = 'ltr';
-  setLang(lang);
-  return { el: h('span', { class: 'vx-bilingual' }, ar, en), setLang };
-}
-
-/**
- * Await ready once at boot. Mount all labels before read(), and invalidate
- * after changing content or constraints. A visibility toggle needs no read.
- * @param {() => void} relayout
- */
-function createMeasure(relayout) {
-  let cache = new WeakMap();
-  let disposed = false;
-  let off;
-  const fonts = document.fonts;
-
-  function invalidate() {
-    cache = new WeakMap();
-  }
-
-  const ready = new Promise(resolve => {
-    const timer = setTimeout(resolve, 2000);
-    fonts.ready.then(() => {
-      clearTimeout(timer);
-      resolve();
-    });
-  }).then(() => {
-    if (disposed) return;
-    off = on(fonts, 'loadingdone', () => {
-      invalidate();
-      relayout();
-    }, { once: true });
-  });
-
-  /** @param {Map<string, HTMLElement>} elements */
-  function sizes(elements) {
-    const result = new Map();
-    for (const [id, el] of elements) {
-      let size = cache.get(el);
-      if (!size) {
-        // Layout dimensions exclude the current pan/zoom transform.
-        size = { width: el.offsetWidth, height: el.offsetHeight };
-        cache.set(el, size);
-      }
-      result.set(id, size);
-    }
-    return result;
-  }
-
-  return {
-    ready,
-    read(nodes, edgeLabels) {
-      return { nodes: sizes(nodes), edgeLabels: sizes(edgeLabels) };
-    },
-    invalidate,
-    destroy() {
-      disposed = true;
-      off?.();
-      invalidate();
-    }
-  };
-}
-
-return { bilingualLabel, createMeasure };
 })();
 
 // engine/src/views/graph/strings.js
@@ -13018,20 +13156,20 @@ return { strings };
 // engine/src/views/graph/view.js
 const __vx_90 = (function () {
 const { h, svg, icon, on, clear } = __vx_0;
-const { createMeasure } = __vx_88;
-const { createPanZoom, zoomAbout } = __vx_69;
+const { createMeasure } = __vx_45;
+const { createPanZoom, zoomAbout } = __vx_71;
 const { dataText, renderLabel, sentence } = __vx_7;
-const { itemBadge } = __vx_39;
+const { combinedEvidence, itemBadge } = __vx_39;
 const { defaultStatus, effectiveBasis } = __vx_34;
 const { own } = __vx_29;
 const { dirOf } = __vx_5;
-const { nodeFace } = __vx_50;
-const { schema } = __vx_59;
+const { nodeFace } = __vx_51;
+const { schema } = __vx_61;
 const { strings } = __vx_89;
-const { visibleModel, keyedEdges, filtersOf } = __vx_52;
-const { fitBounds, layout, project, stageArea, storyFrame } = __vx_53;
-const { center, edgeBox, pointAt, intersects, crossesBox, titleBox } = __vx_51;
-const { marksAt, beatPlayer, packet, packetBadge, travelPath } = __vx_54;
+const { visibleModel, keyedEdges, filtersOf } = __vx_53;
+const { fitBounds, layout, project, stageArea, storyFrame } = __vx_54;
+const { center, edgeBox, pointAt, intersects, crossesBox, titleBox } = __vx_52;
+const { marksAt, beatPlayer, packet, packetBadge, travelPath } = __vx_55;
 
 function button(action, props, ...children) {
   return h('button', { type: 'button', ...props, dataset: { vxAction: action, ...props.dataset } }, ...children);
@@ -13207,13 +13345,13 @@ function create(host) {
   function edgePlate(e) {
     const count = e.count > 1;
     const glyph = ['data', 'event'].includes(e.kind) && icon(e.kind);
-    const status = badge(e, e.refs);
-    const visible = count || e.label || status || glyph;
+    const { status, badges } = combinedEvidence(e.members, context);
+    const visible = count || e.label || badges.length || glyph;
     return button('graph-select', { class: 'vg-plate', dir: context.dir, tabindex: -1,
       'aria-label': [edgeName(e), tx(e.label).s, count ? e.count : null].filter(Boolean).join(' · '),
-      dataset: { vxEdge: e.key, vxStatus: e.status ?? '', blank: !visible, merged: count }
-    }, count ? h('bdi', { dir: 'ltr' }, '×' + e.count) : h('span', { class: 'vg-edge-copy' },
-      glyph, e.label && label(e.label, 'vg-edge-label'), status), markRow());
+      dataset: { vxEdge: e.key, vxStatus: status ?? '', blank: !visible, merged: count }
+    }, h('span', { class: 'vg-edge-copy' }, count && h('bdi', { dir: 'ltr' }, '×' + e.count),
+      !count && glyph, !count && e.label && label(e.label, 'vg-edge-label'), ...badges), markRow());
   }
 
   function markRow() {
@@ -13751,7 +13889,7 @@ function create(host) {
 
   function bringIntoView(id) {
     const el = controls.get(id);
-    if (!el) return null;
+    if (!el || !hasSize()) return null;
     motion.cancel(camera);
     const rect = el.getBoundingClientRect(), area = stage.getBoundingClientRect();
     const dx = Math.max(0, area.left + 16 - rect.left) - Math.max(0, rect.right - area.right + 16);
@@ -13931,7 +14069,8 @@ function create(host) {
     const findings = [...host.checkDom(stage, fitted ? null : world)];
     const add = (type, ids, note) => findings.push({ type, view: view.id, ids, note });
     const nodes = [], plates = [];
-    if (!stage.clientWidth || !stage.clientHeight || !controls.size) add('empty', [], 'Empty graph stage');
+    if (!hasSize() || !controls.size) add('empty', [], 'Empty graph stage');
+    if (!graph) return findings;
     for (const [id, box] of graph.boxes) {
       const rect = box.expanded ? titleBox(box) : box;
       for (const [other, b] of nodes) {
@@ -13986,6 +14125,10 @@ function create(host) {
   }
 
   function resizeLabels(animate = false) {
+    if (!hasSize()) {
+      fittedArea = undefined;
+      return;
+    }
     readSizes();
     graph = geometry(collapsed);
     const state = render(world.contains(stage.ownerDocument.activeElement), animate);
@@ -14048,7 +14191,7 @@ function create(host) {
     // without a window resize. Preserve a reader's manual viewport.
     const observer = new ResizeObserver(() => {
       if (!stage.isConnected || !hasSize()) return;
-      if (manual) return frameLabels(transform);
+      if (manual && fittedArea) return frameLabels(transform);
       if (!fittedArea || stage.clientWidth !== layoutWidth || rankGap !== rankSpacing()) {
         resizeLabels();
         return;
@@ -14083,7 +14226,8 @@ function create(host) {
     }
     const advance = changed.has('pos') && cursor?.resolution === lastResolution && cursor?.pos === lastPos + 1;
     const remeasure = inMenu && moved && (cursor?.pos < 0 || lastPos < 0 || stage.clientWidth < 500);
-    if (remeasure || prior !== context.status || cursor?.resolution !== lastResolution || changed.has('lang') || changed.has('size')) {
+    if (!graph || !hasSize() || remeasure || prior !== context.status || cursor?.resolution !== lastResolution ||
+        changed.has('lang') || changed.has('size')) {
       stage.setAttribute('aria-label', tx(view.title).s);
       resizeLabels(advance);
     } else {
@@ -14113,7 +14257,7 @@ function create(host) {
         reach = hops;
         resizeLabels();
         if (selection) bringIntoView(idFor(selection.id));
-      } else draw(false);
+      } else if (graph) draw(false);
     },
     focusOrder: () => [...order],
     player: () => beatPlayer(cursor, host),
@@ -14182,7 +14326,7 @@ const __vx_94 = (function () {
 const { MAX_CANVAS_PIXELS, DEFAULT_FONT, DEFAULT_STROKE } = __vx_2;
 const { checkDisplayList, visibleText } = __vx_15;
 const { dirOf } = __vx_5;
-const { colors, typeScale } = __vx_82;
+const { colors, typeScale } = __vx_83;
 
 const aliases = new Map([
   ['text', 'text'], ['muted', 'text-2'], ['line', 'border'], ['surface', 'surface'], ['accent', 'focus']
@@ -14386,12 +14530,12 @@ return { advance, samples, stripPath };
 // engine/src/views/simulation/view.js
 const __vx_96 = (function () {
 const { h, on, svg } = __vx_0;
-const { createKeys } = __vx_68;
-const { speeds } = __vx_47;
+const { createKeys } = __vx_70;
+const { speeds } = __vx_48;
 const { dataText, renderLabel } = __vx_7;
 const { replay, worldTransform } = __vx_94;
 const { defaultsOf } = __vx_14;
-const { basisBadge } = __vx_39;
+const { localBasisBadge } = __vx_39;
 const { componentContext, environment, errorCard, observeStage } = __vx_13;
 const { advance, samples, stripPath } = __vx_95;
 
@@ -14499,7 +14643,8 @@ function create(host) {
 
   function labels() {
     top.replaceChildren();
-    if (ctx.basis !== 'illustrative') top.append(basisBadge('illustrative', ctx));
+    const label = localBasisBadge('illustrative', ctx);
+    if (label) top.append(label);
     const action = (name, fn) => h('button', {
       type: 'button', dataset: { vxAction: name }, onclick: fn
     }, t('sim.' + name));
@@ -14549,7 +14694,7 @@ function create(host) {
   }
 
   function sync() {
-    if (!session || fault) return;
+    if (!session || fault || !canvas.clientWidth || !canvas.clientHeight) return;
     const next = environment(canvas, ctx, def.world);
     if (Object.keys(next).some(k => next[k] !== sent[k])) {
       sent = next;
@@ -14591,6 +14736,7 @@ function create(host) {
   function pointer(event) {
     if (!session || fault || figure) return;
     const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
     const { x, y, scale } = worldTransform(rect.width, rect.height, def.world);
     if (event.type === 'pointerdown' && event.isTrusted) canvas.setPointerCapture(event.pointerId);
     const type = event.type === 'pointercancel' ? 'up' : event.type.slice(7);
@@ -14722,7 +14868,7 @@ const __vx_99 = (function () {
 const { SHAPES, object, array, enumeration, list, record } = __vx_29;
 const { MAX_LANES, MAX_SPANS, MAX_EVENTS } = __vx_2;
 const { effectiveBasis } = __vx_34;
-const { timelineItems } = __vx_73;
+const { timelineItems } = __vx_74;
 
 const base = SHAPES.ViewBase;
 const step = SHAPES.Step.fields;
@@ -14864,34 +15010,34 @@ const __vx_101 = (function () {
 const { view: binding0 } = __vx_33;
 const { schema: binding1 } = __vx_36;
 const { strings: binding2 } = __vx_37;
-const { view: binding3 } = __vx_58;
-const { schema: binding4 } = __vx_60;
-const { strings: binding5 } = __vx_61;
-const { view: binding6 } = __vx_64;
-const { schema: binding7 } = __vx_65;
-const { strings: binding8 } = __vx_66;
-const { view: binding9 } = __vx_79;
-const { schema: binding10 } = __vx_80;
-const { strings: binding11 } = __vx_81;
-const { view: binding12 } = __vx_84;
-const { schema: binding13 } = __vx_85;
-const { strings: binding14 } = __vx_86;
-const { view: binding15 } = __vx_78;
-const { schema: binding16 } = __vx_76;
-const { strings: binding17 } = __vx_87;
+const { view: binding3 } = __vx_60;
+const { schema: binding4 } = __vx_62;
+const { strings: binding5 } = __vx_63;
+const { view: binding6 } = __vx_66;
+const { schema: binding7 } = __vx_67;
+const { strings: binding8 } = __vx_68;
+const { view: binding9 } = __vx_80;
+const { schema: binding10 } = __vx_81;
+const { strings: binding11 } = __vx_82;
+const { view: binding12 } = __vx_85;
+const { schema: binding13 } = __vx_86;
+const { strings: binding14 } = __vx_87;
+const { view: binding15 } = __vx_79;
+const { schema: binding16 } = __vx_77;
+const { strings: binding17 } = __vx_88;
 const { view: binding18 } = __vx_90;
-const { schema: binding19 } = __vx_59;
+const { schema: binding19 } = __vx_61;
 const { strings: binding20 } = __vx_89;
-const { view: binding21 } = __vx_67;
+const { view: binding21 } = __vx_69;
 const { schema: binding22 } = __vx_91;
 const { strings: binding23 } = __vx_92;
-const { view: binding24 } = __vx_72;
-const { schema: binding25 } = __vx_71;
+const { view: binding24 } = __vx_73;
+const { schema: binding25 } = __vx_72;
 const { strings: binding26 } = __vx_93;
 const { view: binding27 } = __vx_96;
 const { schema: binding28 } = __vx_97;
 const { strings: binding29 } = __vx_98;
-const { view: binding30 } = __vx_75;
+const { view: binding30 } = __vx_76;
 const { schema: binding31 } = __vx_99;
 const { strings: binding32 } = __vx_100;
 const { tracer: binding33 } = __vx_23;
@@ -15158,7 +15304,7 @@ const __vx_103 = (function () {
 const C = __vx_2;
 const { CODES } = __vx_102;
 const { BLOCKS, SHAPES, describe, list, own, record, registered, typesOf } = __vx_29;
-const { detached, expandedPaths, expressions, ORIGIN, templateFields } = __vx_46;
+const { detached, expandedPaths, expressions, ORIGIN, templateFields } = __vx_47;
 const { parseExpr, evalExpr, namesOf } = __vx_6;
 const { defaultsOf, overlay, coerceInput } = __vx_14;
 const { effectiveBasis } = __vx_34;
@@ -17205,8 +17351,8 @@ return { themes, preferences, resolvePrefs, createPrefs };
 // engine/src/shared/tour.js
 const __vx_108 = (function () {
 const { MAX_GENERATED_STOPS, MAX_LEVEL, MIN_LEVEL } = __vx_2;
-const { startCursor, resolve, landing } = __vx_45;
-const { detached, viewInfo } = __vx_46;
+const { startCursor, resolve, landing } = __vx_46;
+const { detached, viewInfo } = __vx_47;
 const { list, own, record } = __vx_29;
 const { renderTemplates } = __vx_6;
 
@@ -17307,11 +17453,11 @@ const __vx_109 = (function () {
 const { parseSel, formatSel } = __vx_3;
 const { coerceInput, defaultsOf, overlay } = __vx_14;
 const { parseExpr, evalExpr } = __vx_6;
-const { viewInfo } = __vx_46;
+const { viewInfo } = __vx_47;
 const { own, record } = __vx_29;
 const { generatedTour } = __vx_108;
 const { preferences } = __vx_107;
-const { activate, cursorAt, firstView, inputCursors, playerFor } = __vx_48;
+const { activate, cursorAt, firstView, inputCursors, playerFor } = __vx_49;
 
 const maxInputs = 2000;
 
@@ -17476,7 +17622,7 @@ return { selectionFor, checkedValues, decodeHash, encodeHash, createHistory };
 
 // engine/src/shared/index.js
 const __vx_110 = (function () {
-const { detached, expandedPaths, viewInfo } = __vx_46;
+const { detached, expandedPaths, viewInfo } = __vx_47;
 const { list, own, record } = __vx_29;
 const { MAX_VIEWS, MAX_FLOWS } = __vx_2;
 
@@ -17583,14 +17729,14 @@ return { usageIndex, dependencies, dependents };
 
 // engine/src/core/actions.js
 const __vx_111 = (function () {
-const { beatOfStep, expandScenario, pickScenario: pick, select: choose, startCursor } = __vx_45;
+const { beatOfStep, expandScenario, pickScenario: pick, select: choose, startCursor } = __vx_46;
 const { defaultsOf, overlay } = __vx_14;
 const { generatedTour } = __vx_108;
 const { dependencies, dependents, usageIndex } = __vx_110;
 const { langsOf } = __vx_5;
-const { activate, beatItems, boundFlow, cursorAt, firstView, inputCursors, playerFor, recompute, reflow } = __vx_48;
+const { activate, beatItems, boundFlow, cursorAt, firstView, inputCursors, playerFor, recompute, reflow } = __vx_49;
 const { checkedValues, selectionFor } = __vx_109;
-const { speeds } = __vx_47;
+const { speeds } = __vx_48;
 const { resolvePrefs, themes } = __vx_107;
 
 function put(state, cursor) {
@@ -18163,7 +18309,7 @@ return { VERSION };
 // engine/src/core/api.js
 const __vx_113 = (function () {
 const { VERSION } = __vx_112;
-const { cursorAt, playerFor } = __vx_48;
+const { cursorAt, playerFor } = __vx_49;
 const { focusOwner } = __vx_111;
 
 function plain(value) {
@@ -18317,8 +18463,8 @@ return { createI18n };
 const __vx_115 = (function () {
 const { h, icon } = __vx_0;
 const { renderLabel, renderRich, sentence } = __vx_7;
-const { boundFlow, playerFor, activate } = __vx_48;
-const { startCursor } = __vx_45;
+const { boundFlow, playerFor, activate } = __vx_49;
+const { startCursor } = __vx_46;
 const { button } = __vx_44;
 
 /** @param {object} state */
@@ -18391,10 +18537,12 @@ return { playTarget, landing, startActions };
 const __vx_116 = (function () {
 const { h } = __vx_0;
 const { dataText, renderLabel, sentence } = __vx_7;
-const { beatItems } = __vx_48;
-const { expandScenario } = __vx_45;
+const { beatItems } = __vx_49;
+const { effectiveStatus } = __vx_34;
+const { expandScenario } = __vx_46;
 const { overlay } = __vx_14;
 const { renderBlocks } = __vx_43;
+const { itemBadge } = __vx_39;
 const { renderJson } = __vx_42;
 const { renderCode } = __vx_9;
 const { button } = __vx_44;
@@ -18515,6 +18663,9 @@ function tabStep(el, state, ui, panels) {
   if (step) {
     const raw = expandScenario(cursor.flow, cursor.scenarioId).steps.find(s => s.id === step.id);
     const { before, after } = stepScopes(cursor, items, step);
+    const status = effectiveStatus(step, ctx.doc, ctx.basis);
+    const badge = itemBadge(status, ctx, step.refs);
+    if (badge) add('evidence', 15, [badge]);
     if (items.length > 1) add('switcher', 10, [h('div', { class: 'vx-choices' }, ...items.map(item =>
       button('focus-step', ctx.tx(item.label).s, () => actions.setStep(item.id),
         { 'aria-pressed': step === item }, dataText(ctx.tx(item.label).s, ctx))))]);
@@ -18524,7 +18675,8 @@ function tabStep(el, state, ui, panels) {
     if (data) add('data', 30, [data]);
     add('calc', 40, calculations(step, raw, cursor, before, after, ctx));
     add('code', 60, (step.refs ?? []).map(ref => renderCode({ ref }, ctx, { compact: true })));
-    if (step.blocks) add('blocks', 70, [renderBlocks(step.blocks, ctx, blocksPath(cursor, step))]);
+    if (step.blocks) add('blocks', 70, [renderBlocks(step.blocks,
+      { ...ctx, evidence: status ?? ctx.evidence }, blocksPath(cursor, step))]);
   }
   add('watch', 50, watchRows(cursor, ctx));
   panels(builtins);
@@ -18537,8 +18689,8 @@ return { watchRows, stepScopes, tabStep };
 const __vx_117 = (function () {
 const { h, icon } = __vx_0;
 const { renderLabel, renderRich, sentence } = __vx_7;
-const { beatItems } = __vx_48;
-const { expandScenario } = __vx_45;
+const { beatItems } = __vx_49;
+const { expandScenario } = __vx_46;
 const { renderBlock } = __vx_43;
 const { button } = __vx_44;
 const { stepScopes } = __vx_116;
@@ -18682,9 +18834,9 @@ return { predictionCard, tourCard, resumeTour };
 const __vx_118 = (function () {
 const { h, icon, on } = __vx_0;
 const { renderLabel } = __vx_7;
-const { beatItems, cursorAt, inputCursors } = __vx_48;
+const { beatItems, cursorAt, inputCursors } = __vx_49;
 const { button } = __vx_44;
-const { caption, narration, note, stepTitles } = __vx_49;
+const { caption, narration, note, stepTitles } = __vx_50;
 const { predictionCard, tourCard } = __vx_117;
 
 function stepCard(ui, sources, pos, count) {
@@ -18786,7 +18938,7 @@ function createStory(root, run, list, ui) {
   }
   function fit(reset = false) {
     const row = guided || (get().pending && question) || rows[active]?.card || invitation;
-    if (!row || !list.clientHeight) return;
+    if (!row?.offsetHeight || !list.clientHeight || !list.clientWidth) return;
     if (ui.phone && height > 520) {
       // Keep short beats spacious. Borrow height from the figure for a
       // longer card, leaving the rail scrollable beyond that limit.
@@ -18957,9 +19109,12 @@ return { createStory };
 // engine/src/ui/stage.js
 const __vx_119 = (function () {
 const { h } = __vx_0;
-const { colors } = __vx_82;
+const { hasSize } = __vx_45;
+const { colors } = __vx_83;
 const { renderRich } = __vx_7;
-const { cursorAt, cursorHandle, playerFor } = __vx_48;
+const { cursorAt, cursorBasis, cursorHandle, playerFor } = __vx_49;
+const { evidenceLabel } = __vx_34;
+const { basisBadge } = __vx_39;
 const { focusOwner } = __vx_111;
 const { viewError } = __vx_12;
 
@@ -19008,18 +19163,19 @@ function createStage(el, store, runtime) {
   let mounted = [];
   const figures = new Set();
 
-  function mount(target, viewDef, mode, key) {
+  function mount(target, viewDef, mode, key, parent = ctx) {
     const toolMenu = mode !== 'figure' && h('div', { class: 'vx-view-tools' });
+    const context = mode === 'pane' ? Object.create(parent) : parent;
     const host = {
-      toolMenu, doc, viewDef, mode, ctx, motion, sandbox, colors, layoutCache, measure: runtime.measure,
+      toolMenu, doc, viewDef, mode, ctx: context, motion, sandbox, colors, layoutCache, measure: runtime.measure,
       actions: { ...actions, select: (sel, origin = 'reader') => actions.select({ sel, origin }),
         pickScenario: (key, scenario) => actions.pickScenario({ key, scenario }),
         input: (key, id, raw) => actions.input({ key, id, raw }) },
       cursor: id => cursorHandle(store, mode === 'pane' ? key : id ?? key),
-      renderRich: (text, scope) => renderRich(text, ctx, scope),
+      renderRich: (text, scope) => renderRich(text, context, scope),
       t: ctx.t, tx: ctx.tx, checkDom: (node, panSurface) => checkDom(node, viewDef.id, panSurface)
     };
-    let instance;
+    let instance, paneBadge;
     function invoke(name, ...args) {
       try {
         if (name === 'mount') instance = views[viewDef.type].view.create(host);
@@ -19031,20 +19187,48 @@ function createStage(el, store, runtime) {
         instance = null;
       }
     }
+    function labelPane() {
+      const state = store.get();
+      const basis = cursorBasis(state, cursorAt(state, key));
+      const label = evidenceLabel({ basis, enclosing: parent.evidence });
+      context.evidence = label ?? parent.evidence;
+      paneBadge?.remove();
+      paneBadge = basisBadge(label, context);
+      if (paneBadge) target.before(paneBadge);
+    }
     target.dataset.vxView = viewDef.id;
     target.classList.toggle('vx-scroll-stage', viewDef.type === 'notes');
+    if (mode === 'pane') labelPane();
     invoke('mount', target);
-    return { invoke, key, target, toolMenu, supports: method => typeof instance?.[method] === 'function',
+    return { invoke, key, target, toolMenu, ctx: context, labelPane, supports: method => typeof instance?.[method] === 'function',
       cancel() { motion.cancel(host); }, dispose() { invoke('unmount'); motion.cancel(host); } };
   }
 
-  function mountFigure(target, id) {
+  function mountFigure(target, id, parent) {
     const view = doc.views.find(v => v.id === id);
-    if (view && views[view.type]?.schema.figure) figures.add(mount(target, view, 'figure'));
+    if (!view || !views[view.type]?.schema.figure) return;
+    // Blocks create their figures before attaching them. Wait for a real
+    // viewport before plotting a chart, tracing a frame or sizing a canvas.
+    let handle;
+    const pending = new Set();
+    const observer = new ResizeObserver(() => {
+      if (!target.isConnected || !hasSize(target)) return;
+      if (!handle) handle = mount(target, view, 'figure', undefined, parent);
+      else handle.invoke('update', new Set(['size', ...pending]));
+      pending.clear();
+    });
+    observer.observe(target);
+    figures.add({ target,
+      update(changed) {
+        if (!handle) return;
+        if (hasSize(target)) handle.invoke('update', changed);
+        else for (const field of changed) pending.add(field);
+      },
+      dispose() { observer.disconnect(); handle?.dispose(); } });
   }
 
   function stackPanes() {
-    if (!store.get().split) return;
+    if (!store.get().split || !el.clientWidth) return;
     const minimum = Math.max(0, ...mounted.map(item => item.invoke('minimumWidth') ?? 0));
     el.classList.toggle('vx-stacked', minimum * mounted.length > el.clientWidth);
   }
@@ -19078,13 +19262,14 @@ function createStage(el, store, runtime) {
       if (state.viewport !== old.viewport || state.collapsed !== old.collapsed) changed.add('local');
       if (state.filter !== old.filter || focusOwner(state) !== focusOwner(old) || state.tour !== old.tour) changed.add('focus');
       if (changed.size) for (const handle of mounted) {
+        if (state.split && (changed.has('lang') || changed.has('cursor'))) handle.labelPane();
         handle.target.setAttribute('aria-label', ctx.tx(view.title).s);
         if (changed.has('pos') || changed.has('cursor') || changed.has('inputs')) handle.cancel();
         handle.invoke('update', changed);
       }
       for (const handle of figures) {
         if (!handle.target.isConnected) { handle.dispose(); figures.delete(handle); }
-        else if (changed.size) handle.invoke('update', changed);
+        else if (changed.size) handle.update(changed);
       }
     }
     stackPanes();
@@ -19127,8 +19312,8 @@ return { createStage };
 const __vx_120 = (function () {
 const { h, icon } = __vx_0;
 const { focusOwner } = __vx_111;
-const { cursorAt, inputCursors } = __vx_48;
-const { defaultStatus, effectiveBasis } = __vx_34;
+const { cursorAt, cursorBasis, inputCursors } = __vx_49;
+const { effectiveStatus, evidenceLabel } = __vx_34;
 const { button } = __vx_44;
 
 /** @param {object} state @param {object} ui */
@@ -19158,14 +19343,13 @@ function legend(state, { ctx, actions, stage }) {
       h('span', null, name), icon('close')));
   }
   const entries = new Map();
-  const view = state.doc.views.find(v => v.id === state.viewId);
   for (const c of inputCursors(state)) {
-    const scenario = c.flow?.scenarios.find(s => s.id === c.scenarioId);
-    const basis = effectiveBasis(state.doc, { view, flow: c.flow, scenario });
+    const basis = cursorBasis(state, c);
     for (const [i, step] of (c.resolution?.steps ?? []).entries()) {
       if (state.pending && c.resolution.beatOf[i] > c.pos) break;
       if (step.outcome && step.outcome !== 'ok') entries.set(step.outcome, ctx.t('outcome.' + step.outcome));
-      if (step.status && step.status !== defaultStatus(basis, false)) entries.set(step.status, ctx.t('status.' + step.status));
+      const status = evidenceLabel({ status: effectiveStatus(step, state.doc, basis), enclosing: ctx.evidence });
+      if (status) entries.set(status, ctx.t('status.' + status));
     }
   }
   for (const el of stage.el.querySelectorAll('[data-vx-status]')) {
@@ -19340,10 +19524,10 @@ return { renderInput, renderInputs };
 const __vx_122 = (function () {
 const { h, icon } = __vx_0;
 const { dataText, renderLabel, sentence, plainText } = __vx_7;
-const { inputCursors } = __vx_48;
+const { inputCursors } = __vx_49;
 const { checkedValues } = __vx_109;
 const { defaultsOf } = __vx_14;
-const { beatOfStep, expandScenario } = __vx_45;
+const { beatOfStep, expandScenario } = __vx_46;
 const { renderInputs } = __vx_121;
 const { button } = __vx_44;
 
@@ -19508,10 +19692,9 @@ return { storySetup };
 // engine/src/ui/playback.js
 const __vx_123 = (function () {
 const { h, icon, on } = __vx_0;
-const { cursorAt, inputCursors, beatItems } = __vx_48;
-const { speeds } = __vx_47;
-const { beatOfStep, expandScenario } = __vx_45;
-const { effectiveBasis } = __vx_34;
+const { cursorAt, cursorBasis, inputCursors, beatItems } = __vx_49;
+const { speeds } = __vx_48;
+const { beatOfStep, expandScenario } = __vx_46;
 const { dataText, renderLabel } = __vx_7;
 const { itemBadge } = __vx_39;
 const { button } = __vx_44;
@@ -19548,6 +19731,7 @@ function scrubber(ui) {
   const track = h('div', { class: 'vx-track' }, slider, bubble);
   function segmentAt(event) {
     const r = slider.getBoundingClientRect();
+    if (!r.width) return slider.valueAsNumber;
     const count = Number(slider.max) + 1;
     return Math.max(0, Math.min(count - 1, Math.floor((event.clientX - r.left) * count / r.width)));
   }
@@ -19687,9 +19871,7 @@ function createTransport(bar, ui) {
 }
 
 function rowContent(cursor, b, state, ctx) {
-  const scenario = cursor.flow?.scenarios.find(s => s.id === cursor.scenarioId);
-  const view = state.doc.views.find(v => v.id === state.viewId);
-  const basis = effectiveBasis(state.doc, { view, flow: cursor.flow, scenario });
+  const basis = cursorBasis(state, cursor);
   return beatItems(cursor, b).map(item => h('span', { class: 'vx-step-label' },
     icon(item.outcome ?? 'ok'), dataText(ctx.tx(item.label ?? item.title ?? item.text ?? item.event ?? '').s, ctx),
     itemBadge(item.status, ctx, item.refs, basis)));
@@ -19816,7 +19998,7 @@ return { tabDoc };
 // engine/src/ui/whatif.js
 const __vx_125 = (function () {
 const { on } = __vx_0;
-const { inputCursors } = __vx_48;
+const { inputCursors } = __vx_49;
 const { renderInputs } = __vx_121;
 
 // Use the same validated draft and debounce for a control in either location.
@@ -19885,11 +20067,11 @@ return { createWhatIf, targetInputs };
 const __vx_126 = (function () {
 const { h, icon } = __vx_0;
 const { renderRich, renderLabel, dataText } = __vx_7;
-const { boundFlow, cursorAt } = __vx_48;
+const { boundFlow, cursorAt, cursorBasis } = __vx_49;
 const { seekStep } = __vx_111;
 const { pickText } = __vx_5;
 const { dependencies, dependents } = __vx_110;
-const { defaultStatus, effectiveBasis } = __vx_34;
+const { effectiveStatus } = __vx_34;
 const { parseRef } = __vx_4;
 const { renderBlocks } = __vx_43;
 const { renderCode } = __vx_9;
@@ -19902,11 +20084,6 @@ const { targetInputs } = __vx_125;
 
 function list(value) {
   return Array.isArray(value) ? value : value == null ? [] : [value];
-}
-
-function evidence(item, doc, basis) {
-  const disk = list(item.refs).some(ref => doc.rendered?.sources?.[parseRef(ref)?.src]?.origin === 'disk');
-  return item.status ?? defaultStatus(basis, disk) ?? 'unknown';
 }
 
 function labels(cursor, key, id, lang) {
@@ -19930,11 +20107,10 @@ function describeItem(state, stage) {
   const pane = state.paneKeys.length ? state.focusPane[state.viewId] ?? 0 : 0;
   const cursor = cursorAt(state, state.paneKeys[pane]);
   const view = doc.views.find(v => v.id === state.viewId);
-  const scenario = cursor?.flow?.scenarios.find(s => s.id === cursor.scenarioId);
-  const basis = effectiveBasis(doc, { scenario, flow: cursor?.flow, view });
+  const basis = cursorBasis(state, cursor);
   if (selection.type !== 'entity') {
     const desc = stage.panes()[state.split ? pane : 0]?.invoke('describe', selection);
-    if (desc && selection.type !== 'group') return { ...desc, status: evidence(desc, doc, basis) };
+    if (desc && selection.type !== 'group') return { ...desc, status: effectiveStatus(desc, doc, basis) ?? 'unknown' };
     return desc ?? null;
   }
   const { id } = selection;
@@ -19959,7 +20135,7 @@ function describeItem(state, stage) {
     if (entity[key]?.length) sections.push({ title: strings[lang][level === 4 ? 'item.internals' : 'item.advanced'],
       blocks: entity[key], open: view.level === level });
   }
-  return { title: entity.name, kind: entity.kind, status: evidence(entity, doc, basis), note: entity.note,
+  return { title: entity.name, kind: entity.kind, status: effectiveStatus(entity, doc, basis) ?? 'unknown', note: entity.note,
     refs: entity.refs, sections, where: usage && { views: usage.views, files: usage.files,
       fails: usage.failures.map(f => f.scenarioId),
       steps: usage.steps.map(item => ({ scenario: item.scenarioId, step: item.stepId })) } };
@@ -20109,9 +20285,8 @@ return { describeItem, itemTitle, tabItem };
 const __vx_127 = (function () {
 const { h, icon, on } = __vx_0;
 const { saveFocus } = __vx_1;
-const { cursorAt } = __vx_48;
+const { cursorAt, cursorBasis } = __vx_49;
 const { renderLabel } = __vx_7;
-const { effectiveBasis } = __vx_34;
 const { button } = __vx_44;
 const { tabDoc } = __vx_124;
 const { tabStep } = __vx_116;
@@ -20197,9 +20372,10 @@ function createDetails(card, ui) {
     const pane = stage.panes()[state.split ? paneIndex : 0];
     const cursor = cursorAt(state, state.paneKeys[paneIndex]);
     const view = state.doc.views.find(v => v.id === state.viewId);
-    const scenario = cursor?.flow?.scenarios.find(s => s.id === cursor.scenarioId);
-    const basis = effectiveBasis(state.doc, { view, flow: cursor?.flow, scenario });
-    const detail = { ...ui, cursor, view, basis };
+    const basis = tab === 'doc' ? ctx.basis : cursorBasis(state, cursor);
+    const desc = tab === 'item' && describeItem(state, stage);
+    const enclosing = tab === 'doc' ? basis : desc?.status;
+    const detail = { ...ui, cursor, view, basis, ctx: { ...ctx, basis, evidence: enclosing ?? ctx.evidence } };
     const opened = changed ? [] : [...body.querySelectorAll('details')].map(item => item.open);
     card.hidden = false;
     card.dataset.vxDetails = tab;
@@ -20207,9 +20383,9 @@ function createDetails(card, ui) {
     close.title = ctx.t('help.close');
     close.setAttribute('aria-label', close.title);
     body.replaceChildren();
-    const panels = builtins => renderPanels(body, tab, pane, ctx, builtins);
+    const panels = builtins => renderPanels(body, tab, pane, detail.ctx, builtins);
     if (tab === 'doc') tabDoc(body, state, detail, panels);
-    if (tab === 'item') tabItem(body, state, detail, describeItem(state, stage));
+    if (tab === 'item') tabItem(body, state, detail, desc);
     if (tab === 'step') tabStep(body, state, detail, panels);
     if (!body.hasChildNodes()) body.append(h('p', null, ctx.t('empty.view')));
     body.querySelectorAll('details').forEach((item, i) => { if (i < opened.length) item.open = opened[i]; });
@@ -20314,7 +20490,7 @@ return { searchResults, search };
 // engine/src/ui/help.js
 const __vx_129 = (function () {
 const { h, icon } = __vx_0;
-const { createKeys } = __vx_68;
+const { createKeys } = __vx_70;
 const { strings } = __vx_11;
 const { basisBadge, statusBadge } = __vx_39;
 
@@ -20471,23 +20647,23 @@ const __vx_132 = (function () {
 const { h, icon, on } = __vx_0;
 const { createI18n } = __vx_114;
 const { renderRich, dataText, plainText } = __vx_7;
-const { applyTheme } = __vx_82;
-const { createKeys } = __vx_68;
+const { applyTheme } = __vx_83;
+const { createKeys } = __vx_70;
 const { createHistory } = __vx_109;
 const { themes } = __vx_107;
-const { cursorAt, inputCursors, beatItems, playerFor } = __vx_48;
+const { cursorAt, cursorBasis, inputCursors, beatItems, playerFor } = __vx_49;
 const { createActions } = __vx_111;
-const { createPlayback } = __vx_47;
+const { createPlayback } = __vx_48;
 const { liveRegion, saveFocus } = __vx_1;
 const { strings } = __vx_11;
 const { button, topbar, chapters, frameChapter } = __vx_44;
-const { effectiveBasis, defaultStatus, evidenceCounts } = __vx_34;
-const { statusBadge } = __vx_39;
+const { evidenceLabel } = __vx_34;
+const { basisBadge, statusBadge } = __vx_39;
 const { landing, startActions } = __vx_115;
 const { createStory } = __vx_118;
 const { createStage } = __vx_119;
 const { legend } = __vx_120;
-const { caption } = __vx_49;
+const { caption } = __vx_50;
 const { storySetup } = __vx_122;
 const { createTransport, stepsList } = __vx_123;
 const { renderCode } = __vx_9;
@@ -20618,24 +20794,13 @@ function mountShell(root, store, runtime) {
   const actions = createActions(store, commit);
   let booting = true;
   const whatif = createWhatIf(get, actions);
-  const statuses = Object.keys(evidenceCounts(doc));
   const ctx = {
-    get evidence() {
-      const basis = this.basis;
-      if (statuses.length === 1 && basis === effectiveBasis(doc)) return statuses[0];
-      return defaultStatus(basis, false);
-    },
-    get basis() {
-      const state = get();
-      const view = doc.views.find(v => v.id === state.viewId);
-      const cursor = cursorAt(state);
-      const scenario = cursor?.flow?.scenarios.find(s => s.id === cursor.scenarioId);
-      return effectiveBasis(doc, { view, flow: cursor?.flow, scenario });
-    },
+    evidence: evidenceLabel({ doc }),
+    get basis() { return cursorBasis(get(), cursorAt(get())); },
     doc, externalLinks: doc.rendered.externalLinks !== false, checks: prefs.checks,
     get lang() { return get().lang; }, get dir() { return get().lang === 'ar' ? 'rtl' : 'ltr'; },
     ...createI18n({ strings: dictionary(runtime.views), getLang: () => get().lang }),
-    mountFigure: (el, id) => stage.mountFigure(el, id),
+    mountFigure: (el, id, parent) => stage.mountFigure(el, id, parent),
     actions: {
       openView(id) { leavePopup(); closeDetails(); actions.go(id); },
       select(sel) { leavePopup(); actions.showEntity({ id: sel.id, origin: 'auto' }); },
@@ -20873,8 +21038,7 @@ function mountShell(root, store, runtime) {
       navigation(state);
     }
     if (rebuild) {
-      const badge = statusBadge(ctx.evidence, ctx);
-      if (badge && ctx.basis) badge.title = ctx.t('basis.' + ctx.basis);
+      const badge = doc.meta.basis ? basisBadge(ctx.evidence, ctx) : statusBadge(ctx.evidence, ctx);
       evidence.replaceChildren(...(badge ? [badge] : []));
       closePicker();
       const panelScroll = panel.scrollTop;
@@ -20927,7 +21091,7 @@ function mountShell(root, store, runtime) {
     story.update(state, old, name, player, content);
     if (state.split) for (const pane of stage.panes()) {
       pane.caption.replaceChildren();
-      if (!state.tour) pane.caption.append(caption(state, cursorAt(state, pane.key), ui));
+      if (!state.tour) pane.caption.append(caption(state, cursorAt(state, pane.key), { ...ui, ctx: pane.ctx }));
     }
     if (player && !state.paneKeys.length && cursor.pos !== (old && cursorAt(old)?.pos) && name !== 'advance') {
       const label = beatItems(cursor).map(item => ctx.tx(item.label ?? item.title ?? item.text).s).join(' · ');
@@ -21067,11 +21231,11 @@ return { mountShell };
 // engine/src/main.js
 const __vx_133 = (function () {
 const { VIEWS, SCHEMAS, TRACERS } = __vx_101;
-const { normalize } = __vx_46;
+const { normalize } = __vx_47;
 const { validate } = __vx_103;
 const { createSandboxPolicy, createSandbox } = __vx_104;
 const { createStore } = __vx_105;
-const { createMeasure } = __vx_88;
+const { createMeasure } = __vx_45;
 const { createMotion } = __vx_106;
 const { createPrefs } = __vx_107;
 const { decodeHash } = __vx_109;

@@ -4,7 +4,7 @@ import { speeds } from '../../core/playback.js';
 import { dataText, renderLabel } from '../../core/rich.js';
 import { replay, worldTransform } from '../../core/replay.js';
 import { defaultsOf } from '../../shared/inputs.js';
-import { basisBadge } from '../../ui/status.js';
+import { localBasisBadge } from '../../ui/status.js';
 import { componentContext, environment, errorCard, observeStage } from '../custom/stage.js';
 import { advance, samples, stripPath } from './model.js';
 
@@ -112,7 +112,8 @@ function create(host) {
 
   function labels() {
     top.replaceChildren();
-    if (ctx.basis !== 'illustrative') top.append(basisBadge('illustrative', ctx));
+    const label = localBasisBadge('illustrative', ctx);
+    if (label) top.append(label);
     const action = (name, fn) => h('button', {
       type: 'button', dataset: { vxAction: name }, onclick: fn
     }, t('sim.' + name));
@@ -162,7 +163,7 @@ function create(host) {
   }
 
   function sync() {
-    if (!session || fault) return;
+    if (!session || fault || !canvas.clientWidth || !canvas.clientHeight) return;
     const next = environment(canvas, ctx, def.world);
     if (Object.keys(next).some(k => next[k] !== sent[k])) {
       sent = next;
@@ -204,6 +205,7 @@ function create(host) {
   function pointer(event) {
     if (!session || fault || figure) return;
     const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
     const { x, y, scale } = worldTransform(rect.width, rect.height, def.world);
     if (event.type === 'pointerdown' && event.isTrusted) canvas.setPointerCapture(event.pointerId);
     const type = event.type === 'pointercancel' ? 'up' : event.type.slice(7);

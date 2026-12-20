@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fixed phone comparisons that failed when a timeline started in a hidden pane.
+  Pane layouts now wait for visible dimensions and refresh when shown.
+- Preserved the document's declared evidence basis. Pages without a basis share
+  a label only for unanimous evidence. Charts, panes and steps keep distinct labels.
 - Adopted the Palm light and dark themes across all eleven views. Added a compact
   introduction, wrapping chapter sidebar, scenario picker, scroll-driven steps,
   inline inputs and a player that stays at the bottom on phones.

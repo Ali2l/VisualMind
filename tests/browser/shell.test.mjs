@@ -11,7 +11,7 @@ const settle = page => page.evaluate(async () => { await VX.ready; await VX.sett
 
 async function open(env, name, options = {}) {
   const { assemblePage } = await import('../../scripts/lib/page.mjs');
-  const raw = JSON.parse(readFileSync(join(env.repoRoot, options.demo ?? 'examples/flow-notes.vx.json'), 'utf8'));
+  const raw = options.doc ?? JSON.parse(readFileSync(join(env.repoRoot, options.demo ?? 'examples/flow-notes.vx.json'), 'utf8'));
   if (options.manual) delete raw.flows.booking.scenarios[2].given;
   if (options.guided) {
     raw.flows.booking.inputs[1].target = 'db';
@@ -165,6 +165,65 @@ function guidedCase(mobile, lang) {
 
 export const tests = [
   ...[false, true].flatMap(mobile => ['ar', 'en'].map(lang => guidedCase(mobile, lang))),
+  {
+    name: 'shell 390x844 comparison measures a hidden timeline when its tab opens',
+    async run(env) {
+      const { assert } = env;
+      const doc = { vx: 1, meta: { title: 'Compare', lang: 'en', basis: 'illustrative' }, views: [
+        { type: 'notes', id: 'notes', title: 'Notes', hidden: true, blocks: ['Details'] },
+        { type: 'data', id: 'data', title: 'Data', hidden: true,
+          stages: [{ id: 'input', label: 'Input', value: 1 }] },
+        { type: 'timeline', id: 'times', title: 'Times', hidden: true, spans: [
+          { id: 'read', lane: 'worker', start: 0, end: 1, label: 'Read' },
+          { id: 'write', lane: 'worker', start: 2, end: 3, label: 'Write', after: ['read'] }
+        ] },
+        { type: 'compare', id: 'compare', title: 'Compare', panes: [
+          { view: 'data', title: 'Data' }, { view: 'times', title: 'Times' }, { view: 'notes', title: 'Notes' }
+        ] }
+      ] };
+      const page = await open(env, 'timeline-tabs', { doc, mobile: true, hash: 'motion=instant' });
+      const visible = () => page.evaluate(() => [...document.querySelectorAll('[data-vx-pane]')]
+        .filter(el => el.offsetWidth).map(el => el.dataset.vxPane));
+      await clean(page, assert);
+      assert.deepEqual(await visible(), ['0']);
+      assert.equal((await state(page)).count, 2);
+      await page.evaluate(() => VX.seek(1));
+      await settle(page);
+      await pressPinned(page, 'pane-tab', '.vc-tabs > button:nth-child(2)');
+      await settle(page);
+      assert.deepEqual(await visible(), ['1']);
+      assert.ok(await page.evaluate(() => {
+        const span = document.querySelector('[data-vx-span="write"][data-vx-active="true"]');
+        const path = document.querySelector('.vx-time-links path');
+        return span?.offsetWidth > 0 && path?.getBBox().height > 0;
+      }));
+      await clean(page, assert);
+      await pressPinned(page, 'pane-tab', '.vc-tabs > button:first-child');
+      await settle(page);
+      assert.deepEqual(await visible(), ['0']);
+      assert.ok(await page.evaluate(() => document.querySelector('[data-vx-stage="input"]').offsetWidth > 0));
+      await clean(page, assert);
+    }
+  },
+  {
+    name: 'shell keeps an illustrative chart separate from an unrelated verified item',
+    async run(env) {
+      const { assert } = env;
+      const doc = { vx: 1, meta: { title: 'Samples', lang: 'en', basis: 'illustrative' },
+        sources: { manual: { cite: { title: 'Service manual' } } },
+        entities: { service: { name: 'Service', status: 'verified', refs: ['manual'] } },
+        views: [{ type: 'chart', id: 'samples', title: 'Samples', kind: 'line',
+          series: [{ name: 'Example', points: [[1, 2], [2, 3]] }] }] };
+      const page = await open(env, 'chart-evidence', { doc });
+      assert.deepEqual(await page.evaluate(() => {
+        const label = document.querySelector('.vx-evidence .vx-badge');
+        const chart = document.querySelector('.vx-chart');
+        return [label.dataset.vxStatus, label.innerText.trim(), !!chart.querySelector('.vx-chart-svg'),
+          !!chart.querySelector('[data-vx-status="verified"]'), chart.innerText.includes('Verified')];
+      }), ['illustrative', 'Illustrative', true, false, false]);
+      await clean(page, assert);
+    }
+  },
   {
     name: 'shell file boot, transport controls and physical keys',
     async run(env) {

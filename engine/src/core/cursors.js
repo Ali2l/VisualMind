@@ -1,5 +1,6 @@
 import { landing, resolve, select, startCursor } from '../shared/flow.js';
 import { defaultsOf, overlay } from '../shared/inputs.js';
+import { effectiveBasis } from '../shared/evidence.js';
 import { own } from '../shared/shapes.js';
 import { viewInfo } from '../shared/normalize.js';
 import { pickText } from '../shared/text.js';
@@ -145,6 +146,19 @@ export function cursorAt(state, key = state.cursorKey) {
 /** @param {object} state @returns {object[]} */
 export function inputCursors(state) {
   return state.paneKeys.length ? state.paneKeys.map(key => cursorAt(state, key)) : [cursorAt(state)].filter(Boolean);
+}
+
+/** Story cards and the steps list can describe a different view in each pane.
+ * @param {object} state @param {object} cursor
+ */
+export function cursorBasis(state, cursor) {
+  const { doc, viewId } = state;
+  const current = doc.views.find(v => v.id === viewId);
+  const pane = current?.panes?.[cursor?.key.split('#')[1]];
+  const view = pane ? doc.views.find(v => v.id === pane.view) : current;
+  const flow = cursor?.flow;
+  const scenario = flow?.scenarios.find(s => s.id === cursor.scenarioId);
+  return effectiveBasis(doc, { view, flow, scenario });
 }
 
 /** @param {object} cursor @param {number} [pos] */

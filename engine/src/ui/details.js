@@ -1,8 +1,7 @@
 import { h, icon, on } from '../core/dom.js';
 import { saveFocus } from '../core/a11y.js';
-import { cursorAt } from '../core/cursors.js';
+import { cursorAt, cursorBasis } from '../core/cursors.js';
 import { renderLabel } from '../core/rich.js';
-import { effectiveBasis } from '../shared/evidence.js';
 import { button } from './topbar.js';
 import { tabDoc } from './tab-doc.js';
 import { tabStep } from './tab-step.js';
@@ -88,9 +87,10 @@ export function createDetails(card, ui) {
     const pane = stage.panes()[state.split ? paneIndex : 0];
     const cursor = cursorAt(state, state.paneKeys[paneIndex]);
     const view = state.doc.views.find(v => v.id === state.viewId);
-    const scenario = cursor?.flow?.scenarios.find(s => s.id === cursor.scenarioId);
-    const basis = effectiveBasis(state.doc, { view, flow: cursor?.flow, scenario });
-    const detail = { ...ui, cursor, view, basis };
+    const basis = tab === 'doc' ? ctx.basis : cursorBasis(state, cursor);
+    const desc = tab === 'item' && describeItem(state, stage);
+    const enclosing = tab === 'doc' ? basis : desc?.status;
+    const detail = { ...ui, cursor, view, basis, ctx: { ...ctx, basis, evidence: enclosing ?? ctx.evidence } };
     const opened = changed ? [] : [...body.querySelectorAll('details')].map(item => item.open);
     card.hidden = false;
     card.dataset.vxDetails = tab;
@@ -98,9 +98,9 @@ export function createDetails(card, ui) {
     close.title = ctx.t('help.close');
     close.setAttribute('aria-label', close.title);
     body.replaceChildren();
-    const panels = builtins => renderPanels(body, tab, pane, ctx, builtins);
+    const panels = builtins => renderPanels(body, tab, pane, detail.ctx, builtins);
     if (tab === 'doc') tabDoc(body, state, detail, panels);
-    if (tab === 'item') tabItem(body, state, detail, describeItem(state, stage));
+    if (tab === 'item') tabItem(body, state, detail, desc);
     if (tab === 'step') tabStep(body, state, detail, panels);
     if (!body.hasChildNodes()) body.append(h('p', null, ctx.t('empty.view')));
     body.querySelectorAll('details').forEach((item, i) => { if (i < opened.length) item.open = opened[i]; });

@@ -1,8 +1,7 @@
 import { h, icon, on } from '../core/dom.js';
-import { cursorAt, inputCursors, beatItems } from '../core/cursors.js';
+import { cursorAt, cursorBasis, inputCursors, beatItems } from '../core/cursors.js';
 import { speeds } from '../core/playback.js';
 import { beatOfStep, expandScenario } from '../shared/flow.js';
-import { effectiveBasis } from '../shared/evidence.js';
 import { dataText, renderLabel } from '../core/rich.js';
 import { itemBadge } from './status.js';
 import { button } from './topbar.js';
@@ -39,6 +38,7 @@ function scrubber(ui) {
   const track = h('div', { class: 'vx-track' }, slider, bubble);
   function segmentAt(event) {
     const r = slider.getBoundingClientRect();
+    if (!r.width) return slider.valueAsNumber;
     const count = Number(slider.max) + 1;
     return Math.max(0, Math.min(count - 1, Math.floor((event.clientX - r.left) * count / r.width)));
   }
@@ -178,9 +178,7 @@ export function createTransport(bar, ui) {
 }
 
 function rowContent(cursor, b, state, ctx) {
-  const scenario = cursor.flow?.scenarios.find(s => s.id === cursor.scenarioId);
-  const view = state.doc.views.find(v => v.id === state.viewId);
-  const basis = effectiveBasis(state.doc, { view, flow: cursor.flow, scenario });
+  const basis = cursorBasis(state, cursor);
   return beatItems(cursor, b).map(item => h('span', { class: 'vx-step-label' },
     icon(item.outcome ?? 'ok'), dataText(ctx.tx(item.label ?? item.title ?? item.text ?? item.event ?? '').s, ctx),
     itemBadge(item.status, ctx, item.refs, basis)));

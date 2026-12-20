@@ -10,7 +10,7 @@ import { timelineLayout, nearestMoment, dependencyRoutes } from './layout.js';
 function dependencies(board, model, layout, buttons) {
   if (!model.dependencies.length) return;
   // Read every anchor once before writing paths.
-  const top = buttons.map(button => button.offsetParent.offsetTop + button.offsetTop);
+  const top = buttons.map(button => button.parentElement.offsetTop + button.offsetTop);
   const routes = dependencyRoutes(model, layout, top);
   const layer = svg('svg', { class: 'vx-time-links', 'aria-hidden': true });
   for (const { from, to, points } of routes) {
@@ -32,8 +32,6 @@ function create(host) {
   const buttons = [];
 
   function build() {
-    ctx = context(host, cursor);
-    player = beatPlayer(cursor, host, model.items, model.beats);
     layout = timelineLayout(model, scroll.clientWidth);
     stage.begin();
     const board = h('div', { class: 'vx-time-board', style: {
@@ -114,11 +112,17 @@ function create(host) {
   }
 
   function update(changed = new Set()) {
-    const rebuild = !layout || changed.has('lang') || changed.has('size');
-    if (rebuild) build();
+    // Hidden panes still contribute their beats to the comparison player.
+    if (!player || changed.has('lang')) {
+      ctx = context(host, cursor);
+      player = beatPlayer(cursor, host, model.items, model.beats);
+    }
     host.motion.cancel(scope);
     const pos = cursor.pos;
     state = timelinePosition(model, pos);
+    if (!stage.visible()) return;
+    const rebuild = !layout || changed.has('lang') || changed.has('size');
+    if (rebuild) build();
     for (const item of model.items) {
       const button = buttons[item.index];
       const phase = state.states[item.index];
@@ -143,8 +147,8 @@ function create(host) {
     if (rebuild || changed.has('pos')) {
       const scale = stage.touch.scale;
       const active = model.beats[pos].map(i => buttons[i]);
-      const start = Math.min(...active.map(el => el.offsetParent.offsetTop));
-      const bottom = Math.max(...active.map(el => el.offsetParent.offsetTop + el.offsetTop + el.offsetHeight));
+      const start = Math.min(...active.map(el => el.parentElement.offsetTop));
+      const bottom = Math.max(...active.map(el => el.parentElement.offsetTop + el.offsetTop + el.offsetHeight));
       const header = scroll.querySelector('.vx-time-top').offsetHeight;
       const room = scroll.clientHeight / scale - header;
       // Keep the unit and the lane names pinned. Only pan when the next
@@ -201,7 +205,7 @@ function create(host) {
     const blocks = [{ t: 'kv', rows }];
     if (item.text) blocks.push({ t: 'p', text: item.text });
     return {
-      title: label, kind: item.kind, status: statusOf(item, ctx).status, refs: item.refs,
+      title: label, kind: item.kind, status: statusOf(item, ctx), refs: item.refs,
       sections: [{ title: ctx.t(model.events ? 'timeline.events' : 'timeline.spans'), blocks }],
       data: Object.hasOwn(item, 'data') ? [{ title: label, value: item.data }] : []
     };
@@ -209,6 +213,7 @@ function create(host) {
   return {
     ...stage.instance,
     mount(el) { el.append(root); update(); stage.watchWidth(update); },
+    focusOrder: () => model.items.map(item => item.id),
     update, panels, describe, selfCheck, player: () => player
   };
 }

@@ -153,6 +153,7 @@ function create(host) {
       }
     }
     state = dataPosition(model, cursor.pos);
+    if (!stage.visible()) return;
     const current = state.active[0] ?? model.byBeat.get(state.previous)?.at(-1);
     const index = current?.index ?? 0;
     if (rebuild || changed.has('size') || index < first || index >= end) draw(index);
@@ -185,7 +186,7 @@ function create(host) {
 
   function reveal(id) {
     const item = model.byId.get(id);
-    if (!item) return null;
+    if (!item || !stage.visible()) return null;
     if (!cards.has(id)) { draw(item.index); mark(); }
     return stage.instance.reveal(id);
   }
@@ -194,7 +195,7 @@ function create(host) {
     const item = selection?.type === 'stage' && model.byId.get(selection.id);
     if (!item) return null;
     return {
-      title: item.label, kindLabel: item.op, refs: item.refs, status: statusOf(item, ctx).status,
+      title: item.label, kindLabel: item.op, refs: item.refs, status: statusOf(item, ctx),
       sections: item.text ? [{ title: item.label, blocks: [{ t: 'p', text: item.text }] }] : [],
       data: [{ title: item.label, value: item.value, before: item.compare ? item.before : undefined,
         format: item.format, marks: item.explicit }]
@@ -211,7 +212,7 @@ function create(host) {
         if (e.target.closest('.vx-json')) stage.rove();
       });
       offScroll = on(scroll, 'scroll', () => {
-        if (model.stages.length <= 200) return;
+        if (!stage.visible() || !track || model.stages.length <= 200) return;
         const center = Math.min(model.stages.length - 1, Math.max(0, Math.round(scroll.scrollLeft / stride / stage.touch.scale)));
         if ((first > 0 && center < first + 10) || (end < model.stages.length && center > end - 10)) {
           draw(center);

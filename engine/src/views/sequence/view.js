@@ -1,9 +1,10 @@
 import { h, icon, on } from '../../core/dom.js';
+import { hasSize } from '../../core/measure.js';
 import { zoomAbout } from '../../core/panzoom.js';
 import { renderLabel, sentence } from '../../core/rich.js';
 import { rovingTabindex } from '../../core/a11y.js';
-import { itemBadge, statusBadge } from '../../ui/status.js';
-import { effectiveBasis, defaultStatus } from '../../shared/evidence.js';
+import { itemBadge, statusBadge, rendererChecked } from '../../ui/status.js';
+import { effectiveBasis, effectiveStatus, evidenceLabel } from '../../shared/evidence.js';
 import { own } from '../../shared/shapes.js';
 import { schema } from './schema.js';
 import { beatPlayer, sequenceModel, sequencePosition } from './model.js';
@@ -22,15 +23,12 @@ export function context(host, cursor) {
 
 /** @param {object} item @param {object} ctx */
 export function statusOf(item, ctx) {
-  const disk = item?.refs?.some(r => own(ctx.doc.rendered?.sources, r.src)?.origin === 'disk');
-  const base = defaultStatus(ctx.basis, disk);
-  return { base, status: item?.status ?? base };
+  return effectiveStatus(item, ctx.doc, ctx.basis);
 }
 
 /** @param {object} item @param {object} ctx @param {boolean} [always] */
 export function evidence(item, ctx, always = false) {
-  const { status } = statusOf(item, ctx);
-  return always ? statusBadge(status, ctx, item?.refs) : itemBadge(status, ctx, item?.refs);
+  return always ? statusBadge(statusOf(item, ctx), ctx, item?.refs) : itemBadge(item?.status, ctx, item?.refs);
 }
 
 // Keep native scroll offsets for sticky headers, focus and virtual windows.
@@ -119,7 +117,9 @@ export function createStage(host, cursor) {
   // Read the scroller itself. A comparison can stack after a child has
   // mounted, and a scrollbar can also change the usable width.
   let resize;
+  const visible = () => hasSize(scroll);
   function edges() {
+    if (!visible()) return;
     scroll.classList.toggle('vx-more-left', scroll.scrollLeft > 1);
     scroll.classList.toggle('vx-more-right', scroll.scrollLeft + scroll.clientWidth < scroll.scrollWidth - 1);
     scroll.classList.toggle('vx-more-below', scroll.scrollTop + scroll.clientHeight < scroll.scrollHeight - 1);
@@ -127,9 +127,13 @@ export function createStage(host, cursor) {
   }
   const offEdges = on(scroll, 'scroll', edges, { passive: true });
   function watchWidth(update) {
-    let width = scroll.clientWidth;
+    let width = visible() ? scroll.clientWidth : 0;
     resize = new ResizeObserver(() => {
-      if (!root.isConnected || !scroll.clientWidth) return;
+      if (!root.isConnected || !visible()) {
+        // Rebuild even when the pane returns at its previous width.
+        width = 0;
+        return;
+      }
       if (width !== scroll.clientWidth) {
         width = scroll.clientWidth;
         update(new Set(['size']));
@@ -229,7 +233,7 @@ export function createStage(host, cursor) {
   }
   function reveal(id) {
     const el = nodes.get(id);
-    if (!el) return null;
+    if (!el || !visible()) return null;
     el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     return el.getBoundingClientRect();
   }
@@ -256,7 +260,7 @@ export function createStage(host, cursor) {
     return findings;
   }
   return {
-    root, scroll, scope, register, begin, finish, emphasis, rove, touch, watchWidth, edges,
+    root, scroll, scope, register, begin, finish, emphasis, rove, touch, watchWidth, edges, visible,
     instance: {
       reveal, selfCheck,
       focus(ids) { focus = ids ?? []; emphasis(); },
@@ -281,7 +285,7 @@ function message(row, ctx, width, seek) {
   const plate = h('span', { class: 'vx-seq-plate', dir: ctx.dir, dataset: { vxPlate: step.id } },
     h('span', { class: 'vx-seq-title' }, icon(step.kind), renderLabel(step.label, ctx), local && icon(step.outcome)),
     step.attempt ? sentence('caption.attempt', { n: step.attempt }, ctx) : null,
-    !ctx.paneEvidence && evidence(step, ctx));
+    evidence(step, ctx));
   if (step.decision) plate.append(renderLabel(step.decision.a, ctx));
   if (missing.length) plate.append(h('span', { class: 'vx-chip' }, ctx.t('caption.outside'),
     h('bdi', { dir: 'ltr' }, missing.join(' · '))));
@@ -314,10 +318,10 @@ function create(host) {
   const cursor = host.cursor(schema.cursors(def)[0].key);
   const stage = createStage(host, cursor);
   const { root, scroll, scope } = stage;
-  let model, resolution, player, last, current, header, offScroll, range, paneEvidence, framePlates;
+  let model, resolution, player, last, current, header, offScroll, range, laneBadges, framePlates;
   let rowHeight = 160;
   // Lanes with a shared header badge need no extra width for evidence.
-  const minimumWidth = () => host.mode === 'pane' && !paneEvidence ? 112 : 96;
+  const minimumWidth = () => host.mode === 'pane' && laneBadges ? 112 : 96;
   const columns = () => Math.max(1, model.lanes.length + Number(model.outside));
 
   function update(changed = new Set(), center) {
@@ -333,12 +337,12 @@ function create(host) {
     }
     if (rebuild || changed.has('lang')) {
       player = beatPlayer(cursor, host, resolution.steps, model.beats);
-      if (host.paneBadge) {
-        const items = [...model.lanes.map(lane => lane.entity), ...resolution.steps];
-        paneEvidence = host.paneBadge(items.map(item => ({ status: statusOf(item, ctx).status, refs: item?.refs })), ctx);
-      }
+      laneBadges = model.lanes.some(({ entity }) => {
+        const status = statusOf(entity, ctx);
+        return evidenceLabel({ status, enclosing: ctx.evidence }) || rendererChecked(status, ctx, entity?.refs);
+      });
     }
-    ctx.paneEvidence = paneEvidence;
+    if (!stage.visible()) return;
     const animate = !rebuild && player.moved(last, changed);
     last = cursor.pos;
     stage.begin();
@@ -364,7 +368,7 @@ function create(host) {
         dataset: { vxNode: lane.id, vxKey: lane.id, vxBox: lane.id, vxState: state,
           vxActive: state === 'active', vxAction: 'select' }
       }, icon(lane.kind), h('span', { dir: ctx.dir }, renderLabel(lane.name, ctx)),
-      !paneEvidence && evidence(lane.entity, ctx));
+      evidence(lane.entity, ctx));
       if (own(badges, lane.id) != null) button.append(renderLabel(badges[lane.id], ctx));
       header.append(button);
       lines.append(h('span', { style: { insetInlineStart: (lane.index + 0.5) * width + 'px' } }));
@@ -470,6 +474,7 @@ function create(host) {
       update();
       stage.watchWidth(update);
       offScroll = on(scroll, 'scroll', () => {
+        if (!stage.visible() || !framePlates) return;
         framePlates();
         if (model.rows.length <= 200) return;
         const center = Math.floor(scroll.scrollTop / rowHeight / stage.touch.scale);
@@ -478,7 +483,7 @@ function create(host) {
       });
     },
     minimumWidth: () => columns() * minimumWidth() + 40,
-    get paneEvidence() { return paneEvidence; },
+    focusOrder: () => model.lanes.map(lane => lane.id),
     player: () => player,
     update,
     unmount() { offScroll?.(); stage.instance.unmount(); }

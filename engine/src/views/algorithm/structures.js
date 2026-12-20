@@ -45,9 +45,11 @@ function cell(item, i, structure, ctx, scale, activate) {
 function connections(grid, edges, byKey) {
   const layer = svg('svg', { class: 'vx-algo-links', 'aria-hidden': true });
   const box = grid.getBoundingClientRect();
+  if (!box.width || !box.height) return;
   const points = new Map();
   for (const [key, button] of byKey) {
     const rect = button.querySelector('.vx-algo-face').getBoundingClientRect();
+    if (!rect.width || !rect.height) continue;
     points.set(key, { x: rect.x - box.x + rect.width / 2, y: rect.y - box.y + rect.height / 2,
       w: rect.width / 2, h: rect.height / 2 });
   }

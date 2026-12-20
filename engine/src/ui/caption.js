@@ -1,10 +1,8 @@
 import { h, icon } from '../core/dom.js';
 import { dataText, renderLabel, renderRich, sentence } from '../core/rich.js';
-import { beatItems } from '../core/cursors.js';
+import { beatItems, cursorBasis } from '../core/cursors.js';
 import { expandScenario } from '../shared/flow.js';
 import { overlay } from '../shared/inputs.js';
-import { effectiveBasis, defaultStatus } from '../shared/evidence.js';
-import { parseRef } from '../shared/refs.js';
 import { viewInfo } from '../shared/normalize.js';
 import { itemBadge, outcomeBadge } from './status.js';
 import { button } from './topbar.js';
@@ -76,7 +74,7 @@ export function narration(state, cursor) {
   const view = state.doc.views.find(v => v.id === state.viewId);
   const { flow } = cursor;
   const scenario = flow?.scenarios.find(s => s.id === cursor.scenarioId);
-  const basis = effectiveBasis(state.doc, { view, flow, scenario });
+  const basis = cursorBasis(state, cursor);
   const raw = new Map(flow ? expandScenario(flow, scenario.id).steps.map(s => [s.id, s]) : []);
   const inside = new Set(viewInfo(state.doc, view).elements.flatMap(e => [e.id, e.entity]));
   return { scenario, basis, raw, inside };
@@ -136,12 +134,10 @@ export function caption(state, cursor, ui, source = narration(state, cursor), st
   for (const [index, item] of items.entries()) {
     const step = raw.get(item.id) ?? item;
     const scope = scopes.get(item.id) ?? cursor.inputs;
-    const disk = item.refs?.some(ref => state.doc.rendered?.sources?.[parseRef(ref)?.src]?.origin === 'disk');
-    const status = item.status ?? defaultStatus(basis, disk);
     const line = h('section', { class: 'vx-caption-line', dataset: { vxStep: item.id ?? pos } },
       h('div', { class: 'vx-choices' },
         item.outcome && item.outcome !== 'ok' && outcomeBadge(item.outcome, ctx),
-        !ui.paneEvidence && itemBadge(status, ctx, item.refs, basis),
+        itemBadge(item.status, ctx, item.refs, basis),
         item.attempt && sentence('caption.attempt', { n: item.attempt }, ctx)),
       !story && h('strong', null, titles[index]));
     // A built-in frame's narration already supplies its card title. Keep

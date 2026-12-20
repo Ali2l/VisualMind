@@ -1,6 +1,6 @@
 import { h, icon } from '../../core/dom.js';
 import { renderLabel, renderRich } from '../../core/rich.js';
-import { itemBadge, paneBadge } from '../../ui/status.js';
+import { itemBadge } from '../../ui/status.js';
 import { view as notes } from '../notes/view.js';
 import { view as sequence } from '../sequence/view.js';
 import { view as timeline } from '../timeline/view.js';
@@ -48,7 +48,7 @@ function create(host) {
     child(pane) {
       const def = pane.def;
       return types.get(def.type).create({
-        ...host, mode: 'pane', viewDef: def, cursor: () => pane.cursor, paneBadge,
+        ...host, mode: 'pane', viewDef: def, cursor: () => pane.cursor, ctx: pane.evidence.ctx,
         get speed() { return host.speed; },
         get selection() {
           const sel = host.selection;

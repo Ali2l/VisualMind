@@ -1,9 +1,11 @@
 import { h } from '../core/dom.js';
 import { dataText, renderLabel, sentence } from '../core/rich.js';
 import { beatItems } from '../core/cursors.js';
+import { effectiveStatus } from '../shared/evidence.js';
 import { expandScenario } from '../shared/flow.js';
 import { overlay } from '../shared/inputs.js';
 import { renderBlocks } from './blocks.js';
+import { itemBadge } from './status.js';
 import { renderJson } from './json-view.js';
 import { renderCode } from './code-view.js';
 import { button } from './topbar.js';
@@ -124,6 +126,9 @@ export function tabStep(el, state, ui, panels) {
   if (step) {
     const raw = expandScenario(cursor.flow, cursor.scenarioId).steps.find(s => s.id === step.id);
     const { before, after } = stepScopes(cursor, items, step);
+    const status = effectiveStatus(step, ctx.doc, ctx.basis);
+    const badge = itemBadge(status, ctx, step.refs);
+    if (badge) add('evidence', 15, [badge]);
     if (items.length > 1) add('switcher', 10, [h('div', { class: 'vx-choices' }, ...items.map(item =>
       button('focus-step', ctx.tx(item.label).s, () => actions.setStep(item.id),
         { 'aria-pressed': step === item }, dataText(ctx.tx(item.label).s, ctx))))]);
@@ -133,7 +138,8 @@ export function tabStep(el, state, ui, panels) {
     if (data) add('data', 30, [data]);
     add('calc', 40, calculations(step, raw, cursor, before, after, ctx));
     add('code', 60, (step.refs ?? []).map(ref => renderCode({ ref }, ctx, { compact: true })));
-    if (step.blocks) add('blocks', 70, [renderBlocks(step.blocks, ctx, blocksPath(cursor, step))]);
+    if (step.blocks) add('blocks', 70, [renderBlocks(step.blocks,
+      { ...ctx, evidence: status ?? ctx.evidence }, blocksPath(cursor, step))]);
   }
   add('watch', 50, watchRows(cursor, ctx));
   panels(builtins);

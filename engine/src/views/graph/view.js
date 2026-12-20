@@ -2,7 +2,7 @@ import { h, svg, icon, on, clear } from '../../core/dom.js';
 import { createMeasure } from '../../core/measure.js';
 import { createPanZoom, zoomAbout } from '../../core/panzoom.js';
 import { dataText, renderLabel, sentence } from '../../core/rich.js';
-import { itemBadge } from '../../ui/status.js';
+import { combinedEvidence, itemBadge } from '../../ui/status.js';
 import { defaultStatus, effectiveBasis } from '../../shared/evidence.js';
 import { own } from '../../shared/shapes.js';
 import { dirOf } from '../../shared/text.js';
@@ -188,13 +188,13 @@ function create(host) {
   function edgePlate(e) {
     const count = e.count > 1;
     const glyph = ['data', 'event'].includes(e.kind) && icon(e.kind);
-    const status = badge(e, e.refs);
-    const visible = count || e.label || status || glyph;
+    const { status, badges } = combinedEvidence(e.members, context);
+    const visible = count || e.label || badges.length || glyph;
     return button('graph-select', { class: 'vg-plate', dir: context.dir, tabindex: -1,
       'aria-label': [edgeName(e), tx(e.label).s, count ? e.count : null].filter(Boolean).join(' · '),
-      dataset: { vxEdge: e.key, vxStatus: e.status ?? '', blank: !visible, merged: count }
-    }, count ? h('bdi', { dir: 'ltr' }, '×' + e.count) : h('span', { class: 'vg-edge-copy' },
-      glyph, e.label && label(e.label, 'vg-edge-label'), status), markRow());
+      dataset: { vxEdge: e.key, vxStatus: status ?? '', blank: !visible, merged: count }
+    }, h('span', { class: 'vg-edge-copy' }, count && h('bdi', { dir: 'ltr' }, '×' + e.count),
+      !count && glyph, !count && e.label && label(e.label, 'vg-edge-label'), ...badges), markRow());
   }
 
   function markRow() {
@@ -732,7 +732,7 @@ function create(host) {
 
   function bringIntoView(id) {
     const el = controls.get(id);
-    if (!el) return null;
+    if (!el || !hasSize()) return null;
     motion.cancel(camera);
     const rect = el.getBoundingClientRect(), area = stage.getBoundingClientRect();
     const dx = Math.max(0, area.left + 16 - rect.left) - Math.max(0, rect.right - area.right + 16);
@@ -912,7 +912,8 @@ function create(host) {
     const findings = [...host.checkDom(stage, fitted ? null : world)];
     const add = (type, ids, note) => findings.push({ type, view: view.id, ids, note });
     const nodes = [], plates = [];
-    if (!stage.clientWidth || !stage.clientHeight || !controls.size) add('empty', [], 'Empty graph stage');
+    if (!hasSize() || !controls.size) add('empty', [], 'Empty graph stage');
+    if (!graph) return findings;
     for (const [id, box] of graph.boxes) {
       const rect = box.expanded ? titleBox(box) : box;
       for (const [other, b] of nodes) {
@@ -967,6 +968,10 @@ function create(host) {
   }
 
   function resizeLabels(animate = false) {
+    if (!hasSize()) {
+      fittedArea = undefined;
+      return;
+    }
     readSizes();
     graph = geometry(collapsed);
     const state = render(world.contains(stage.ownerDocument.activeElement), animate);
@@ -1029,7 +1034,7 @@ function create(host) {
     // without a window resize. Preserve a reader's manual viewport.
     const observer = new ResizeObserver(() => {
       if (!stage.isConnected || !hasSize()) return;
-      if (manual) return frameLabels(transform);
+      if (manual && fittedArea) return frameLabels(transform);
       if (!fittedArea || stage.clientWidth !== layoutWidth || rankGap !== rankSpacing()) {
         resizeLabels();
         return;
@@ -1064,7 +1069,8 @@ function create(host) {
     }
     const advance = changed.has('pos') && cursor?.resolution === lastResolution && cursor?.pos === lastPos + 1;
     const remeasure = inMenu && moved && (cursor?.pos < 0 || lastPos < 0 || stage.clientWidth < 500);
-    if (remeasure || prior !== context.status || cursor?.resolution !== lastResolution || changed.has('lang') || changed.has('size')) {
+    if (!graph || !hasSize() || remeasure || prior !== context.status || cursor?.resolution !== lastResolution ||
+        changed.has('lang') || changed.has('size')) {
       stage.setAttribute('aria-label', tx(view.title).s);
       resizeLabels(advance);
     } else {
@@ -1094,7 +1100,7 @@ function create(host) {
         reach = hops;
         resizeLabels();
         if (selection) bringIntoView(idFor(selection.id));
-      } else draw(false);
+      } else if (graph) draw(false);
     },
     focusOrder: () => [...order],
     player: () => beatPlayer(cursor, host),

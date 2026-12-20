@@ -1,7 +1,7 @@
 import { h, icon } from '../core/dom.js';
 import { focusOwner } from '../core/actions.js';
-import { cursorAt, inputCursors } from '../core/cursors.js';
-import { defaultStatus, effectiveBasis } from '../shared/evidence.js';
+import { cursorAt, cursorBasis, inputCursors } from '../core/cursors.js';
+import { effectiveStatus, evidenceLabel } from '../shared/evidence.js';
 import { button } from './topbar.js';
 
 /** @param {object} state @param {object} ui */
@@ -31,14 +31,13 @@ export function legend(state, { ctx, actions, stage }) {
       h('span', null, name), icon('close')));
   }
   const entries = new Map();
-  const view = state.doc.views.find(v => v.id === state.viewId);
   for (const c of inputCursors(state)) {
-    const scenario = c.flow?.scenarios.find(s => s.id === c.scenarioId);
-    const basis = effectiveBasis(state.doc, { view, flow: c.flow, scenario });
+    const basis = cursorBasis(state, c);
     for (const [i, step] of (c.resolution?.steps ?? []).entries()) {
       if (state.pending && c.resolution.beatOf[i] > c.pos) break;
       if (step.outcome && step.outcome !== 'ok') entries.set(step.outcome, ctx.t('outcome.' + step.outcome));
-      if (step.status && step.status !== defaultStatus(basis, false)) entries.set(step.status, ctx.t('status.' + step.status));
+      const status = evidenceLabel({ status: effectiveStatus(step, state.doc, basis), enclosing: ctx.evidence });
+      if (status) entries.set(status, ctx.t('status.' + status));
     }
   }
   for (const el of stage.el.querySelectorAll('[data-vx-status]')) {

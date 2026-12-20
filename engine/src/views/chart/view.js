@@ -1,6 +1,6 @@
 import { h, on } from '../../core/dom.js';
 import { dataText, renderLabel, plainText } from '../../core/rich.js';
-import { effectiveBasis } from '../../shared/evidence.js';
+import { effectiveBasis, evidenceLabel } from '../../shared/evidence.js';
 import { parseRef } from '../../shared/refs.js';
 import { basisBadge, itemBadge } from '../../ui/status.js';
 import { componentContext } from '../custom/stage.js';
@@ -16,11 +16,12 @@ function provenance(host) {
   const { doc, viewDef: def } = host;
   const ctx = componentContext(host);
   const basis = effectiveBasis(doc, { view: def }) ?? 'illustrative';
-  const row = h('header', null, basis !== ctx.basis && basisBadge(basis, ctx));
+  const label = evidenceLabel({ basis, enclosing: ctx.evidence });
+  const row = h('header', null, basisBadge(label, ctx));
   const src = def.source;
   if (src) {
     row.append(host.t('chart.source'));
-    const badge = itemBadge(src.status, ctx, src.refs);
+    const badge = itemBadge(src.status, { ...ctx, evidence: label ?? ctx.evidence }, src.refs, basis);
     if (badge) row.append(badge);
     for (const ref of [src.refs ?? []].flat()) {
       const id = parseRef(ref)?.src;
@@ -122,6 +123,7 @@ function create(host) {
   }
 
   function resize() {
+    if (!area.clientWidth) return;
     chart = plot(model, host, Math.max(0, area.clientWidth - 2));
     area.replaceChildren(chart.el);
     on(chart.el, 'pointermove', pointer);
@@ -147,7 +149,7 @@ function create(host) {
     }
     area = h('div', { class: 'vx-chart-area', dir: 'ltr' });
     tip = h('div', { role: 'status', class: 'vx-chart-tip', hidden: true });
-    explore = h('button', { type: 'button', dir: 'ltr', dataset: { vxAction: 'chart-point' },
+    explore = h('button', { type: 'button', disabled: true, dir: 'ltr', dataset: { vxAction: 'chart-point' },
       onclick: activate, onkeydown: key }, '← ', t('chart.point'), ' →');
     const notes = (def.annotations ?? []).map((a, i) => h('p', null, i + 1, ' · ',
       renderLabel(a.label, ctx), ' ', a.text && host.renderRich(a.text)));
@@ -159,6 +161,7 @@ function create(host) {
   }
 
   function reveal(id) {
+    if (!chart || !area.clientWidth) return null;
     const n = chart.coords.findIndex(c => c.point.id === id);
     if (n < 0) return null;
     show(n, { scroll: true });

@@ -1,5 +1,5 @@
 import { h, icon } from '../core/dom.js';
-import { defaultStatus } from '../shared/evidence.js';
+import { effectiveStatus, evidenceLabel } from '../shared/evidence.js';
 import { parseRef } from '../shared/refs.js';
 
 /** @typedef {import('./blocks.js').ComponentContext} ComponentContext */
@@ -42,22 +42,29 @@ export function outcomeBadge(outcome, ctx) {
   return badge(scenarios.has(outcome) ? 'scenario' : 'outcome', outcome, ctx);
 }
 
-// The page names the current default. Keep exceptions and independently
-// checked references on the item, including in a different comparison pane.
-export function itemBadge(status, ctx, refs, basis = ctx.basis) {
-  if (!status) return null;
-  const common = ctx.evidence ?? defaultStatus(basis, false);
-  if (status !== common) return statusBadge(status, ctx, refs);
-  if (status !== 'verified') return null;
-  return statusBadge(status, ctx, refs).querySelector('[data-vx-status="checked"]');
+// A renderer check belongs to the referenced item, even when the enclosing
+// label already says "verified".
+export function itemBadge(value, ctx, refs, basis = ctx.basis) {
+  const status = effectiveStatus({ status: value, refs }, ctx.doc, basis);
+  const label = evidenceLabel({ status, enclosing: ctx.evidence });
+  if (label) return statusBadge(label, ctx, refs);
+  return rendererChecked(status, ctx, refs) ? badge('status', 'checked', ctx) : null;
 }
 
-// A shared status alone cannot justify a shared renderer check.
-export function paneBadge(items, ctx, refs = item => item.refs) {
-  const first = items[0];
-  if (!first) return null;
-  const checked = rendererChecked(first.status, ctx, refs(first));
-  if (items.some(item => item.status !== first.status ||
-      rendererChecked(item.status, ctx, refs(item)) !== checked)) return null;
-  return itemBadge(first.status, ctx, refs(first));
+export function localBasisBadge(basis, ctx) {
+  return basisBadge(evidenceLabel({ basis, enclosing: ctx.evidence }), ctx);
+}
+
+// Collapsed edges and overlaid graph controls can stand for several claims.
+// Show distinct statuses together in a mixed group. A check on the combined
+// control requires checked references for every member.
+export function combinedEvidence(items, ctx, refs = item => item.refs) {
+  const statuses = items.map(item => effectiveStatus(item, ctx.doc, ctx.basis));
+  const status = evidenceLabel({ statuses });
+  if (!status) {
+    const badges = [...new Set(statuses)].map(value => statusBadge(value, ctx)).filter(Boolean);
+    return { status, badges };
+  }
+  const checked = items.every(item => rendererChecked(status, ctx, refs(item)));
+  return { status, badges: [itemBadge(status, ctx, checked ? refs(items[0]) : null)].filter(Boolean) };
 }

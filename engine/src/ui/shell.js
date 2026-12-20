@@ -5,14 +5,14 @@ import { applyTheme } from '../core/theme.js';
 import { createKeys } from '../core/keys.js';
 import { createHistory } from '../core/hash.js';
 import { themes } from '../core/prefs.js';
-import { cursorAt, inputCursors, beatItems, playerFor } from '../core/cursors.js';
+import { cursorAt, cursorBasis, inputCursors, beatItems, playerFor } from '../core/cursors.js';
 import { createActions } from '../core/actions.js';
 import { createPlayback } from '../core/playback.js';
 import { liveRegion, saveFocus } from '../core/a11y.js';
 import { strings } from './strings.js';
 import { button, topbar, chapters, frameChapter } from './topbar.js';
-import { effectiveBasis, defaultStatus, evidenceCounts } from '../shared/evidence.js';
-import { statusBadge } from './status.js';
+import { evidenceLabel } from '../shared/evidence.js';
+import { basisBadge, statusBadge } from './status.js';
 import { landing, startActions } from './landing.js';
 import { createStory } from './story.js';
 import { createStage } from './stage.js';
@@ -148,24 +148,13 @@ export function mountShell(root, store, runtime) {
   const actions = createActions(store, commit);
   let booting = true;
   const whatif = createWhatIf(get, actions);
-  const statuses = Object.keys(evidenceCounts(doc));
   const ctx = {
-    get evidence() {
-      const basis = this.basis;
-      if (statuses.length === 1 && basis === effectiveBasis(doc)) return statuses[0];
-      return defaultStatus(basis, false);
-    },
-    get basis() {
-      const state = get();
-      const view = doc.views.find(v => v.id === state.viewId);
-      const cursor = cursorAt(state);
-      const scenario = cursor?.flow?.scenarios.find(s => s.id === cursor.scenarioId);
-      return effectiveBasis(doc, { view, flow: cursor?.flow, scenario });
-    },
+    evidence: evidenceLabel({ doc }),
+    get basis() { return cursorBasis(get(), cursorAt(get())); },
     doc, externalLinks: doc.rendered.externalLinks !== false, checks: prefs.checks,
     get lang() { return get().lang; }, get dir() { return get().lang === 'ar' ? 'rtl' : 'ltr'; },
     ...createI18n({ strings: dictionary(runtime.views), getLang: () => get().lang }),
-    mountFigure: (el, id) => stage.mountFigure(el, id),
+    mountFigure: (el, id, parent) => stage.mountFigure(el, id, parent),
     actions: {
       openView(id) { leavePopup(); closeDetails(); actions.go(id); },
       select(sel) { leavePopup(); actions.showEntity({ id: sel.id, origin: 'auto' }); },
@@ -403,8 +392,7 @@ export function mountShell(root, store, runtime) {
       navigation(state);
     }
     if (rebuild) {
-      const badge = statusBadge(ctx.evidence, ctx);
-      if (badge && ctx.basis) badge.title = ctx.t('basis.' + ctx.basis);
+      const badge = doc.meta.basis ? basisBadge(ctx.evidence, ctx) : statusBadge(ctx.evidence, ctx);
       evidence.replaceChildren(...(badge ? [badge] : []));
       closePicker();
       const panelScroll = panel.scrollTop;
@@ -457,7 +445,7 @@ export function mountShell(root, store, runtime) {
     story.update(state, old, name, player, content);
     if (state.split) for (const pane of stage.panes()) {
       pane.caption.replaceChildren();
-      if (!state.tour) pane.caption.append(caption(state, cursorAt(state, pane.key), ui));
+      if (!state.tour) pane.caption.append(caption(state, cursorAt(state, pane.key), { ...ui, ctx: pane.ctx }));
     }
     if (player && !state.paneKeys.length && cursor.pos !== (old && cursorAt(old)?.pos) && name !== 'advance') {
       const label = beatItems(cursor).map(item => ctx.tx(item.label ?? item.title ?? item.text).s).join(' · ');

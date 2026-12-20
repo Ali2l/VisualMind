@@ -33,7 +33,7 @@ function frameDetails(el, host, model, current) {
   for (const row of code.querySelectorAll('[data-vx-line]')) row.dataset.vxActive = active.has(Number(row.dataset.vxLine));
   const line = code.querySelector('[data-vx-active="true"]');
   const body = code.querySelector('.vx-scroll');
-  if (line && body) body.scrollTop = line.offsetTop - body.clientHeight / 2;
+  if (line && body?.clientHeight) body.scrollTop = line.offsetTop - body.clientHeight / 2;
 }
 
 function swap(host, cells) {

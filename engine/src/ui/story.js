@@ -104,7 +104,7 @@ export function createStory(root, run, list, ui) {
   }
   function fit(reset = false) {
     const row = guided || (get().pending && question) || rows[active]?.card || invitation;
-    if (!row || !list.clientHeight) return;
+    if (!row?.offsetHeight || !list.clientHeight || !list.clientWidth) return;
     if (ui.phone && height > 520) {
       // Keep short beats spacious. Borrow height from the figure for a
       // longer card, leaving the rail scrollable beyond that limit.

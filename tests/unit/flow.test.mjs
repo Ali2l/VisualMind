@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import {
   expandScenario, resolve, beatsOf, select, rulesOf, startCursor, pickScenario, landing, positionOfStep
 } from '../../engine/src/shared/flow.js';
-import { effectiveBasis, defaultStatus } from '../../engine/src/shared/evidence.js';
+import { effectiveBasis, defaultStatus, evidenceLabel } from '../../engine/src/shared/evidence.js';
 
 const local = (label, fields = {}) => ({ at: 'api', label, ...fields });
 const send = (label, fields = {}) => ({ from: 'api', to: 'db', label, ...fields });
@@ -273,4 +273,42 @@ test('evidence uses the closest basis and the default status table', () => {
   for (const basis of ['illustrative', 'conceptual', 'hypothetical', 'proposed', null]) {
     assert.equal(defaultStatus(basis, true), basis);
   }
+});
+
+test('the declared page basis wins over a single verified source', () => {
+  const doc = { meta: { basis: 'illustrative' }, views: [{ type: 'chart', source: { status: 'verified' } }] };
+  assert.equal(evidenceLabel({ doc }), 'illustrative');
+});
+
+test('mixed explicit and inherited evidence has no shared label', () => {
+  const doc = { entities: { api: { status: 'verified' } },
+    views: [{ type: 'timeline', basis: 'illustrative', spans: [{ label: 'Read' }] }] };
+  assert.equal(evidenceLabel({ doc }), null);
+  const flows = { request: { scenarios: [{ steps: [local('Read')] }] } };
+  const views = [{ type: 'sequence', basis: 'illustrative', flow: 'request' }];
+  assert.equal(evidenceLabel({ doc: { entities: doc.entities, flows, views } }), null);
+  assert.equal(evidenceLabel({ statuses: ['verified', 'inferred'] }), null);
+});
+
+test('unanimous verified evidence can label a page with no declared basis', () => {
+  const doc = { entities: { api: { status: 'verified' } },
+    views: [{ type: 'chart', source: { status: 'verified' } }] };
+  assert.equal(evidenceLabel({ doc }), 'verified');
+  doc.views[0].source.status = 'inferred';
+  assert.equal(evidenceLabel({ doc }), null);
+});
+
+test('a chart and its source suppress only labels already displayed by their parent', () => {
+  const page = evidenceLabel({ doc: { meta: { basis: 'illustrative' } } });
+  const chart = evidenceLabel({ basis: 'conceptual', enclosing: page });
+  assert.equal(chart, 'conceptual');
+  assert.equal(evidenceLabel({ status: 'illustrative', enclosing: chart }), 'illustrative');
+  assert.equal(evidenceLabel({ status: 'conceptual', enclosing: chart }), null);
+  assert.equal(evidenceLabel({ status: 'verified', enclosing: page }), 'verified');
+});
+
+test('missing evidence supplies no label and cannot suppress a local claim', () => {
+  assert.equal(evidenceLabel({ doc: { entities: { api: {} } } }), null);
+  assert.equal(evidenceLabel({ status: undefined, enclosing: 'verified' }), null);
+  assert.equal(evidenceLabel({ status: 'illustrative', enclosing: null }), 'illustrative');
 });

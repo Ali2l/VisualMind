@@ -110,12 +110,13 @@ export function visibleModel(view, options = {}) {
     const bucket = pair + (edge.bidir ? ':both' : '');
     let item = bundle && bundles.get(bucket);
     if (!item) {
-      item = { ...edge, from, to, count: 0, keys: [] };
+      item = { ...edge, from, to, count: 0, keys: [], members: [] };
       edges.push(item);
       if (!pairs.has(pair)) pairs.set(pair, item);
       if (bundle) bundles.set(bucket, item);
     }
     item.keys.push(edge.key);
+    item.members.push(edge);
     item.count++;
     byKey.set(edge.key, item);
   }
