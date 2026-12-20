@@ -82,7 +82,7 @@
   outline-offset: var(--focus-width);
 }
 .vx-flow-view [data-vx-dim="true"]:not(:focus-visible) { color: var(--text-2); background-color: var(--surface-2); }
-.vx-seq-board { position: relative; padding-inline: 32px 8px; min-block-size: 100%; overflow-x: clip; }
+.vx-seq-board { position: relative; padding-inline-end: 8px; min-block-size: 100%; overflow-x: clip; }
 .vx-seq-header {
   position: sticky;
   inset-block-start: 0;
@@ -92,6 +92,15 @@
   background: var(--bg);
   padding-block: var(--space-12);
 }
+/* The corner stays above the numbers as rows pass under the lane headers. */
+.vx-seq-header::before {
+  content: "";
+  position: sticky;
+  inset-inline-start: 0;
+  flex: 0 0 var(--seq-gutter);
+  background: var(--bg);
+  z-index: 1;
+}
 .vx-flow-view .vx-seq-lane[data-vx-key] {
   margin-inline: 4px;
   flex: none;
@@ -99,16 +108,16 @@
   gap: 4px;
   font-weight: var(--weight-semibold);
   scroll-snap-align: none start;
-  scroll-margin-inline-start: 36px;
+  scroll-margin-inline-start: calc(var(--seq-gutter) + 4px);
 }
 .vx-seq-lane > span { min-inline-size: 0; max-inline-size: 100%; }
 .vx-sequence .vx-bilingual > [aria-hidden="true"] { display: none; }
 .vx-seq-message[data-vx-state="upcoming"] { opacity: .65; }
-.vx-sequence .vx-more-left { --clip-left: 31px; --fade-left: 44px; }
+.vx-sequence .vx-more-left { --fade-left: 4px; }
 .vx-sequence .vx-more-right { --fade-right: 12px; }
-.vx-seq-lines { position: absolute; inset: 0 8px 0 32px; pointer-events: none; }
+.vx-seq-lines { position: absolute; inset: 0 8px 0 var(--seq-gutter); pointer-events: none; }
 .vx-seq-lines > span { position: absolute; inset-block: 0; border-inline-start: var(--border-width) dashed var(--gray-solid); }
-.vx-seq-body { position: relative; }
+.vx-seq-body { position: relative; padding-inline-start: var(--seq-gutter); }
 .vx-seq-row { position: relative; padding-block: var(--space-4); block-size: var(--row-height, auto); }
 .vx-seq-framed { background: var(--purple-soft); }
 .vx-seq-frame {
@@ -123,19 +132,28 @@
 .vx-seq-end { border-block-end: var(--border-width) solid var(--purple-solid); }
 .vx-flow-view .vx-seq-message[data-vx-key] {
   position: relative;
-  display: block;
-  inline-size: 100%;
+  flex-wrap: nowrap;
+  justify-content: start;
+  align-items: stretch;
+  gap: 0;
+  margin-inline-start: calc(-1 * var(--seq-gutter));
+  inline-size: calc(100% + var(--seq-gutter));
   background: none;
   border-color: var(--bg);
   padding: var(--space-8) 0;
 }
 .vx-flow-view .vx-seq-message[data-vx-active="true"] { background: var(--soft); }
 .vx-seq-number {
-  position: absolute;
-  inset-inline-end: 100%;
-  inset-block-start: var(--space-8);
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  flex: 0 0 var(--seq-gutter);
+  white-space: nowrap;
+  text-align: end;
   padding-inline-end: var(--space-4);
   font-size: var(--size-label);
+  font-variant-numeric: tabular-nums;
+  background: var(--bg);
 }
 .vx-seq-row[data-vx-first]::before {
   content: "";
@@ -148,7 +166,7 @@
 }
 .vx-seq-row[data-vx-first="true"]::before { border-block-start: var(--focus-width) solid var(--blue-solid); }
 .vx-seq-row[data-vx-last="true"]::before { border-block-end: var(--focus-width) solid var(--blue-solid); }
-.vx-seq-path { display: flex; flex-direction: column; align-items: center; }
+.vx-seq-path { display: flex; flex: none; flex-direction: column; align-items: center; }
 .vx-seq-plate {
   display: flex;
   align-items: center;

@@ -126,8 +126,9 @@ export function createStage(host, cursor) {
     scroll.classList.toggle('vx-more-above', scroll.scrollTop > 1);
   }
   const offEdges = on(scroll, 'scroll', edges, { passive: true });
-  function watchWidth(update) {
+  function watchWidth(update, onHeight) {
     let width = visible() ? scroll.clientWidth : 0;
+    let height = scroll.clientHeight;
     resize = new ResizeObserver(() => {
       if (!root.isConnected || !visible()) {
         // Rebuild even when the pane returns at its previous width.
@@ -137,7 +138,8 @@ export function createStage(host, cursor) {
       if (width !== scroll.clientWidth) {
         width = scroll.clientWidth;
         update(new Set(['size']));
-      }
+      } else if (height !== scroll.clientHeight) onHeight?.();
+      height = scroll.clientHeight;
       edges();
     });
     resize.observe(scroll);
@@ -323,6 +325,8 @@ function create(host) {
   // Lanes with a shared header badge need no extra width for evidence.
   const minimumWidth = () => host.mode === 'pane' && laneBadges ? 112 : 96;
   const columns = () => Math.max(1, model.lanes.length + Number(model.outside));
+  const gutter = () => model.rows.length >= 100 ? 40 : 32;
+  const margins = () => gutter() + 8;
 
   function update(changed = new Set(), center) {
     const ctx = context(host, cursor);
@@ -350,11 +354,12 @@ function create(host) {
     range = sequencePosition(preview ? { ...model, reveal: 'all' } : model, last,
       !!(cursor.pendingPrediction ?? host.pendingPrediction), center);
     const minimum = minimumWidth();
-    const available = Math.max(minimum, scroll.clientWidth - 40);
+    const available = Math.max(minimum, scroll.clientWidth - margins());
     const visible = Math.min(columns(), Math.floor(available / minimum));
     const width = available / visible;
     const board = h('div', { class: 'vx-seq-board', style: {
-      inlineSize: width * columns() + 40 + 'px',
+      inlineSize: width * columns() + margins() + 'px',
+      '--seq-gutter': gutter() + 'px',
       '--available-width': available + 'px'
     } });
     header = h('div', { class: 'vx-seq-header', role: 'group', 'aria-label': ctx.t('sequence.lanes') });
@@ -482,7 +487,7 @@ function create(host) {
             (range.end < range.count && center > range.end - 10)) update(new Set(), center);
       });
     },
-    minimumWidth: () => columns() * minimumWidth() + 40,
+    minimumWidth: () => columns() * minimumWidth() + margins(),
     focusOrder: () => model.lanes.map(lane => lane.id),
     player: () => player,
     update,

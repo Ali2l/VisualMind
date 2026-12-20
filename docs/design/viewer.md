@@ -1230,8 +1230,9 @@ Opening the legend and switching an entry are reader actions that pause automati
 - Positions are moments (section 2.4.1). During the move the playhead slides to the next
   moment; spans whose interval contains the playhead are drawn active.
 - Clicking a span selects it. Clicking the axis seeks to the nearest moment.
-- Variant `chronology` draws dated events on one axis with cards; its positions are the
-  events in written order.
+- Variant `chronology` displays one event per row. Time sits at the reading start edge,
+  followed by the title, status and optional entity name. Clicking a row selects the
+  event. Playback follows written order and scrolls the active row into view when needed.
 - A timeline is drawn from explicit spans or events only.
 
 ### 3.4 Data

@@ -174,6 +174,8 @@ const definitions = {
     "Reference the item or remove it."],
   W290: ["semantic", "The view order or level coverage does not fit the declared complexity",
     "Order views by level and add suitable detail."],
+  W291: ["semantic", "The opening graph is static. Bind it to a flow or put a flow-bound graph first",
+    "Set the graph's flow field to a flow id to show the step list and player."],
   W300: ["semantic", "The endpoints have no connecting edge",
     "Add an edge between the endpoints if appropriate."],
   W301: ["semantic", "An endpoint lies outside the view",

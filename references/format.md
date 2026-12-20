@@ -353,7 +353,7 @@ exercises defaults and each `given`. Check alternate inputs too.
 | Changes | 50 Git paths, 2000 diff lines per file, 600,000 bytes per diff |
 | Author programs | 12 files, each under 200,000 bytes. See [custom-code.md](custom-code.md) for Worker budgets. |
 
-## 10. Fifteen common validation mistakes
+## 10. Common validation mistakes
 
 | Code | Mistake | Fix |
 |---|---|---|
@@ -372,3 +372,4 @@ exercises defaults and each `given`. Check alternate inputs too.
 | `E044` | Invalid expression or scope | Use bare conditions and keep watches out of input-only fields. |
 | `E045` | `given` selects a different path | Apply it over defaults and fix rule order or values. |
 | `E050` | Source id or lines do not resolve | Declare the source, check bounds and omit lines on citations. |
+| `W291` | A page with a flow opens on a `graph` without `flow` | Bind that graph to a flow or put a flow-bound graph first at the lowest visible level. |

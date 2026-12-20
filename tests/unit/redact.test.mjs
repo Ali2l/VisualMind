@@ -160,6 +160,39 @@ function checkStatements(cases) {
   }
 }
 
+test('assignment names distinguish prose and identifiers from credentials', () => {
+  const readable = ['3 days passed: allowed', 'passes: allowed', 'passing: allowed', 'passage: open',
+    'passenger: seated', 'secretary: present', 'cookies policy: enabled', 'tokens used: 7702',
+    'In this session: we review changes.', 'Function signature: add(x, y) -> int',
+    'signature: (a, b) => number', 'isPassing = "yes please"', 'tokenizer: ready', 'bypass: allowed'];
+  const keys = ['pass', 'passwords', 'passwd', 'passphrase', 'db_pass', 'userPassword', 'PASSWORD2',
+    'dbpassword', 'dbpass', 'session', 'sessionid', 'signature', 'cookies', 'tokens', 'refreshToken',
+    'client-secret', 'apiKey', 'credentials', 'private_key', 'dsn', 'auth', 'sessionToken', 'apitoken'];
+  checkStatements([
+    ...readable.map(line => [line, line]),
+    ...keys.map(key => [key + ': "' + fake + '"', key + ': ' + marker]),
+    ['3 days passed: allowed, db_pass = "' + short + '"', '3 days passed: allowed, db_pass = ' + marker],
+    ['In this session: ' + fake, 'In this session: ' + marker],
+    ['signature: ' + fake, 'signature: ' + marker]
+  ]);
+});
+
+test('Python suite headers leave the body readable while assignments and YAML values stay masked', () => {
+  const headers = ['with db() as session:', 'async with self.store._db.session() as session:',
+    'for token in tokens:', 'async for x in session:', 'if token:', 'while self.token:',
+    'def read(user: User) -> Token:', 'class Session:', 'except Error as token:', 'elif token:  # retry',
+    'match session:', 'case token:', 'lambda token:', 'fn = lambda token:'];
+  const body = '\n    use(session)';
+  checkStatements([
+    ...headers.map(header => [header + body, header + body]),
+    ['with db() as session:\n    password = "' + short + '"' + body,
+      'with db() as session:\n    password = ' + marker + body],
+    ['if check({"token":\n    "' + short + '"}):' + body,
+      'if check({"token":\n    ' + marker + '\n    ' + marker],
+    ...['session:', 'token:', '  - session:', '  "token":'].map(key => [key + '\n    ' + fake, key + '\n    ' + marker])
+  ]);
+});
+
 test('commands and overlapping key and header regions are scanned independently', () => {
   checkStatements([
     ['token=$(curl -H "Authorization: Bearer ' + fake + '" https://example.org)', 'token=' + marker],

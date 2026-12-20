@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Added warning `W291` when a page declares a flow but opens on a static graph
+  without a step list or player.
+- Fixed false redactions of ordinary words such as `passed` and Python block
+  headers. Sensitive assignments inside blocks and indented YAML values stay masked.
+- Kept sequence step numbers on one line in a reserved gutter for up to three digits.
+- Changed chronology timelines to a vertical list with the time, title, status
+  and entity on each row. Playback keeps the active event in view.
 - Fixed phone comparisons that failed when a timeline started in a hidden pane.
   Pane layouts now wait for visible dimensions and refresh when shown.
 - Preserved the document's declared evidence basis. Pages without a basis share

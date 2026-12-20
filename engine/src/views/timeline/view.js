@@ -1,5 +1,6 @@
 import { h, svg, icon, clear } from '../../core/dom.js';
-import { renderLabel, renderRich } from '../../core/rich.js';
+import { dataText, renderLabel, renderRich } from '../../core/rich.js';
+import { own } from '../../shared/shapes.js';
 import { renderCode } from '../../ui/code-view.js';
 import { outcomeBadge } from '../../ui/status.js';
 import { beatPlayer } from '../sequence/model.js';
@@ -28,12 +29,54 @@ function create(host) {
   const stage = createStage(host, cursor);
   const { root, scroll, scope } = stage;
   const model = timelineModel(def, host.doc.entities);
+  const chronology = def.variant === 'chronology' && model.events;
+  // Numeric dates used to get their order from the axis. Keep the original
+  // indices for the player, including ties. String dates are authored labels.
+  const order = chronology && model.items.every(item => typeof item.start === 'number')
+    ? [...model.items].sort((a, b) => a.start - b.start) : model.items;
+  const legend = chronology && h('div', { class: 'vx-time-legend' });
+  if (legend) root.insertBefore(legend, scroll);
   let player, layout, head, ctx, last, state, links;
   const buttons = [];
 
+  function itemButton(item, style, ...children) {
+    const button = h('button', {
+      type: 'button', class: chronology ? 'vx-time-event' : 'vx-time-span', dir: chronology ? ctx.dir : 'ltr',
+      dataset: { vxAction: 'select', vxKey: 'span.' + item.id, vxSpan: item.id, vxBox: item.id, vxNode: item.id,
+        vxKind: item.item.kind, vxOutcome: item.outcome }, style
+    }, ...children);
+    buttons[item.index] = button;
+    stage.register(item.id, button, 'span');
+    return button;
+  }
+
+  function entityName(item) {
+    return item.entity && (own(ctx.doc.entities, item.entity)?.name ?? item.entity);
+  }
+
+  function buildEvents(heading) {
+    legend.replaceChildren(heading);
+    const list = h('ol', { class: 'vx-time-events', 'aria-label': ctx.t('timeline.events') });
+    for (const item of order) {
+      const entity = entityName(item);
+      const badge = evidence(item.item, ctx, true);
+      const button = itemButton(item, {},
+        h('span', { class: 'vx-time-at' }, dataText(String(item.start), ctx)),
+        h('span', { class: 'vx-time-title' }, item.item.kind && icon(item.item.kind), renderLabel(item.label, ctx)),
+        (badge || entity) && h('span', { class: 'vx-time-meta' }, badge, entity && renderLabel(entity, ctx)));
+      list.append(h('li', null, button));
+    }
+    scroll.replaceChildren(h('div', { dir: ctx.dir }, list));
+    stage.finish();
+  }
+
   function build() {
-    layout = timelineLayout(model, scroll.clientWidth);
     stage.begin();
+    const heading = h('div', { class: 'vx-time-heading', dir: chronology ? ctx.dir : 'ltr' },
+      def.unit ? h('bdi', { dir: 'ltr' }, def.unit) : null,
+      def.measured ? icon('measured') : h('bdi', { dir: ctx.dir }, ctx.t('timeline.illustrative')));
+    if (chronology) return buildEvents(heading);
+    layout = timelineLayout(model, scroll.clientWidth);
     const board = h('div', { class: 'vx-time-board', style: {
       inlineSize: layout.total + 'px', '--lane': layout.gutter + 'px'
     } });
@@ -46,9 +89,6 @@ function create(host) {
         player.seek(event.detail ? nearestMoment(layout.positions, x) : (cursor.pos + 1) % player.count);
       }
     }, ...layout.ticks.map(tick => h('bdi', { dir: 'ltr', style: { insetInlineStart: tick.left + 'px' } }, tick.label)));
-    const heading = h('div', { class: 'vx-time-heading', dir: 'ltr' },
-      def.unit ? h('bdi', { dir: 'ltr' }, def.unit) : null,
-      def.measured ? icon('measured') : h('bdi', { dir: ctx.dir }, ctx.t('timeline.illustrative')));
     board.append(h('div', { class: 'vx-time-top' }, heading, axis));
     const grid = h('div', { class: 'vx-time-grid' });
     for (const [row, track] of layout.tracks.entries()) {
@@ -63,16 +103,10 @@ function create(host) {
         const label = h('span', { class: 'vx-time-label', dir: ctx.dir },
           span.kind ? icon(span.kind) : null, renderLabel(item.label, ctx),
           model.events ? null : icon(item.outcome), evidence(span, ctx));
-        const button = h('button', {
-          type: 'button', class: 'vx-time-span', dir: 'ltr',
-          dataset: { vxAction: 'select', vxKey: 'span.' + item.id, vxSpan: item.id, vxBox: item.id, vxNode: item.id,
-            vxKind: span.kind, vxOutcome: item.outcome },
-          style: { marginInlineStart: box.left + 'px', inlineSize: box.width + 'px' }
-        }, model.events ? h('bdi', { dir: 'ltr' }, item.start) :
+        const button = itemButton(item, { marginInlineStart: box.left + 'px', inlineSize: box.width + 'px' },
+          model.events ? h('bdi', { dir: 'ltr' }, item.start) :
           h('span', { class: 'vx-time-bar', style: { inlineSize: box.bar + 'px' } }), label);
         line.append(button);
-        buttons[item.index] = button;
-        stage.register(item.id, button, 'span');
       }
       grid.append(line);
     }
@@ -86,6 +120,16 @@ function create(host) {
       return model.dependencies.filter(dep => dep.from === index || dep.to === index)
         .map(dep => model.items[dep.from === index ? dep.to : dep.from].id);
     });
+  }
+
+  function showEvent(pos) {
+    // Move just this scroller, leaving the story and other panes in place.
+    const box = buttons[pos].getBoundingClientRect();
+    const viewport = scroll.getBoundingClientRect();
+    const top = box.top - viewport.top - 12;
+    const bottom = box.bottom - viewport.top + 24 - scroll.clientHeight;
+    if (top < 0) scroll.scrollTop += top;
+    else if (bottom > 0) scroll.scrollTop += Math.min(top, bottom);
   }
 
   function selfCheck() {
@@ -121,18 +165,28 @@ function create(host) {
     const pos = cursor.pos;
     state = timelinePosition(model, pos);
     if (!stage.visible()) return;
-    const rebuild = !layout || changed.has('lang') || changed.has('size');
+    const rebuild = !buttons.length || changed.has('lang') || changed.has('size');
     if (rebuild) build();
     for (const item of model.items) {
       const button = buttons[item.index];
       const phase = state.states[item.index];
       button.dataset.vxActive = String(phase === 'active');
       button.dataset.vxState = phase;
-      button.setAttribute('aria-label', [ctx.t('sequence.' + phase), ctx.tx(item.label).s,
-        item.start, model.events ? '' : item.end, def.unit, model.events ? '' : ctx.t('outcome.' + item.outcome)]
-        .filter(v => v !== undefined && v !== '').join(' · '));
+      const label = [ctx.t('sequence.' + phase), ctx.tx(item.label).s,
+        item.start, model.events ? '' : item.end, def.unit, model.events ? '' : ctx.t('outcome.' + item.outcome)];
+      if (chronology) {
+        const entity = entityName(item), status = statusOf(item.item, ctx);
+        if (status) label.push(ctx.t('status.' + status));
+        if (entity) label.push(ctx.tx(entity).s);
+      }
+      button.setAttribute('aria-label', label.filter(v => v !== undefined && v !== '').join(' · '));
     }
     stage.emphasis();
+    if (chronology) {
+      if (rebuild || changed.has('pos')) showEvent(pos);
+      stage.edges();
+      return;
+    }
     const x = layout.positions[pos];
     head.style.insetInlineStart = layout.gutter + x + 'px';
     head.style.transform = '';
@@ -212,8 +266,12 @@ function create(host) {
   }
   return {
     ...stage.instance,
-    mount(el) { el.append(root); update(); stage.watchWidth(update); },
-    focusOrder: () => model.items.map(item => item.id),
+    mount(el) {
+      el.append(root);
+      update();
+      stage.watchWidth(update, chronology ? () => showEvent(cursor.pos) : undefined);
+    },
+    focusOrder: () => order.map(item => item.id),
     update, panels, describe, selfCheck, player: () => player
   };
 }

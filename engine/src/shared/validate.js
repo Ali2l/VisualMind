@@ -920,6 +920,7 @@ function checkViews(ctx) {
   const levels = new Set();
   const modes = new Set();
   let prior = 0, visible = 0;
+  let opening;
   const bindings = new Map();
   for (const [i, view] of list(ctx.doc.views).entries()) {
     if (i >= C.MAX_VIEWS || ctx.full()) break;
@@ -929,6 +930,8 @@ function checkViews(ctx) {
     const path = `views[${i}]`;
     if (!view.hidden) visible++;
     if (Number.isFinite(view.level)) {
+      // The viewer opens the first visible view at the lowest level.
+      if (!view.hidden && (!opening || view.level < opening.view.level)) opening = { view, path };
       levels.add(view.level);
       if (view.level < prior) ctx.report('W290', path + '.level', view.level);
       prior = view.level;
@@ -981,6 +984,9 @@ function checkViews(ctx) {
     }
     for (const mode of list(schema.modes)) modes.add(mode);
     if (list(view.inputs).length || list(view.params).length) modes.add('interactive');
+  }
+  if (ctx.flows.size && opening?.view.type === 'graph' && opening.view.flow === undefined) {
+    ctx.report('W291', opening.path + '.id', opening.view.id);
   }
   for (const [id, owners] of bindings) {
     const flow = own(ctx.doc.flows, id);

@@ -107,6 +107,14 @@ node "<SKILL_DIR>/scripts/vx.mjs" doctor
    | Compare two to four alternatives against shared criteria | `compare` |
    | Review a diff, changed behavior, risks and verification steps | `changes` |
 
+   If the subject has any journey, make the first visible view a `graph` of the real
+   participants (three to seven nodes) with `flow` set, so it opens with the step list,
+   the moving diagram and the player. Do not open with a static flowchart of the steps:
+   the flow already lists them. Put decisions and endings in scenarios. Set `flow` on every later
+   `graph`, `sequence` and `data` view that shows the same journey. Use an unbound graph only
+   for something with no order, such as states or dependencies. Copy the shape of
+   `examples/demos/3-request-lifecycle.vx.json`.
+
    Share one flow across related views. Prefer a built-in algorithm or supplied frames
    when possible. Read [custom-code.md](references/custom-code.md) before writing a
    tracer, model or custom view. Never copy or adapt analysed code

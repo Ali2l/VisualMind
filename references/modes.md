@@ -7,9 +7,9 @@ It creates no views or controls by itself.
 
 | Flag | Views and depth | Evidence and checks |
 |---|---|---|
-| `--overview` | Open at level 1 with `notes` or a `graph` of up to nine parts. Stop at level 2. | Identify real components and cite their definitions. Label simplifications. Include a level 1 view. |
+| `--overview` | Open at level 1 with `notes` or a `graph` of up to nine parts. If the page has a flow, open with a graph bound to it. Stop at level 2. | Identify real components and cite their definitions. Label simplifications. Include a level 1 view. |
 | `--deep` | Cover levels 1 through 5. Add a `sequence`, `data` snapshots, internals and failure analysis. | Cite code paths, assumptions and gaps. Validation looks for at least three distinct levels. |
-| `--flow` | Bind a `graph`, `sequence` or `data` view to one flow at level 3. Include a success and relevant alternatives. | Check each hop and branch. Cite steps on a code-derived path. Separate observed runs from possible paths. |
+| `--flow` | Open with a `graph` bound to the flow so the step list and player appear immediately. Bind a `graph`, `sequence` or `data` view to one flow at level 3. Include a success and relevant alternatives. | Check each hop and branch. Cite steps on a code-derived path. Separate observed runs from possible paths. |
 | `--architecture` | Show a level 2 `graph` with groups for boundaries and labeled edges. Drill into one subsystem if needed. | Trace each dependency. Mark inferred links and unknown external behavior. |
 | `--interactive` | Give the reader an input that changes a flow, an algorithm trace or a chart. Use `custom` for interactions that need a new control. | Include explicit `inputs` or `params`. Check that changing a value has a visible effect. |
 | `--debug` | At levels 3 to 5 compare expected and failing scenarios. Add a `notes` view with a `hypotheses` block and impact. | Include `outcome` of `failure`. Rank claims, cite evidence for and against, and keep suspected causes `suspected`. |

@@ -126,6 +126,27 @@ for (const [code, path, change] of cases) {
   });
 }
 
+test('W291 names the opening static graph even when a later graph binds the flow', () => {
+  const doc = booking();
+  doc.views[0].hidden = true;
+  doc.views.splice(1, 0,
+    { id: 'map', type: 'graph', title: 'Map', nodes: ['api'] },
+    { id: 'journey', type: 'graph', title: 'Journey', flow: 'booking' });
+  const findings = check(doc);
+  assert.deepEqual(findings.filter(f => f.severity === 'error'), []);
+  const warnings = findings.filter(f => f.code === 'W291');
+  assert.deepEqual(warnings.map(f => [f.severity, f.path]), [['warning', 'views[1].id']]);
+  assert.match(warnings[0].message, /"map".*Bind it to a flow or put a flow-bound graph first/);
+});
+
+test('W291 skips pages without flows and pages opening on notes or a bound graph', () => {
+  const doc = booking();
+  doc.views.push({ id: 'map', type: 'graph', title: 'Map', nodes: ['api'] });
+  for (const page of [example('graph'), doc, example('demos/3-request-lifecycle')]) {
+    assert.deepEqual(check(page).filter(f => f.code === 'W291'), []);
+  }
+});
+
 test('E040 is checked through registry references', () => {
   const doc = example('minimal');
   doc.views[0].flow = 'missing';

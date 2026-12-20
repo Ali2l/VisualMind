@@ -1119,9 +1119,9 @@ interface Span {
   With `lanes`, every `Span.lane` is one of them (`E034`).
 - `after` names span ids of the same view and forms no cycle (`E034`).
 - `measured: true` needs an effective basis of `runtime` or `recorded`, a `unit` and an
-  `origin` (`E067`). Otherwise the axis says that the numbers are illustrative.
-- Events with a number `at` are placed on the axis. Events with a string `at` keep their
-  written order.
+  `origin` (`E067`). Otherwise the timeline labels the numbers as illustrative.
+- A `chronology` lists events vertically in ascending order of numeric `at`. Equal times
+  keep their written order. If any `at` is a string, the entire list follows written order.
 
 ### 6.4 `data`: how data changes through a pipeline
 

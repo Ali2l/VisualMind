@@ -259,7 +259,9 @@ level 3. Author spans or events explicitly. A flow cannot supply them.
 - `lanes` defaults to first use. Explicit entries are entity ids or objects
   with `id` and `label`. Cover every span. Keep span ids distinct from lanes.
 - For `chronology` use `events` with `at` (number or string), `title` and
-  optional `text`, `kind` and `entity`. Put events in playback order.
+  optional `text`, `kind` and `entity`. Write events in playback order. The viewer
+  shows one row per event, sorted by time when all times are numbers. String
+  labels keep the list in written order.
 - `measured` defaults to false. Use abstract `ticks` for an illustrative
   schedule. Set true only with real measurements, `unit`, `origin` and
   `runtime` or `recorded` basis. Never guess actual timings.
